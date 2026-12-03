@@ -116,3 +116,89 @@ def test_prediction_uses_latest_observation_with_temperature() -> None:
 
     assert prediction["ubicacion"]["fecha_base"] == "2026-11-29"
     assert prediction["riesgo_campana"]["indicadores_fenologicos"]["tmin_absoluta_c"] == 4.0
+
+
+def test_dashboard_counts_unique_province_district_pairs() -> None:
+    engine = AgroIntelligenceEngine.__new__(AgroIntelligenceEngine)
+    engine.obs_diaria = pd.DataFrame(
+        [
+            {
+                "estacion_id": "000001",
+                "fecha": "2026-12-01",
+                "tmin_c": 4.0,
+                "tmax_c": 18.0,
+                "pp_mm": 1.0,
+            }
+        ]
+    )
+    engine.obs_diaria["fecha"] = pd.to_datetime(engine.obs_diaria["fecha"])
+    engine.estaciones = pd.DataFrame(
+        [
+            {
+                "estacion_id": "000001",
+                "nombre": "Estación de prueba",
+                "provincia": "Prueba",
+                "distrito": "Prueba",
+                "altitud": 2500,
+                "lat": -13.0,
+                "lon": -74.0,
+            }
+        ]
+    )
+    engine.riesgo_distrital = pd.DataFrame(
+        [
+            {"provincia_norm": "PROVINCIA", "distrito_norm": "DISTRITO A"},
+            {"provincia_norm": "PROVINCIA", "distrito_norm": "DISTRITO A"},
+            {"provincia_norm": "PROVINCIA", "distrito_norm": "DISTRITO B"},
+        ]
+    )
+    engine._predict_horizons = lambda estacion_id: {
+        "+1d": {
+            "probabilidad_helada_pct": 5.0,
+            "tmin_estimada_c": 8.0,
+            "nivel_riesgo": "BAJO",
+        }
+    }
+
+    dashboard = engine.get_dashboard_summary()
+
+    assert dashboard["kpis"]["distritos_cubiertos"] == 2
+
+
+def test_gestion_agricola_averages_campaigns_per_district_before_province_totals() -> None:
+    engine = AgroIntelligenceEngine.__new__(AgroIntelligenceEngine)
+    engine.reglas = {}
+    engine.riesgo_distrital = pd.DataFrame(
+        [
+            {
+                "provincia_norm": "PROVINCIA A",
+                "distrito_norm": "DISTRITO A",
+                "sup_sembrada": 100.0,
+                "sup_perdida": 10.0,
+                "pct_perdida": 10.0,
+            },
+            {
+                "provincia_norm": "PROVINCIA A",
+                "distrito_norm": "DISTRITO A",
+                "sup_sembrada": 200.0,
+                "sup_perdida": 40.0,
+                "pct_perdida": 20.0,
+            },
+            {
+                "provincia_norm": "PROVINCIA A",
+                "distrito_norm": "DISTRITO B",
+                "sup_sembrada": 50.0,
+                "sup_perdida": 5.0,
+                "pct_perdida": 10.0,
+            },
+        ]
+    )
+
+    gestion = engine.get_gestion_agricola()
+    provincia = gestion["estadisticas_provinciales_dra"][0]
+
+    assert len(gestion["catalogo_distritos"]) == 2
+    assert provincia["distritos"] == 2
+    assert provincia["sup_sembrada_total_ha"] == 200.0
+    assert provincia["sup_perdida_total_ha"] == 30.0
+    assert provincia["pct_perdida_media"] == 12.5

@@ -1,4 +1,20 @@
+import os
+from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def get_artifacts_dir() -> Path:
+    configured_dir = os.getenv("ARTIFACTS_DIR") or os.getenv("AGROALERTA_ARTIFACTS_DIR")
+    if configured_dir:
+        path = Path(configured_dir)
+        return path if path.is_absolute() else Path(__file__).resolve().parents[3] / path
+
+    container_dir = Path("/intelligence/artifacts")
+    if container_dir.exists():
+        return container_dir
+
+    return Path(__file__).resolve().parents[3] / "intelligence" / "artifacts"
 
 
 class Settings(BaseSettings):

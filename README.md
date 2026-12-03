@@ -52,9 +52,12 @@ A partir de las observaciones diarias, el motor de inferencia (`ml_engine.py`) c
 
 ### D. Ingesta Diaria Automatizada (`Scheduler 07:30 a. m.`)
 El backend ejecuta un planificador asíncrono (`weather_ingestion.py`) cada mañana a las **07:30 a. m. (`America/Lima`)** y expone un disparador manual (`POST /api/v1/sync`):
-- Consulta las tablas hidrometeorológicas de SENAMHI para los códigos `000664`–`000743`.
-- Si SENAMHI presenta indisponibilidad o vacíos (`S/D`), activa automáticamente el respaldo por coordenadas geográficas (**Open-Meteo**) hasta el cierre sinóptico del día anterior.
-- Valida cada observación con las reglas físicas **WMO-No. 488**, actualiza la tabla `agro_obs_diaria` en PostgreSQL y recarga los modelos en memoria sin interrumpir el servicio.
+- Si `agro_obs_diaria` está vacía, siembra primero el histórico validado de `obs_diaria.parquet`; luego consulta el catálogo georreferenciado `estaciones.parquet`.
+- Consulta los registros diarios de SENAMHI hasta la fecha local actual. Ante errores o fechas faltantes, completa el rango reciente disponible con Open-Meteo y conserva la procedencia (`SENAMHI_REAL` o `OPEN_METEO_FALLBACK`).
+- Valida temperaturas, humedad y precipitación antes de guardar, hace upsert por estación/fecha y recarga el motor ML después del commit. `/api/v1/sync-status` expone el origen activo, el conteo por fuente y la última ejecución.
+- Al iniciar, el backend programa una puesta al día en segundo plano si la BD no llega a ayer. Además del scheduler de las 07:30, `.github/workflows/daily-sync.yml` ofrece un disparador diario de respaldo a las 07:35 (hora de Perú).
+
+En Railway, configura `DATABASE_URL` con la URL de PostgreSQL y `ARTIFACTS_DIR=/intelligence/artifacts` si despliegas con el Dockerfile del backend. En GitHub, crea el secreto `RAILWAY_BACKEND_URL` con la URL base del servicio (sin `/api/v1/sync`) para habilitar el workflow programado y `workflow_dispatch`.
 
 ---
 

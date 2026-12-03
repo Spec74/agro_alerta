@@ -1,0 +1,24 @@
+name: Daily agroclimatic sync
+
+on:
+  schedule:
+    - cron: "35 12 * * *"
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Trigger Railway backend sync
+        env:
+          RAILWAY_BACKEND_URL: ${{ secrets.RAILWAY_BACKEND_URL }}
+        run: |
+          if [ -z "$RAILWAY_BACKEND_URL" ]; then
+            echo "Missing GitHub secret RAILWAY_BACKEND_URL" >&2
+            exit 1
+          fi
+          response="$(curl --fail --show-error --silent --max-time 540 \
+            -X POST "${RAILWAY_BACKEND_URL%/}/api/v1/sync")"
+          printf '%s\n' "$response"
+          printf '%s\n' "$response" | jq -e '.estado == "OK"' >/dev/null

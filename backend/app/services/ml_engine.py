@@ -1,7 +1,6 @@
 import json
+import logging
 import math
-import os
-from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import joblib
@@ -9,9 +8,11 @@ import numpy as np
 import pandas as pd
 from sqlalchemy import text
 
+from app.core.config import get_artifacts_dir
 from app.services.weather_ingestion import engine as db_engine
 
-ARTIFACTS_DIR = Path(os.getenv("ARTIFACTS_DIR", "/intelligence/artifacts"))
+logger = logging.getLogger("agroalerta.ml_engine")
+ARTIFACTS_DIR = get_artifacts_dir()
 
 
 def _is_valid_num(val: Any) -> bool:
@@ -62,6 +63,7 @@ class AgroIntelligenceEngine:
         self.modelo_heladas = joblib.load(ARTIFACTS_DIR / "modelo_heladas_calibrado_1_3d.joblib")
         self.modelo_campana = joblib.load(ARTIFACTS_DIR / "modelo_riesgo_campana.joblib")
 
+        self.observations_source = "DESCONOCIDO"
         self.obs_diaria = self._load_observations_df()
 
     def _clean_obs_df(self, df: pd.DataFrame) -> pd.DataFrame:
@@ -80,7 +82,7 @@ class AgroIntelligenceEngine:
         return df.sort_values(["estacion_id", "fecha"]).reset_index(drop=True)
 
     def _load_observations_df(self) -> pd.DataFrame:
-        """Lee las observaciones diarias validadas desde PostgreSQL; usa el parquet si la BD aún no inicia."""
+        """Lee PostgreSQL y usa el parquet solo cuando la consulta a la BD no está disponible."""
         try:
             with db_engine.connect() as conn:
                 df = pd.read_sql(
@@ -94,13 +96,20 @@ class AgroIntelligenceEngine:
                     ),
                     conn,
                 )
-            cleaned = self._clean_obs_df(df)
-            if not cleaned.empty:
-                return cleaned
-        except Exception:
-            pass
+            self.observations_source = "POSTGRESQL"
+            return self._clean_obs_df(df)
+        except Exception as exc:
+            self.observations_source = "PARQUET_FALLBACK"
+            logger.warning(
+                "No se pudieron cargar observaciones desde PostgreSQL; se usará el parquet histórico: %s",
+                exc,
+            )
 
-        df_parquet = pd.read_parquet(ARTIFACTS_DIR / "obs_diaria.parquet")
+        try:
+            df_parquet = pd.read_parquet(ARTIFACTS_DIR / "obs_diaria.parquet")
+        except Exception:
+            logger.exception("No se pudieron cargar observaciones desde PostgreSQL ni desde el parquet")
+            raise
         return self._clean_obs_df(df_parquet)
 
     def reload_observations(self) -> None:
@@ -273,7 +282,11 @@ class AgroIntelligenceEngine:
                     total_cal += (f_max - f_min).days + 1
         completitud = round((len(observaciones_con_temperatura) / max(1, total_cal)) * 100.0, 2)
         riesgo_distrital = getattr(self, "riesgo_distrital", pd.DataFrame())
-        distritos_total = int(len(riesgo_distrital)) if not riesgo_distrital.empty else 115
+        distritos_total = (
+            int(len(riesgo_distrital[["provincia_norm", "distrito_norm"]].drop_duplicates()))
+            if not riesgo_distrital.empty
+            else 0
+        )
 
         estaciones_list = [
             {
@@ -561,10 +574,17 @@ class AgroIntelligenceEngine:
                 continue
             total_cal = (f_fin - f_ini).days + 1
             validos = len(sub)
-            ultima_fuente = str(sub.sort_values("fecha").iloc[-1].get("fuente") or "SENAMHI")
+            latest_source = sub.sort_values("fecha").iloc[-1].get("fuente")
+            ultima_fuente = str(latest_source) if pd.notna(latest_source) else "SENAMHI_HISTORICO"
+            conteo_por_fuente = {
+                str(source): int(count)
+                for source, count in sub["fuente"].fillna("SENAMHI_HISTORICO").value_counts().items()
+            }
             catalogo.append(
                 {
-                    "fuente": f"SENAMHI / {ultima_fuente}",
+                    "fuente": ultima_fuente,
+                    "fuentes_por_estacion": conteo_por_fuente,
+                    "origen_datos": getattr(self, "observations_source", "DESCONOCIDO"),
                     "estacion_id": eid,
                     "nombre": est["nombre"],
                     "altitud_msnm": _safe_int(est["altitud"], 0),
@@ -597,10 +617,6 @@ class AgroIntelligenceEngine:
 
     def get_gestion_agricola(self) -> Dict[str, Any]:
         df_rd = self.riesgo_distrital.copy()
-        catalogo_distritos = [
-            {"provincia_norm": str(r["provincia_norm"]), "distrito_norm": str(r["distrito_norm"])}
-            for _, r in df_rd.sort_values(["provincia_norm", "distrito_norm"]).iterrows()
-        ]
 
         df_rd["_sembrada_ha"] = self._find_numeric_series(
             df_rd,
@@ -662,10 +678,23 @@ class AgroIntelligenceEngine:
         else:
             df_rd["_perdida_ha"] = df_rd["_perdida_ha"].clip(lower=0.0)
 
-        prov_grp = (
-            df_rd.groupby("provincia_norm", as_index=False)
+        distritos_unicos = (
+            df_rd.groupby(["provincia_norm", "distrito_norm"], as_index=False)
             .agg(
-                distritos=("distrito_norm", "count"),
+                _sembrada_ha=("_sembrada_ha", "mean"),
+                _perdida_ha=("_perdida_ha", "mean"),
+                _pct_perdida=("_pct_perdida", "mean"),
+            )
+            .sort_values(["provincia_norm", "distrito_norm"])
+        )
+        catalogo_distritos = [
+            {"provincia_norm": str(r["provincia_norm"]), "distrito_norm": str(r["distrito_norm"])}
+            for _, r in distritos_unicos.iterrows()
+        ]
+        prov_grp = (
+            distritos_unicos.groupby("provincia_norm", as_index=False)
+            .agg(
+                distritos=("distrito_norm", "nunique"),
                 sup_sembrada_total_ha=("_sembrada_ha", "sum"),
                 sup_perdida_total_ha=("_perdida_ha", "sum"),
                 pct_perdida_media=("_pct_perdida", "mean"),

@@ -58,7 +58,14 @@ def get_gestion_agricola(provincia: Optional[str] = Query(None)):
 
 @router.get("/datasets")
 def get_datasets():
-    return {"datasets": ml_engine.get_catalogo_datasets()}
+    observations = ml_engine.obs_diaria
+    fecha_maxima = observations["fecha"].max() if not observations.empty else None
+    return {
+        "datasets": ml_engine.get_catalogo_datasets(),
+        "origen_observaciones": ml_engine.observations_source,
+        "total_registros": len(observations),
+        "fecha_maxima": fecha_maxima.strftime("%Y-%m-%d") if fecha_maxima is not None else None,
+    }
 
 
 @router.get("/reportes/exportar", response_class=PlainTextResponse)

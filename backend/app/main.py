@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -6,18 +7,30 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.intelligence import router as intelligence_router
 from app.services.ml_engine import ml_engine
-from app.services.weather_ingestion import daily_scheduler_loop, init_db_and_seed
+from app.services.weather_ingestion import daily_scheduler_loop, init_db_and_seed, sync_if_stale
+
+logger = logging.getLogger("agroalerta.api")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db_and_seed()
     ml_engine.reload_observations()
+
+    async def startup_catchup() -> None:
+        try:
+            await sync_if_stale()
+        except Exception:
+            logger.exception("No se pudo completar la sincronización de puesta al día al iniciar")
+
+    catchup_task = asyncio.create_task(startup_catchup())
     scheduler_task = asyncio.create_task(daily_scheduler_loop())
     try:
         yield
     finally:
-        scheduler_task.cancel()
+        for task in (catchup_task, scheduler_task):
+            task.cancel()
+        await asyncio.gather(catchup_task, scheduler_task, return_exceptions=True)
 
 
 app = FastAPI(

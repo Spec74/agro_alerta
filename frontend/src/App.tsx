@@ -34,6 +34,7 @@ export default function App() {
               </Suspense>
             }
           />
+          <Route path="/prediccion" element={<ModulePlaceholder title="Modelo predictivo" />} />
           {modules.filter(([path]) => path !== 'clima' && path !== 'mapa').map(([path, title]) => (
             <Route
               key={path}

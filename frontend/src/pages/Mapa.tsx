@@ -103,6 +103,16 @@ function stationIcon(level: MapStation['nivel_riesgo_actual']) {
   })
 }
 
+function districtReferenceIcon(color: string, selected: boolean) {
+  const stroke = selected ? '#0f172a' : '#ffffff'
+  return L.divIcon({
+    className: 'district-reference-div-icon',
+    html: `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="7" fill="${color}" stroke="${stroke}" stroke-width="2"/><circle cx="9" cy="9" r="2" fill="#ffffff"/></svg>`,
+    iconSize: [18, 18],
+    iconAnchor: [9, 9],
+  })
+}
+
 function themeColor(theme: Theme, district: MapDistrict | undefined, horizon: number): string {
   if (!district) return '#9ca3af'
   if (theme === 'frost') {
@@ -139,13 +149,8 @@ function getHorizonValue(district: MapDistrict, horizon: number) {
 
 function getHorizonRisk(district: MapDistrict, horizon: number) {
   const probability = getHorizonValue(district, horizon)
-  const tmin = horizon === 24
-    ? district.tmin_pronosticada_24h_c
-    : horizon === 48
-      ? district.tmin_pronosticada_48h_c
-      : district.tmin_pronosticada_72h_c
-  if (probability >= 50 || (tmin !== null && tmin <= -2)) return 'ALTO'
-  if (probability >= 25 || (tmin !== null && tmin <= 0)) return 'MODERADO'
+  if (probability >= 50) return 'ALTO'
+  if (probability >= 25) return 'MODERADO'
   return 'BAJO'
 }
 
@@ -236,6 +241,26 @@ function SeverityBadge({ value }: { value: MapDistrict['cap_severidad'] }) {
 
 function DistrictDetails({ district }: { district: MapDistrict }) {
   const prediccionParams = new URLSearchParams({ distrito: district.distrito_norm })
+  const forecastHorizons = [
+    {
+      horizon: 24,
+      label: '+24h',
+      temperature: district.tmin_pronosticada_24h_c,
+      probability: district.probabilidad_helada_24h_pct,
+    },
+    {
+      horizon: 48,
+      label: '+48h',
+      temperature: district.tmin_pronosticada_48h_c,
+      probability: district.probabilidad_helada_48h_pct,
+    },
+    {
+      horizon: 72,
+      label: '+72h',
+      temperature: district.tmin_pronosticada_72h_c,
+      probability: district.probabilidad_helada_72h_pct,
+    },
+  ]
   return (
     <div className="space-y-4">
       <div>
@@ -248,6 +273,9 @@ function DistrictDetails({ district }: { district: MapDistrict }) {
           {district.distancia_estacion_km !== null && ` · ${district.distancia_estacion_km} km`}
           {district.altitud_referencia_msnm !== null && ` · ${district.altitud_referencia_msnm} m s. n. m.`}
         </p>
+        <p className="mt-1 text-xs font-medium text-secondary">
+          Etapa fenológica: {district.etapa_fenologica_actual}
+        </p>
       </div>
       <div className="flex flex-wrap gap-2">
         <SeverityBadge value={district.cap_severidad} />
@@ -257,6 +285,11 @@ function DistrictDetails({ district }: { district: MapDistrict }) {
         <StatusBadge status={district.cap_certeza === 'Observed' ? 'success' : 'watch'}>
           {district.cap_certeza}
         </StatusBadge>
+        {district.alerta_fogasa_sac && (
+          <StatusBadge status="danger">
+            Elegible reporte Agencia Agraria / SAC
+          </StatusBadge>
+        )}
       </div>
       <p className="rounded-control bg-primary-soft px-3 py-2 text-sm font-medium text-primary">
         {district.cap_evento}
@@ -276,6 +309,17 @@ function DistrictDetails({ district }: { district: MapDistrict }) {
         <p className="mt-2 text-sm text-secondary">
           Enfriamiento radiativo: <strong>{district.riesgo_radiativo}</strong> — {district.riesgo_radiativo_explicacion}
         </p>
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          {forecastHorizons.map(({ horizon, label, temperature, probability }) => (
+            <div key={horizon} className="rounded-control border border-border bg-app p-2">
+              <p className="text-xs font-semibold text-secondary">{label}</p>
+              <p className="mt-1 text-sm font-bold text-primary">
+                {temperature === null ? '—' : `${numberFormat.format(temperature)} °C`}
+              </p>
+              <p className="text-xs text-muted">{numberFormat.format(probability)} % helada</p>
+            </div>
+          ))}
+        </div>
         <div className="mt-3">
           <FrostChart district={district} />
         </div>
@@ -309,10 +353,6 @@ function DistrictDetails({ district }: { district: MapDistrict }) {
             .map(({ cultivo, umbral_critico_c }) => `${cultivo}: ${umbral_critico_c} °C`)
             .join(' · ')}
         </p>
-        <p className="mt-2 text-sm text-secondary">
-          Etapa: {district.etapa_fenologica_actual}
-          {district.alerta_fogasa_sac && ' · Elegible para reporte preventivo FOGASA/SAC'}
-        </p>
       </section>
       <section className="rounded-control bg-app p-3">
         <h3 className="text-sm font-semibold text-primary">Acción recomendada</h3>
@@ -326,7 +366,7 @@ function DistrictDetails({ district }: { district: MapDistrict }) {
         </ol>
       </section>
       <Link
-        to={`/predictivo?${prediccionParams.toString()}`}
+        to={`/prediccion?${prediccionParams.toString()}`}
         className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-control bg-primary px-4 py-2 text-sm font-semibold text-white transition hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
       >
         <Thermometer aria-hidden="true" className="h-4 w-4" />
@@ -476,24 +516,19 @@ export default function Mapa() {
   const onEachFeature = useCallback(
     (feature: DistrictFeature, layer: Layer) => {
       const district = getFeatureDistrict(feature, districts)
-      const probability = district
-        ? getHorizonValue(district, horizon)
-        : null
-      const tminForecast = district
-        ? horizon === 24
-          ? district.tmin_pronosticada_24h_c
-          : horizon === 48
-            ? district.tmin_pronosticada_48h_c
-            : district.tmin_pronosticada_72h_c
-        : null
       const tooltip = [
         `<strong>${escapeHtml(feature.properties.distrito_norm)}</strong> · ${escapeHtml(feature.properties.provincia_norm)}`,
         feature.properties.geometria_fallback
           ? 'Punto poblado referencial, no límite distrital · © OpenStreetMap contributors (ODbL).'
           : '',
-        district ? `Tmin actual: ${district.tmin_actual_c ?? '—'} °C` : 'Sin métricas DRA',
-        district ? `Pronóstico: ${tminForecast ?? '—'} °C · Helada ${probability ?? '—'} %` : '',
-        district?.datos_dra_disponibles ? `Superficie: ${numberFormat.format(district.sup_sembrada_prom_ha)} ha` : 'Sin datos DRA de exposición',
+        district ? `Tmin hoy: ${district.tmin_actual_c ?? '—'} °C` : 'Sin métricas DRA',
+        district
+          ? `Pronóstico +24h: ${district.tmin_pronosticada_24h_c ?? '—'} °C · Helada ${district.probabilidad_helada_24h_pct} %`
+          : '',
+        district ? `Etapa fenológica: ${escapeHtml(district.etapa_fenologica_actual)}` : '',
+        district?.datos_dra_disponibles
+          ? `Superficie sembrada: ${numberFormat.format(district.sup_sembrada_prom_ha)} ha`
+          : 'Sin datos DRA de exposición',
       ].filter(Boolean).join('<br>')
       layer.bindTooltip(tooltip, { sticky: true, className: 'agro-map-tooltip' })
       layer.on({
@@ -503,7 +538,7 @@ export default function Mapa() {
         },
       })
     },
-    [districts, horizon],
+    [districts],
   )
   const pointToLayer = useCallback(
     (feature: Feature<Geometry, DistrictProperties>, latlng: L.LatLng) => {
@@ -511,14 +546,13 @@ export default function Mapa() {
         districtKey(feature.properties.provincia_norm, feature.properties.distrito_norm),
       )
       const matchesFilter = riskFilter === 'TODOS' || district?.nivel_riesgo_actual === riskFilter
-      return L.circleMarker(latlng, {
-        radius: 8,
-        color: selectedKey === districtKey(feature.properties.provincia_norm, feature.properties.distrito_norm)
-          ? '#0f172a'
-          : '#ffffff',
-        weight: 2,
-        fillColor: themeColor(theme, district, horizon),
-        fillOpacity: matchesFilter ? 0.9 : 0.25,
+      const selected = selectedKey === districtKey(
+        feature.properties.provincia_norm,
+        feature.properties.distrito_norm,
+      )
+      return L.marker(latlng, {
+        icon: districtReferenceIcon(themeColor(theme, district, horizon), selected),
+        opacity: matchesFilter ? 1 : 0.25,
       })
     },
     [districts, horizon, riskFilter, selectedKey, theme],
@@ -586,10 +620,11 @@ export default function Mapa() {
   return (
     <div className="space-y-5">
       {pageHeader}
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Resumen regional">
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-label="Resumen regional">
         <SummaryCard icon={ShieldAlert} label="Riesgo alto" value={data.resumen_regional.distritos_alto} detail="distritos" tone="danger" />
         <SummaryCard icon={Thermometer} label="Riesgo moderado" value={data.resumen_regional.distritos_moderado} detail="distritos" tone="warning" />
         <SummaryCard icon={MapPin} label="Cobertura territorial" value={data.resumen_regional.total_distritos} detail={`${data.resumen_regional.distritos_con_datos_dra} con datos DRA`} tone="primary" />
+        <SummaryCard icon={Wheat} label="Total sembrado" value={numberFormat.format(data.resumen_regional.sup_sembrada_total_ha)} detail="ha promedio DRA" tone="primary" />
         <SummaryCard icon={Wheat} label="Superficie expuesta" value={numberFormat.format(data.resumen_regional.sup_sembrada_expuesta_ha)} detail="ha en riesgo estimadas" tone="primary" />
       </section>
 
@@ -643,7 +678,7 @@ export default function Mapa() {
                   />
                   <datalist id="district-options">
                     {(searchResults as DistrictFeature[]).map((feature) => (
-                      <option key={feature.properties.ubigeo} value={`${feature.properties.distrito_norm} — ${feature.properties.provincia_norm}`} />
+                      <option key={districtKey(feature.properties.provincia_norm, feature.properties.distrito_norm)} value={`${feature.properties.distrito_norm} — ${feature.properties.provincia_norm}`} />
                     ))}
                   </datalist>
                 </span>
@@ -657,7 +692,9 @@ export default function Mapa() {
                 >
                   {(['TODOS', 'ALTO', 'MODERADO', 'BAJO'] as const).map((level) => (
                     <option key={level} value={level}>
-                      {level === 'TODOS' ? 'Todos' : `${level} (${riskCounts[level]})`}
+                      {level === 'TODOS'
+                        ? `TODOS (${data.resumen_regional.total_distritos})`
+                        : `${level} (${riskCounts[level]})`}
                     </option>
                   ))}
                 </select>
@@ -667,7 +704,7 @@ export default function Mapa() {
               <div className="mt-2 flex flex-wrap gap-2">
                 {searchResults.map((feature) => (
                   <button
-                    key={feature.properties.ubigeo}
+                    key={districtKey(feature.properties.provincia_norm, feature.properties.distrito_norm)}
                     type="button"
                     onClick={() => chooseFeature(feature)}
                     className="rounded-full border border-border bg-surface px-3 py-1 text-xs text-secondary hover:border-primary hover:text-primary"
@@ -758,8 +795,13 @@ export default function Mapa() {
               {theme === 'frost' || theme === 'water' ? (
                 <div className="space-y-1 text-xs">
                   {(theme === 'frost'
-                    ? [['#dc2626', 'Alto · ≥50 %'], ['#f59e0b', 'Moderado · ≥25 %'], ['#16a34a', 'Bajo · <25 %']]
-                    : [['#7f1d1d', 'Estrés severo'], ['#dc2626', 'Moderado'], ['#f59e0b', 'Leve'], ['#22c55e', 'Normal']]
+                    ? [['#dc2626', 'Rojo · ≥50 %'], ['#f59e0b', 'Ámbar · 25–49 %'], ['#16a34a', 'Verde · <25 %']]
+                    : [
+                        ['#7f1d1d', 'Severo · SPI ≤−2 o CDD ≥25 d'],
+                        ['#dc2626', 'Moderado · SPI ≤−1.5 o CDD ≥20 d'],
+                        ['#f59e0b', 'Leve · SPI ≤−1 o CDD ≥15 d'],
+                        ['#22c55e', 'Normal'],
+                      ]
                   ).map(([color, label]) => <LegendRow key={label} color={color} label={label} />)}
                 </div>
               ) : theme === 'temperature' ? (
@@ -786,7 +828,7 @@ export default function Mapa() {
             <ToggleControl checked={influenceVisible} onChange={setInfluenceVisible} icon={Circle} label="Radios de 25 km" />
             <span className="ml-auto inline-flex items-center gap-1 text-xs text-muted">
               <Layers3 aria-hidden="true" className="h-4 w-4" />
-              {geoData.features.length} polígonos oficiales
+              {data.resumen_regional.total_distritos} distritos agrícolas
             </span>
           </div>
         </div>
@@ -814,7 +856,7 @@ export default function Mapa() {
         </aside>
       </div>
       <p className="text-xs leading-5 text-muted">
-        Límites administrativos: IGN / OCHA ROLAC, Peru Subnational Administrative Boundaries (2020), licencia CC BY-IGO. Las áreas sin registro DRA se conservan en el mapa y no representan una estimación de superficie.
+        Límites administrativos: IGN / OCHA ROLAC (2020), licencia CC BY-IGO. Ninabamba y Patibamba aparecen como puntos poblados referenciales, no como límites distritales (© OpenStreetMap contributors, ODbL). Las áreas sin registro DRA no representan una estimación de superficie.
       </p>
     </div>
   )

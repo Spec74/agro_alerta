@@ -143,6 +143,24 @@ export interface MapResponse {
   };
 }
 
+export interface ModelMetricsResponse {
+  modelo_heladas: {
+    estandar_verificacion: string;
+    horizontes: Record<"h1" | "h2" | "h3", {
+      ganador: string;
+      mae_tmin_c: number;
+      rmse_tmin_c: number;
+    }>;
+  };
+  modelo_riesgo_campana: {
+    estandar_verificacion: string;
+    ganador: string;
+    roc_auc_loco: number;
+    pod_recall: number;
+    brier_score: number;
+  };
+}
+
 export const intelligenceApi = {
   getHealth: () => api.get("/health").then((r) => r.data),
   getDashboard: () => api.get("/dashboard").then((r) => r.data),
@@ -159,7 +177,8 @@ export const intelligenceApi = {
     api
       .get<PrediccionIntegralResponse>("/prediccion/integral", { params })
       .then((r) => r.data),
-  getMetricasModelos: () => api.get("/prediccion/metricas").then((r) => r.data),
+  getMetricasModelos: () =>
+    api.get<ModelMetricsResponse>("/prediccion/metricas").then((r) => r.data),
   getGestionAgricola: (provincia?: string) =>
     api.get("/gestion-agricola", { params: { provincia } }).then((r) => r.data),
   getDatasets: () => api.get("/datasets").then((r) => r.data.datasets),

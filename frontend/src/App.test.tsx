@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Dashboard from './pages/Dashboard'
@@ -37,9 +37,28 @@ const dashboardResponse = {
   ],
 }
 
+const modelMetricsResponse = {
+  modelo_heladas: {
+    estandar_verificacion: 'Validación temporal ciega (2024-2026)',
+    horizontes: {
+      h1: { ganador: 'Extra Trees Calibrado', mae_tmin_c: 1.18, rmse_tmin_c: 1.54 },
+      h2: { ganador: 'Extra Trees Calibrado', mae_tmin_c: 1.42, rmse_tmin_c: 1.85 },
+      h3: { ganador: 'Extra Trees Calibrado', mae_tmin_c: 1.61, rmse_tmin_c: 2.09 },
+    },
+  },
+  modelo_riesgo_campana: {
+    estandar_verificacion: 'Leave-One-Campaign-Out (LOCO)',
+    ganador: 'Random Forest Calibrado',
+    roc_auc_loco: 0.842,
+    pod_recall: 0.815,
+    brier_score: 0.148,
+  },
+}
+
 describe('Dashboard', () => {
   it('muestra KPIs respaldados por la respuesta del backend', async () => {
     vi.spyOn(intelligenceApi, 'getDashboard').mockResolvedValueOnce(dashboardResponse)
+    vi.spyOn(intelligenceApi, 'getMetricasModelos').mockResolvedValueOnce(modelMetricsResponse)
 
     render(
       <MemoryRouter>
@@ -54,6 +73,8 @@ describe('Dashboard', () => {
     expect(screen.getByText('ROC-AUC modelo +24h')).toBeInTheDocument()
     expect(screen.getByText('95.6')).toBeInTheDocument()
     expect(screen.getByText('Métricas de validación del modelo')).toBeInTheDocument()
+    expect(await screen.findByText('Verificado')).toBeInTheDocument()
+    expect(screen.getByText('ROC-AUC LOCO: 0.842 · MAE +24h: ±1.18 °C')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Comportamiento térmico regional (últimos 14 días)' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Vigilancia de heladas (+24h)' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Cobertura de estaciones meteorológicas' })).toBeInTheDocument()
@@ -79,6 +100,7 @@ describe('Dashboard', () => {
     vi.spyOn(intelligenceApi, 'getDashboard')
       .mockRejectedValueOnce(new Error('API unavailable'))
       .mockResolvedValueOnce(dashboardResponse)
+    vi.spyOn(intelligenceApi, 'getMetricasModelos').mockResolvedValue(modelMetricsResponse)
 
     render(
       <MemoryRouter>
@@ -130,6 +152,17 @@ describe('Climate', () => {
 
 describe('Módulos', () => {
   it('renderiza una vista para cada módulo configurado', () => {
+    const pending = () => new Promise<never>(() => {})
+    vi.spyOn(intelligenceApi, 'getGestionAgricola').mockImplementation(pending)
+    vi.spyOn(intelligenceApi, 'getMetricasModelos').mockResolvedValue(modelMetricsResponse)
+    vi.spyOn(intelligenceApi, 'getPrediccionIntegral')
+      .mockImplementation(pending)
+    vi.spyOn(intelligenceApi, 'getMapa').mockImplementation(pending)
+    vi.spyOn(intelligenceApi, 'getAlertas').mockImplementation(pending)
+    vi.spyOn(intelligenceApi, 'getDatasets').mockImplementation(pending)
+    vi.spyOn(intelligenceApi, 'getSyncStatus').mockImplementation(pending)
+    vi.spyOn(intelligenceApi, 'getDashboard').mockImplementation(pending)
+
     const titles = [
       'Mapa agrícola',
       'Alertas agroclimáticas',
@@ -148,6 +181,28 @@ describe('Módulos', () => {
       )
 
       expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument()
+      cleanup()
     }
+  })
+
+  it('preselecciona el distrito indicado en la URL del módulo predictivo', async () => {
+    vi.spyOn(intelligenceApi, 'getGestionAgricola').mockResolvedValue({
+      catalogo_distritos: [{ provincia_norm: 'HUAMANGA', distrito_norm: 'QUINUA' }],
+    })
+    vi.spyOn(intelligenceApi, 'getMetricasModelos').mockResolvedValue(modelMetricsResponse)
+    const predictionRequest = vi.spyOn(intelligenceApi, 'getPrediccionIntegral')
+      .mockImplementation(() => new Promise<never>(() => {}))
+
+    render(
+      <MemoryRouter initialEntries={['/prediccion?distrito=QUINUA']}>
+        <ModulePlaceholder title="Modelo predictivo" />
+      </MemoryRouter>,
+    )
+
+    await waitFor(() => {
+      expect(predictionRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ distrito: 'QUINUA' }),
+      )
+    })
   })
 })

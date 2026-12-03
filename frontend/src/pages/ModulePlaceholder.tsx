@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
   BarChart3,
@@ -31,7 +31,11 @@ import {
   YAxis,
 } from 'recharts'
 import { EmptyState, PageHeader, Panel, StatusBadge } from '../components/ui'
-import { intelligenceApi, type PrediccionIntegralResponse } from '../services/intelligenceApi'
+import {
+  intelligenceApi,
+  type ModelMetricsResponse,
+  type PrediccionIntegralResponse,
+} from '../services/intelligenceApi'
 
 const moduleInfo = {
   'Mapa agrícola': {
@@ -526,28 +530,22 @@ function AlertsWorkspace() {
  * 3. MODELO PREDICTIVO (Multi-horizonte + Gráfico + Simulador + Riesgo Campaña)
  * ========================================================================== */
 function PredictiveWorkspace() {
+  const [searchParams] = useSearchParams()
+  const districtQuery = searchParams.get('distrito')?.trim().toUpperCase() ?? ''
   const [distritos, setDistritos] = useState<Array<{ provincia_norm: string; distrito_norm: string }>>([])
-  const [distrito, setDistrito] = useState('LOS MOROCHUCOS')
+  const [distrito, setDistrito] = useState(() => districtQuery || 'LOS MOROCHUCOS')
   const [cultivo, setCultivo] = useState('PAPA')
   const [usarSimulacion, setUsarSimulacion] = useState(false)
   const [tminSim, setTminSim] = useState<number>(0.5)
   const [hrSim, setHrSim] = useState<number>(42)
 
   const [pred, setPred] = useState<PrediccionIntegralResponse | null>(null)
-  const [metricas, setMetricas] = useState<{
-    modelo_heladas: {
-      estandar_verificacion: string
-      horizontes: Record<string, { ganador: string; mae_tmin_c: number; rmse_tmin_c: number }>
-    }
-    modelo_riesgo_campana: {
-      estandar_verificacion: string
-      ganador: string
-      roc_auc_loco: number
-      pod_recall: number
-      brier_score: number
-    }
-  } | null>(null)
+  const [metricas, setMetricas] = useState<ModelMetricsResponse | null>(null)
   const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    if (districtQuery) setDistrito(districtQuery)
+  }, [districtQuery])
 
   useEffect(() => {
     Promise.all([intelligenceApi.getGestionAgricola(), intelligenceApi.getMetricasModelos()]).then(([gestion, met]) => {

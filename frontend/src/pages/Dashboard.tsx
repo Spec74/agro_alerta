@@ -25,7 +25,7 @@ import {
   YAxis,
 } from 'recharts'
 import { MetricCard, PageHeader, Panel, StatusBadge } from '../components/ui'
-import { intelligenceApi } from '../services/intelligenceApi'
+import { intelligenceApi, type ModelMetricsResponse } from '../services/intelligenceApi'
 
 type DashboardData = {
   fecha_actualizacion: string
@@ -101,6 +101,8 @@ export default function Dashboard() {
   const [data, setData] = useState<DashboardData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
+  const [modelMetrics, setModelMetrics] = useState<ModelMetricsResponse | null>(null)
+  const [modelMetricsError, setModelMetricsError] = useState(false)
 
   const loadDashboard = useCallback(async () => {
     setLoading(true)
@@ -118,6 +120,25 @@ export default function Dashboard() {
   useEffect(() => {
     void loadDashboard()
   }, [loadDashboard])
+
+  useEffect(() => {
+    let active = true
+    intelligenceApi
+      .getMetricasModelos()
+      .then((metrics) => {
+        if (active) {
+          setModelMetrics(metrics)
+          setModelMetricsError(false)
+        }
+      })
+      .catch((cause) => {
+        console.error('No se pudieron consultar las métricas de validación.', cause)
+        if (active) setModelMetricsError(true)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   const pageHeader = (
     <div className="dashboard-page-header">
@@ -189,23 +210,34 @@ export default function Dashboard() {
     )
   }
 
+  const { kpis, serie_regional_14d = [], ultimas_alertas = [] } = data
+  const estacionesCount = kpis.estaciones_monitoreadas
+  const distritosCount = kpis.distritos_cubiertos
+  const completitudPct = kpis.completitud_global_pct
+  const registrosOmm = kpis.registros_observados_omm
+  const alertasActivas = kpis.alertas_activas_count
+  const precisionAuc = kpis.precision_modelo_24h_auc
 
   const cards = [
     {
       label: 'Estaciones SENAMHI',
-
+      value: `${estacionesCount} est.`,
+      detail: `Cobertura en ${numberFormat.format(distritosCount)} distritos agrícolas`,
       icon: Radio,
       variable: 'primary' as const,
     },
     {
       label: 'Completitud OMM',
-
+      value: `${percentFormat.format(completitudPct)} %`,
+      detail: `${numberFormat.format(registrosOmm)} registros diarios válidos`,
       icon: Database,
       variable: 'humidity' as const,
     },
     {
       label: 'Alertas Helada (+24h)',
-
+      value: `${alertasActivas} act.`,
+      detail:
+        alertasActivas > 0
           ? 'Estaciones con riesgo moderado o alto'
           : 'Sin estaciones con riesgo moderado o alto',
       icon: TriangleAlert,
@@ -213,7 +245,7 @@ export default function Dashboard() {
     },
     {
       label: 'ROC-AUC modelo +24h',
-
+      value: `${(precisionAuc * 100).toFixed(1)} %`,
       detail: 'Extra Trees calibrado · pronóstico de heladas',
       icon: ShieldCheck,
       variable: 'temperature' as const,
@@ -428,8 +460,12 @@ export default function Dashboard() {
                 ],
                 [
                   'Métricas de validación del modelo',
-                  'Pendiente contrastar las cifras con el reporte del entrenamiento.',
-                  'Por validar',
+                  modelMetrics
+                    ? `ROC-AUC LOCO: ${modelMetrics.modelo_riesgo_campana.roc_auc_loco.toFixed(3)} · MAE +24h: ±${modelMetrics.modelo_heladas.horizontes.h1.mae_tmin_c.toFixed(2)} °C`
+                    : modelMetricsError
+                      ? 'No fue posible consultar las métricas en la API.'
+                      : 'Consultando métricas verificadas en la API...',
+                  modelMetrics ? 'Verificado' : modelMetricsError ? 'No disponible' : 'Consultando',
                 ],
               ].map(([title, detail, badge], index) => (
                 <li key={title} className={`pipeline-step-card pipeline-step-card-${index} flex gap-3 rounded-control border border-border bg-white p-3`}>

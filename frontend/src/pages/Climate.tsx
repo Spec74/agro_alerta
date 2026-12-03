@@ -294,7 +294,7 @@ export default function Climate() {
                 tick={axisTick}
                 tickFormatter={(val: string) => val.slice(5)}
               />
-              <YAxis unit=" mm" axisLine={false} tickLine={false} tick={axisTick} />
+              <YAxis width={48} unit=" mm" axisLine={false} tickLine={false} tick={axisTick} />
               <Tooltip
                 contentStyle={tooltipStyle}
                 formatter={(value) => [`${value ?? ''} mm`, 'Precipitación']}

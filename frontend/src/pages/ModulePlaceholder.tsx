@@ -106,7 +106,7 @@ function MapWorkspace() {
     distritos_riesgo: Array<{
       provincia_norm: string
       distrito_norm: string
-      estacion_id: string
+      estacion_id: string | null
       sup_sembrada_prom_ha: number
       pct_perdida_prom: number
       prob_riesgo_campana: number

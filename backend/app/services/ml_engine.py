@@ -1,6 +1,9 @@
 import json
 import logging
 import math
+import re
+import unicodedata
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 import joblib
@@ -44,6 +47,48 @@ def _safe_int(val: Any, default: int = 0) -> int:
     if f is None:
         return default
     return int(round(f))
+
+
+def _normalize_admin_name(value: Any) -> str:
+    decomposed = unicodedata.normalize("NFKD", str(value))
+    unaccented = "".join(char for char in decomposed if not unicodedata.combining(char))
+    normalized = re.sub(r"\s+", " ", unaccented.upper()).strip()
+    aliases = {
+        "ACOS VINCHOS": "ACOSVINCHOS",
+        "ANDRES AVELINO CACERES DORREGARAY": "ANDRES AVELINO CACERES",
+        "HUAYA": "HUALLA",
+        "ORONCCOY": "ORONQOY",
+        "SACSAMARCA": "SACCSAMARCA",
+        "SAN FRANCISCO DE RAVACAYCO": "SAN FRANCISCO DE RIVACAYCO",
+        "VILCAS HUAMAN": "VILCASHUAMAN",
+    }
+    return aliases.get(normalized, normalized)
+
+
+def _vpd_kpa(tmin: Any, tmax: Any, humidity: Any) -> Optional[float]:
+    tmin_value = _safe_float(tmin, default=None)
+    tmax_value = _safe_float(tmax, default=None)
+    humidity_value = _safe_float(humidity, default=None)
+    if tmin_value is None or tmax_value is None or humidity_value is None:
+        return None
+
+    saturation_pressure = (
+        0.6108 * math.exp((17.27 * tmax_value) / (tmax_value + 237.3))
+        + 0.6108 * math.exp((17.27 * tmin_value) / (tmin_value + 237.3))
+    ) / 2.0
+    return max(0.0, saturation_pressure * (1.0 - humidity_value / 100.0))
+
+
+def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    radius_km = 6371.0088
+    phi1, phi2 = math.radians(lat1), math.radians(lat2)
+    delta_phi = math.radians(lat2 - lat1)
+    delta_lambda = math.radians(lon2 - lon1)
+    hav = (
+        math.sin(delta_phi / 2.0) ** 2
+        + math.cos(phi1) * math.cos(phi2) * math.sin(delta_lambda / 2.0) ** 2
+    )
+    return 2.0 * radius_km * math.asin(min(1.0, math.sqrt(hav)))
 
 
 class AgroIntelligenceEngine:
@@ -411,39 +456,397 @@ class AgroIntelligenceEngine:
         return sorted(alertas, key=lambda x: x["probabilidad_24h_pct"], reverse=True)
 
     def get_datos_mapa(self) -> Dict[str, Any]:
-        alertas_map = {a["estacion_id"]: a for a in self.get_alertas_activas()}
+        observations = getattr(self, "obs_diaria", pd.DataFrame()).copy()
+        if not observations.empty:
+            observations["fecha"] = pd.to_datetime(observations["fecha"], errors="coerce")
+            observations["estacion_id"] = observations["estacion_id"].astype(str).str.zfill(6)
+            valid_observations = observations.dropna(subset=["fecha", "tmin_c", "tmax_c"])
+            latest_observations = {
+                str(station_id): rows.sort_values("fecha").iloc[-1]
+                for station_id, rows in valid_observations.groupby("estacion_id")
+            }
+        else:
+            latest_observations = {}
+
+        indices = getattr(self, "indices", pd.DataFrame()).copy()
+        latest_indices: Dict[str, pd.Series] = {}
+        if not indices.empty and {"estacion_id", "campana", "mes"}.issubset(indices.columns):
+            indices["estacion_id"] = indices["estacion_id"].astype(str).str.zfill(6)
+            indices["_period_start"] = pd.to_numeric(
+                indices["campana"].astype(str).str.slice(0, 4),
+                errors="coerce",
+            )
+            indices["_month"] = pd.to_numeric(indices["mes"], errors="coerce")
+            indices = indices.sort_values(["_period_start", "_month"])
+            latest_indices = {
+                str(station_id): rows.iloc[-1]
+                for station_id, rows in indices.groupby("estacion_id")
+            }
+
+        station_by_id: Dict[str, Dict[str, Any]] = {}
         estaciones_out = []
-        for _, est in self.estaciones.iterrows():
-            eid = est["estacion_id"]
-            al = alertas_map.get(eid, {})
+        for _, station in self.estaciones.iterrows():
+            station_id = str(station["estacion_id"]).zfill(6)
+            observation = latest_observations.get(station_id)
+            index = latest_indices.get(station_id)
+            horizons = self._predict_horizons(station_id)
+            normalized_horizons = {}
+            for horizon in ("+1d", "+2d", "+3d"):
+                prediction = horizons.get(horizon, {})
+                normalized_horizons[horizon] = {
+                    "probabilidad_helada_pct": _safe_round(
+                        prediction.get("probabilidad_helada_pct"), 1, 0.0
+                    ),
+                    "tmin_estimada_c": _safe_round(prediction.get("tmin_estimada_c"), 1, None),
+                    "nivel_riesgo": prediction.get("nivel_riesgo", "BAJO"),
+                }
+
+            tmin = _safe_round(observation.get("tmin_c"), 1, None) if observation is not None else None
+            tmax = _safe_round(observation.get("tmax_c"), 1, None) if observation is not None else None
+            humidity = _safe_round(observation.get("hr_pct"), 1, None) if observation is not None else None
+            spi3 = _safe_round(index.get("spi3"), 2, None) if index is not None else None
+            dry_days = _safe_int(index.get("dias_secos_consecutivos"), 0) if index is not None else 0
+            frost_days = _safe_int(index.get("dias_helada_0c"), 0) if index is not None else 0
+            station_record = {
+                "estacion_id": station_id,
+                "nombre": str(station["nombre"]),
+                "provincia": str(station["provincia"]),
+                "distrito": str(station["distrito"]),
+                "lat": _safe_round(station.get("lat"), 6, None),
+                "lon": _safe_round(station.get("lon"), 6, None),
+                "altitud_msnm": _safe_int(station.get("altitud"), 0),
+                "fecha_obs": observation["fecha"].strftime("%Y-%m-%d") if observation is not None else None,
+                "tmin_actual_c": tmin,
+                "tmax_actual_c": tmax,
+                "pp_24h_mm": _safe_round(observation.get("pp_mm"), 1, None) if observation is not None else None,
+                "hr_actual_pct": humidity,
+                "vpd_actual_kpa": _safe_round(
+                    _vpd_kpa(
+                        observation.get("tmin_c"),
+                        observation.get("tmax_c"),
+                        observation.get("hr_pct"),
+                    ),
+                    2,
+                    None,
+                )
+                if observation is not None
+                else None,
+                "pronostico": normalized_horizons,
+                "spi3": spi3,
+                "dias_secos_consecutivos": dry_days,
+                "dias_helada_mes": frost_days,
+            }
+            station_by_id[station_id] = station_record
             estaciones_out.append(
                 {
-                    "estacion_id": eid,
-                    "nombre": est["nombre"],
-                    "provincia": est["provincia"],
-                    "distrito": est["distrito"],
-                    "lat": _safe_float(est["lat"], 0.0),
-                    "lon": _safe_float(est["lon"], 0.0),
-                    "altitud": _safe_int(est["altitud"], 0),
-                    "nivel_riesgo_actual": al.get("nivel_riesgo", "BAJO"),
-                    "probabilidad_helada_24h_pct": al.get("probabilidad_helada_24h_pct", 0.0),
-                    "tmin_pronosticada_24h_c": al.get("tmin_pronosticada_24h_c"),
+                    **station_record,
+                    "altitud": station_record["altitud_msnm"],
+                    "nivel_riesgo_actual": normalized_horizons["+1d"]["nivel_riesgo"],
+                    "probabilidad_helada_24h_pct": normalized_horizons["+1d"][
+                        "probabilidad_helada_pct"
+                    ],
+                    "tmin_pronosticada_24h_c": normalized_horizons["+1d"]["tmin_estimada_c"],
                 }
             )
 
-        distritos_out = [
-            {
-                "provincia_norm": str(d["provincia_norm"]),
-                "distrito_norm": str(d["distrito_norm"]),
-                "estacion_id": str(d["estacion_id"]).zfill(6),
-                "sup_sembrada_prom_ha": _safe_round(d.get("sup_sembrada_prom_ha"), 1, 0.0),
-                "pct_perdida_prom": _safe_round(d.get("pct_perdida_prom"), 1, 0.0),
-                "prob_riesgo_campana": _safe_round(d.get("prob_riesgo_campana"), 3, 0.25),
-            }
-            for _, d in self.riesgo_distrital.iterrows()
-        ]
+        risk = getattr(self, "riesgo_distrital", pd.DataFrame()).copy()
+        risk_by_key: Dict[tuple[str, str], Dict[str, Any]] = {}
+        risk_keys: set[tuple[str, str]] = set()
+        if not risk.empty:
+            risk["_provincia_key"] = risk["provincia_norm"].map(_normalize_admin_name)
+            risk["_distrito_key"] = risk["distrito_norm"].map(_normalize_admin_name)
+            risk["_sup_sembrada"] = self._find_numeric_series(
+                risk,
+                exact_names=[
+                    "sup_sembrada_prom_ha",
+                    "sup_sembrada_ha",
+                    "sup_sembrada",
+                    "superficie_sembrada_ha",
+                ],
+                keywords=["sup_sembrada", "superficie_sembrada"],
+                default=np.nan,
+            )
+            risk["_pct_perdida"] = self._find_numeric_series(
+                risk,
+                exact_names=["pct_perdida_prom", "pct_perdida", "pct_perdida_hist"],
+                keywords=["pct_perdida"],
+                default=np.nan,
+            )
+            risk["_prob_riesgo"] = self._find_numeric_series(
+                risk,
+                exact_names=[
+                    "prob_riesgo_campana",
+                    "prob_perdida_estimada",
+                    "prob_riesgo",
+                ],
+                keywords=["prob_riesgo"],
+                default=np.nan,
+            )
+            for key, rows in risk.groupby(["_provincia_key", "_distrito_key"]):
+                province, district = str(key[0]), str(key[1])
+                station_values = rows["estacion_id"].dropna().astype(str).str.zfill(6)
+                station_id = station_values.mode().iloc[0] if not station_values.empty else ""
+                probability = _safe_float(rows["_prob_riesgo"].mean(), 0.0) or 0.0
+                if probability > 1.0:
+                    probability /= 100.0
+                risk_by_key[(province, district)] = {
+                    "estacion_id": station_id,
+                    "sup_sembrada_prom_ha": max(0.0, _safe_float(rows["_sup_sembrada"].mean(), 0.0) or 0.0),
+                    "pct_perdida_prom": min(
+                        100.0,
+                        max(0.0, _safe_float(rows["_pct_perdida"].mean(), 0.0) or 0.0),
+                    ),
+                    "prob_riesgo_campana": min(1.0, max(0.0, probability)),
+                }
+                risk_keys.add((province, district))
 
-        return {"estaciones": estaciones_out, "distritos_riesgo": distritos_out}
+        centroids_path = ARTIFACTS_DIR / "ayacucho_distrito_centroids.json"
+        centroids: Dict[tuple[str, str], Dict[str, Any]] = {}
+        if centroids_path.exists():
+            with centroids_path.open("r", encoding="utf-8") as file:
+                for centroid in json.load(file):
+                    key = (
+                        _normalize_admin_name(centroid["provincia_norm"]),
+                        _normalize_admin_name(centroid["distrito_norm"]),
+                    )
+                    centroids[key] = centroid
+        else:
+            logger.warning("No está disponible el índice de centroides distritales: %s", centroids_path)
+
+        district_keys = set(centroids) if centroids else risk_keys
+        distritos_out = []
+        for province, district in sorted(district_keys):
+            centroid = centroids.get((province, district), {})
+            dra = risk_by_key.get((province, district), {})
+            district_lat = _safe_float(centroid.get("centroide_lat"), None)
+            district_lon = _safe_float(centroid.get("centroide_lon"), None)
+            station_id = dra.get("estacion_id")
+
+            if station_id not in station_by_id and district_lat is not None and district_lon is not None:
+                nearest = []
+                for station in estaciones_out:
+                    station_lat = _safe_float(station.get("lat"), None)
+                    station_lon = _safe_float(station.get("lon"), None)
+                    if station_lat is not None and station_lon is not None:
+                        nearest.append(
+                            (
+                                _haversine_km(district_lat, district_lon, station_lat, station_lon),
+                                station["estacion_id"],
+                            )
+                        )
+                station_id = min(nearest)[1] if nearest else None
+
+            station_data = station_by_id.get(station_id, {})
+            station_altitude = _safe_float(station_data.get("altitud_msnm"), None)
+            district_altitude = _safe_float(centroid.get("altitud_distrito_msnm"), None)
+            altitude_delta = (
+                district_altitude - station_altitude
+                if district_altitude is not None and station_altitude is not None
+                else None
+            )
+
+            def at_district_elevation(value: Any) -> Optional[float]:
+                base = _safe_float(value, None)
+                if base is None or altitude_delta is None:
+                    return base
+                return base - 0.0065 * altitude_delta
+
+            distance = (
+                _haversine_km(
+                    district_lat,
+                    district_lon,
+                    station_data["lat"],
+                    station_data["lon"],
+                )
+                if district_lat is not None
+                and district_lon is not None
+                and station_data.get("lat") is not None
+                and station_data.get("lon") is not None
+                else None
+            )
+            forecast = station_data.get("pronostico", {})
+            probabilities = [
+                _safe_float(forecast.get(horizon, {}).get("probabilidad_helada_pct"), 0.0) or 0.0
+                for horizon in ("+1d", "+2d", "+3d")
+            ]
+            minimum_forecasts = [
+                at_district_elevation(forecast.get(horizon, {}).get("tmin_estimada_c"))
+                for horizon in ("+1d", "+2d", "+3d")
+            ]
+            cold_probabilities = [probability for probability in probabilities if probability is not None]
+            max_probability = max(cold_probabilities, default=0.0)
+            minimum_temperature = min(
+                (temperature for temperature in minimum_forecasts if temperature is not None),
+                default=None,
+            )
+
+            spi3 = _safe_float(station_data.get("spi3"), None)
+            dry_days = _safe_int(station_data.get("dias_secos_consecutivos"), 0)
+            if (spi3 is not None and spi3 <= -2.0) or dry_days >= 25:
+                water_stress = "SEVERO"
+            elif (spi3 is not None and spi3 <= -1.5) or dry_days >= 20:
+                water_stress = "MODERADO"
+            elif (spi3 is not None and spi3 <= -1.0) or dry_days >= 15:
+                water_stress = "LEVE"
+            else:
+                water_stress = "NORMAL"
+
+            frost_expected = any(
+                probability >= 25.0 or (temperature is not None and temperature <= 0.0)
+                for probability, temperature in zip(probabilities, minimum_forecasts)
+            )
+            district_risk = (
+                "ALTO"
+                if max_probability >= 50.0 or (minimum_temperature is not None and minimum_temperature <= -2.0)
+                else "MODERADO"
+                if max_probability >= 25.0 or (minimum_temperature is not None and minimum_temperature <= 0.0)
+                else "BAJO"
+            )
+            campaign_probability = dra.get("prob_riesgo_campana", 0.0)
+            if frost_expected:
+                event = "Helada meteorológica / agrometeorológica"
+            elif water_stress != "NORMAL":
+                event = "Déficit hídrico agrícola"
+            else:
+                event = "Vigilancia agrometeorológica normal"
+
+            if max_probability >= 75.0 or (minimum_temperature is not None and minimum_temperature <= -4.0):
+                severity = "Extreme"
+            elif max_probability >= 50.0 or (minimum_temperature is not None and minimum_temperature <= -2.0):
+                severity = "Severe"
+            elif (
+                max_probability >= 25.0
+                or (minimum_temperature is not None and minimum_temperature <= 0.0)
+                or (spi3 is not None and spi3 <= -1.0)
+            ):
+                severity = "Moderate"
+            else:
+                severity = "Minor"
+
+            immediate = probabilities[0] >= 25.0 or (
+                minimum_forecasts[0] is not None and minimum_forecasts[0] <= 0.0
+            )
+            expected = any(
+                probability >= 25.0 or (temperature is not None and temperature <= 0.0)
+                for probability, temperature in zip(probabilities[1:], minimum_forecasts[1:])
+            )
+            urgency = "Immediate" if immediate else "Expected" if expected else "Future"
+            observed_frost = (
+                station_data.get("tmin_actual_c") is not None
+                and station_data["tmin_actual_c"] <= 0.0
+            )
+            certainty = (
+                "Observed"
+                if observed_frost or (spi3 is not None and spi3 <= -1.0)
+                else "Likely"
+                if max_probability >= 50.0
+                else "Possible"
+            )
+
+            if district_altitude is None:
+                reference_altitude = station_altitude
+            else:
+                reference_altitude = district_altitude
+
+            if reference_altitude is not None and reference_altitude < 2800:
+                vulnerable_crops = ["MAIZ AMILACEO", "PAPA", "HABA"]
+            elif reference_altitude is not None and reference_altitude >= 3500:
+                vulnerable_crops = ["PAPA", "QUINUA", "CEBADA", "TRIGO", "HABA"]
+            else:
+                vulnerable_crops = ["PAPA", "QUINUA", "HABA", "CEBADA", "TRIGO"]
+
+            crop_rules = getattr(self, "reglas", {})
+            action_group = "HELADA_ALTO" if frost_expected else "SEQUIA_ALTO" if water_stress != "NORMAL" else None
+            action = None
+            for crop in vulnerable_crops:
+                crop_rule = crop_rules.get(crop, {})
+                action = crop_rule.get("acciones", {}).get(action_group) if action_group else None
+                if action:
+                    break
+            if not action:
+                action = (
+                    "Mantener el manejo habitual y revisar el próximo boletín agrometeorológico."
+                    if action_group is None
+                    else "Aplicar riego preventivo al atardecer y cobertura térmica en parcelas sensibles; evitar fuego no controlado."
+                    if action_group == "HELADA_ALTO"
+                    else "Priorizar riego suplementario y cobertura orgánica del suelo; monitorear la evolución del SPI-3."
+                )
+
+            planted_area = dra.get("sup_sembrada_prom_ha", 0.0)
+            loss_percent = dra.get("pct_perdida_prom", 0.0)
+            risk_area = planted_area * campaign_probability
+            actual_tmin = at_district_elevation(station_data.get("tmin_actual_c"))
+            actual_tmax = at_district_elevation(station_data.get("tmax_actual_c"))
+            station_name = station_data.get("nombre")
+
+            distritos_out.append(
+                {
+                    "ubigeo": centroid.get("ubigeo"),
+                    "provincia_norm": province,
+                    "distrito_norm": district,
+                    "centroide_lat": _safe_round(district_lat, 6, None),
+                    "centroide_lon": _safe_round(district_lon, 6, None),
+                    "estacion_id": station_id,
+                    "estacion_nombre": station_name,
+                    "estacion_altitud_msnm": station_altitude,
+                    "altitud_referencia_msnm": _safe_round(reference_altitude, 0, None),
+                    "distancia_estacion_km": _safe_round(distance, 1, None),
+                    "temperatura_ajustada_por_altitud": altitude_delta is not None,
+                    "fecha_obs": station_data.get("fecha_obs"),
+                    "tmin_actual_c": _safe_round(actual_tmin, 1, None),
+                    "tmax_actual_c": _safe_round(actual_tmax, 1, None),
+                    "pp_24h_mm": station_data.get("pp_24h_mm"),
+                    "vpd_actual_kpa": station_data.get("vpd_actual_kpa"),
+                    "spi3": _safe_round(spi3, 2, None),
+                    "dias_secos_consecutivos": dry_days,
+                    "nivel_estres_hidrico": water_stress,
+                    "probabilidad_helada_24h_pct": _safe_round(probabilities[0], 1, 0.0),
+                    "tmin_pronosticada_24h_c": _safe_round(minimum_forecasts[0], 1, None),
+                    "probabilidad_helada_48h_pct": _safe_round(probabilities[1], 1, 0.0),
+                    "tmin_pronosticada_48h_c": _safe_round(minimum_forecasts[1], 1, None),
+                    "probabilidad_helada_72h_pct": _safe_round(probabilities[2], 1, 0.0),
+                    "tmin_pronosticada_72h_c": _safe_round(minimum_forecasts[2], 1, None),
+                    "nivel_riesgo_actual": district_risk,
+                    "sup_sembrada_prom_ha": _safe_round(planted_area, 1, 0.0),
+                    "pct_perdida_prom": _safe_round(loss_percent, 1, 0.0),
+                    "prob_riesgo_campana": _safe_round(campaign_probability, 3, 0.0),
+                    "sup_en_riesgo_ha": _safe_round(risk_area, 1, 0.0),
+                    "datos_dra_disponibles": (province, district) in risk_keys,
+                    "cap_evento": event,
+                    "cap_severidad": severity,
+                    "cap_urgencia": urgency,
+                    "cap_certeza": certainty,
+                    "cultivos_vulnerables": vulnerable_crops,
+                    "accion_recomendada": action,
+                }
+            )
+
+        risk_counts = {
+            level: sum(1 for district in distritos_out if district["nivel_riesgo_actual"] == level)
+            for level in ("ALTO", "MODERADO", "BAJO")
+        }
+        return {
+            "estaciones": estaciones_out,
+            "distritos_riesgo": distritos_out,
+            "resumen_regional": {
+                "distritos_alto": risk_counts["ALTO"],
+                "distritos_moderado": risk_counts["MODERADO"],
+                "distritos_bajo": risk_counts["BAJO"],
+                "total_distritos": len(distritos_out),
+                "distritos_con_datos_dra": sum(
+                    1 for district in distritos_out if district["datos_dra_disponibles"]
+                ),
+                "distritos_sin_datos_dra": sum(
+                    1 for district in distritos_out if not district["datos_dra_disponibles"]
+                ),
+                "sup_sembrada_expuesta_ha": _safe_round(
+                    sum(district["sup_en_riesgo_ha"] for district in distritos_out),
+                    1,
+                    0.0,
+                ),
+                "emitido_en": datetime.now(timezone.utc).isoformat(),
+            },
+        }
 
     def predecir_integral(
         self,

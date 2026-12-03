@@ -45,13 +45,94 @@ export interface PrediccionIntegralResponse {
   };
 }
 
+export interface MapStation {
+  estacion_id: string;
+  nombre: string;
+  provincia: string;
+  distrito: string;
+  lat: number;
+  lon: number;
+  altitud: number;
+  altitud_msnm: number;
+  fecha_obs: string | null;
+  tmin_actual_c: number | null;
+  tmax_actual_c: number | null;
+  pp_24h_mm: number | null;
+  hr_actual_pct: number | null;
+  vpd_actual_kpa: number | null;
+  spi3: number | null;
+  dias_secos_consecutivos: number;
+  dias_helada_mes: number;
+  nivel_riesgo_actual: "BAJO" | "MODERADO" | "ALTO";
+  probabilidad_helada_24h_pct: number;
+  tmin_pronosticada_24h_c: number | null;
+  pronostico: Record<"+1d" | "+2d" | "+3d", Omit<HorizonteHelada, "modelo" | "tmin_estimada_c"> & {
+    tmin_estimada_c: number | null;
+  }>;
+}
+
+export interface MapDistrict {
+  ubigeo: string | null;
+  provincia_norm: string;
+  distrito_norm: string;
+  centroide_lat: number | null;
+  centroide_lon: number | null;
+  estacion_id: string | null;
+  estacion_nombre: string | null;
+  estacion_altitud_msnm: number | null;
+  altitud_referencia_msnm: number | null;
+  distancia_estacion_km: number | null;
+  temperatura_ajustada_por_altitud: boolean;
+  fecha_obs: string | null;
+  tmin_actual_c: number | null;
+  tmax_actual_c: number | null;
+  pp_24h_mm: number | null;
+  vpd_actual_kpa: number | null;
+  spi3: number | null;
+  dias_secos_consecutivos: number;
+  nivel_estres_hidrico: "NORMAL" | "LEVE" | "MODERADO" | "SEVERO";
+  probabilidad_helada_24h_pct: number;
+  tmin_pronosticada_24h_c: number | null;
+  probabilidad_helada_48h_pct: number;
+  tmin_pronosticada_48h_c: number | null;
+  probabilidad_helada_72h_pct: number;
+  tmin_pronosticada_72h_c: number | null;
+  nivel_riesgo_actual: "BAJO" | "MODERADO" | "ALTO";
+  sup_sembrada_prom_ha: number;
+  pct_perdida_prom: number;
+  prob_riesgo_campana: number;
+  sup_en_riesgo_ha: number;
+  datos_dra_disponibles: boolean;
+  cap_evento: string;
+  cap_severidad: "Extreme" | "Severe" | "Moderate" | "Minor";
+  cap_urgencia: "Immediate" | "Expected" | "Future";
+  cap_certeza: "Observed" | "Likely" | "Possible";
+  cultivos_vulnerables: string[];
+  accion_recomendada: string;
+}
+
+export interface MapResponse {
+  estaciones: MapStation[];
+  distritos_riesgo: MapDistrict[];
+  resumen_regional: {
+    distritos_alto: number;
+    distritos_moderado: number;
+    distritos_bajo: number;
+    total_distritos: number;
+    distritos_con_datos_dra: number;
+    distritos_sin_datos_dra: number;
+    sup_sembrada_expuesta_ha: number;
+    emitido_en: string;
+  };
+}
+
 export const intelligenceApi = {
   getHealth: () => api.get("/health").then((r) => r.data),
   getDashboard: () => api.get("/dashboard").then((r) => r.data),
   getMonitoreo: (estacionId: string, dias = 30) =>
     api.get(`/monitoreo/${estacionId}`, { params: { dias } }).then((r) => r.data),
   getAlertas: () => api.get("/alertas").then((r) => r.data.alertas),
-  getMapa: () => api.get("/mapa").then((r) => r.data),
+  getMapa: () => api.get<MapResponse>("/mapa").then((r) => r.data),
   getPrediccionIntegral: (params: {
     distrito: string;
     cultivo: string;

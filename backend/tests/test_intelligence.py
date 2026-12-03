@@ -1,5 +1,8 @@
+import json
+
 import pandas as pd
 
+from app.services import ml_engine as ml_engine_module
 from app.services.ml_engine import AgroIntelligenceEngine
 
 
@@ -202,3 +205,112 @@ def test_gestion_agricola_averages_campaigns_per_district_before_province_totals
     assert provincia["sup_sembrada_total_ha"] == 200.0
     assert provincia["sup_perdida_total_ha"] == 30.0
     assert provincia["pct_perdida_media"] == 12.5
+
+
+def test_map_keeps_official_districts_without_dra_metrics(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(ml_engine_module, "ARTIFACTS_DIR", tmp_path)
+    (tmp_path / "ayacucho_distrito_centroids.json").write_text(
+        json.dumps(
+            [
+                {
+                    "ubigeo": "050101",
+                    "provincia_norm": "HUAMANGA",
+                    "distrito_norm": "DISTRITO A",
+                    "centroide_lat": -13.1,
+                    "centroide_lon": -74.2,
+                    "altitud_distrito_msnm": None,
+                },
+                {
+                    "ubigeo": "050102",
+                    "provincia_norm": "HUAMANGA",
+                    "distrito_norm": "DISTRITO B",
+                    "centroide_lat": -13.2,
+                    "centroide_lon": -74.3,
+                    "altitud_distrito_msnm": None,
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+    engine = AgroIntelligenceEngine.__new__(AgroIntelligenceEngine)
+    engine.obs_diaria = pd.DataFrame(
+        [
+            {
+                "estacion_id": "000001",
+                "fecha": "2026-12-01",
+                "tmin_c": 1.0,
+                "tmax_c": 12.0,
+                "pp_mm": 0.0,
+                "hr_pct": 50.0,
+            }
+        ]
+    )
+    engine.estaciones = pd.DataFrame(
+        [
+            {
+                "estacion_id": "000001",
+                "nombre": "Estación de prueba",
+                "provincia": "Huamanga",
+                "distrito": "Distrito A",
+                "altitud": 3000,
+                "lat": -13.1,
+                "lon": -74.2,
+            }
+        ]
+    )
+    engine.indices = pd.DataFrame(
+        [
+            {
+                "estacion_id": "000001",
+                "campana": "2026-27",
+                "mes": 11,
+                "spi3": -0.5,
+                "dias_secos_consecutivos": 3,
+                "dias_helada_0c": 0,
+            }
+        ]
+    )
+    engine.riesgo_distrital = pd.DataFrame(
+        [
+            {
+                "provincia_norm": "HUAMANGA",
+                "distrito_norm": "DISTRITO A",
+                "estacion_id": "000001",
+                "sup_sembrada": 100.0,
+                "pct_perdida": 10.0,
+                "prob_perdida_estimada": 0.1,
+            },
+            {
+                "provincia_norm": "HUAMANGA",
+                "distrito_norm": "DISTRITO A",
+                "estacion_id": "000001",
+                "sup_sembrada": 200.0,
+                "pct_perdida": 20.0,
+                "prob_perdida_estimada": 0.3,
+            },
+        ]
+    )
+    engine.reglas = {}
+    engine._predict_horizons = lambda estacion_id: {
+        horizon: {
+            "probabilidad_helada_pct": 10.0,
+            "tmin_estimada_c": 2.0,
+            "nivel_riesgo": "BAJO",
+        }
+        for horizon in ("+1d", "+2d", "+3d")
+    }
+
+    response = engine.get_datos_mapa()
+
+    districts = response["distritos_riesgo"]
+    assert len(districts) == 2
+    assert len({(row["provincia_norm"], row["distrito_norm"]) for row in districts}) == 2
+    district_a = next(row for row in districts if row["distrito_norm"] == "DISTRITO A")
+    district_b = next(row for row in districts if row["distrito_norm"] == "DISTRITO B")
+    assert district_a["datos_dra_disponibles"] is True
+    assert district_a["sup_sembrada_prom_ha"] == 150.0
+    assert district_a["prob_riesgo_campana"] == 0.2
+    assert district_b["datos_dra_disponibles"] is False
+    assert district_b["sup_sembrada_prom_ha"] == 0.0
+    assert response["resumen_regional"]["distritos_sin_datos_dra"] == 1
+    json.dumps(response, allow_nan=False)

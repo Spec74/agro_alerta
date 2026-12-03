@@ -1,8 +1,11 @@
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import Dashboard from './pages/Dashboard'
 import Climate from './pages/Climate'
 import ModulePlaceholder from './pages/ModulePlaceholder'
 import AppLayout from './layouts/AppLayout'
+
+const Mapa = lazy(() => import('./pages/Mapa'))
 
 const modules = [
   ['clima', 'Monitoreo climático'],
@@ -23,7 +26,15 @@ export default function App() {
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/clima" element={<Climate />} />
-          {modules.filter(([path]) => path !== 'clima').map(([path, title]) => (
+          <Route
+            path="/mapa"
+            element={
+              <Suspense fallback={<div className="p-6 text-sm text-secondary">Cargando visor geoespacial...</div>}>
+                <Mapa />
+              </Suspense>
+            }
+          />
+          {modules.filter(([path]) => path !== 'clima' && path !== 'mapa').map(([path, title]) => (
             <Route
               key={path}
               path={`/${path}`}

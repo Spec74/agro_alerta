@@ -80,7 +80,7 @@ En Railway, configura `DATABASE_URL` con la URL de PostgreSQL y `ARTIFACTS_DIR=/
 | :--- | :--- | :--- |
 | **Panel general (Dashboard)** | Operativo | KPIs regionales en vivo, serie térmica de 14 días, vigilancia de heladas `+24h` y estado de canalizaciones. |
 | **Monitoreo climático** | Operativo | Selector de las 5 estaciones y ventanas (`14d`, `30d`, `90d`), curvas de $T_{\max}/T_{\min}$, precipitación, humedad relativa, índices mensuales WMO-No. 1203 y exportación CSV. |
-| **Mapa agrícola** | Operativo | Plano geográfico coordenado de Ayacucho, filtrado interactivo por estación/provincia, buscador de 115 distritos y niveles de vulnerabilidad. |
+| **Mapa agrícola** | Operativo | Visor Leaflet con 119 polígonos distritales oficiales, alertas por horizonte, condiciones térmicas e hídricas, exposición agrícola, estaciones y ficha CAP. |
 | **Alertas agroclimáticas** | Operativo | Boletín operativo de heladas (`≤ 0 °C`) filtrado por nivel (`Normal`, `Vigilancia`, `Peligro`) con probabilidad y $T_{\min}$ estimada. |
 | **Modelo predictivo** | Operativo | Pronóstico probabilístico `+1d/+2d/+3d`, gráfico evolutivo, simulador térmico manual ($T_{\min}$ y HR), riesgo de campaña y métricas científicas. |
 | **Modelo prescriptivo** | Operativo | Recomendaciones agronómicas dinámicas por distrito, cultivo, umbral crítico de helada y etapas fenológicas sensibles. |
@@ -88,6 +88,8 @@ En Railway, configura `DATABASE_URL` con la URL de PostgreSQL y `ARTIFACTS_DIR=/
 | **Gestión agrícola** | Operativo | Fichas de cultivos priorizados, balance provincial histórico de superficie sembrada/perdida (DRA Ayacucho) y calendario fenológico. |
 | **Reportes** | Operativo | Vista previa del boletín agroclimático institucional, impresión directa a **PDF** y descarga de series diarias validadas en **CSV**. |
 | **API Backend & Scheduler** | Operativo | Endpoints REST completos (`/api/v1/*`), documentación OpenAPI/Swagger, persistencia en PostgreSQL y tarea programada diaria. |
+
+Los límites distritales del mapa proceden de **Peru - Subnational Administrative Boundaries** (IGN / OCHA ROLAC, 2020), licencia **CC BY-IGO**. El cruce actual enlaza 114 de los 119 polígonos con el catálogo DRA; cinco distritos se muestran sin métricas de exposición y dos registros DRA no tienen polígono coincidente. El visor conserva esas diferencias explícitamente, sin imputar superficie ni riesgo agrícola.
 
 ---
 

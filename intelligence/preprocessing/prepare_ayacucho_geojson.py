@@ -18,7 +18,8 @@ SOURCE_URL = (
 SOURCE_NAME = "Peru - Subnational Administrative Boundaries (IGN / OCHA ROLAC)"
 SOURCE_LICENSE = "Creative Commons Attribution for Intergovernmental Organisations (CC BY-IGO)"
 SIMPLIFICATION_TOLERANCE = 0.002
-EXPECTED_DISTRICTS = 119
+EXPECTED_SOURCE_DISTRICTS = 119
+EXPECTED_DISTRICTS = 116
 
 ALIASES = {
     "ACOS VINCHOS": "ACOSVINCHOS",
@@ -28,6 +29,20 @@ ALIASES = {
     "SACSAMARCA": "SACCSAMARCA",
     "SAN FRANCISCO DE RAVACAYCO": "SAN FRANCISCO DE RIVACAYCO",
     "VILCAS HUAMAN": "VILCASHUAMAN",
+}
+FALLBACK_POINTS = {
+    ("LA MAR", "NINABAMBA"): {
+        "lat": -13.0895924,
+        "lon": -73.9161840,
+        "name": "Ninabamba",
+        "osm_url": "https://www.openstreetmap.org/relation/16182352",
+    },
+    ("LA MAR", "PATIBAMBA"): {
+        "lat": -13.0623293,
+        "lon": -73.9418751,
+        "name": "San Francisco Patibamba",
+        "osm_url": "https://www.openstreetmap.org/node/3625606655",
+    },
 }
 
 
@@ -91,7 +106,7 @@ def simplify_ring(
 ) -> list[list[float]]:
     points = [(float(point[0]), float(point[1])) for point in coordinates]
     if len(points) < 5:
-        return coordinates
+        return [[round(lon, 5), round(lat, 5)] for lon, lat in points]
     if points[0] == points[-1]:
         points = points[:-1]
 
@@ -185,28 +200,58 @@ def main() -> None:
         for feature in source_features
         if canonical_name(feature["properties"].get("adm1_name")) == "AYACUCHO"
     ]
-    if len(ayacucho_features) != EXPECTED_DISTRICTS:
+    if len(ayacucho_features) != EXPECTED_SOURCE_DISTRICTS:
         raise ValueError(
-            f"El límite ADM3 de la fuente cambió: se esperaban {EXPECTED_DISTRICTS}, "
+            f"El límite ADM3 de la fuente cambió: se esperaban {EXPECTED_SOURCE_DISTRICTS}, "
             f"se encontraron {len(ayacucho_features)}."
         )
 
     risk_keys = read_risk_keys(args.risk_parquet)
-    features = []
-    centroids = []
-    seen_keys = set()
+    source_by_key = {}
     for source_feature in ayacucho_features:
         properties = source_feature["properties"]
         province = canonical_name(properties["adm2_name"])
         district = canonical_name(properties["adm3_name"])
         key = (province, district)
-        if key in seen_keys:
+        if key in source_by_key:
             raise ValueError(f"Ubicación administrativa duplicada en la fuente: {key}")
-        seen_keys.add(key)
+        source_by_key[key] = source_feature
 
-        ubigeo = ubigeo_from_pcode(properties["adm3_pcode"])
-        center_lat = float(properties["center_lat"])
-        center_lon = float(properties["center_lon"])
+    features = []
+    centroids = []
+    seen_keys = set()
+    for province, district in sorted(risk_keys):
+        key = (province, district)
+        source_feature = source_by_key.get(key)
+        if source_feature is None:
+            fallback = FALLBACK_POINTS.get(key)
+            if fallback is None:
+                raise ValueError(f"No hay polígono ni punto de respaldo para {province} / {district}.")
+            center_lat = fallback["lat"]
+            center_lon = fallback["lon"]
+            ubigeo = None
+            properties = {
+                "adm2_name": province.title(),
+                "adm3_name": fallback["name"],
+            }
+            geometry = {
+                "type": "Point",
+                "coordinates": [round(center_lon, 5), round(center_lat, 5)],
+            }
+            geometry_fallback = {
+                "geometria_fallback": True,
+                "geometria_referencia": "Punto poblado de referencia; no es límite distrital",
+                "geometria_fuente": "OpenStreetMap",
+                "geometria_fuente_url": fallback["osm_url"],
+            }
+        else:
+            properties = source_feature["properties"]
+            center_lat = float(properties["center_lat"])
+            center_lon = float(properties["center_lon"])
+            ubigeo = ubigeo_from_pcode(properties["adm3_pcode"])
+            geometry = simplify_geometry(source_feature["geometry"])
+            geometry_fallback = {}
+
         feature_properties = {
             "ubigeo": ubigeo,
             "provincia_norm": province,
@@ -216,25 +261,38 @@ def main() -> None:
             "centroide_lat": center_lat,
             "centroide_lon": center_lon,
             "altitud_distrito_msnm": None,
-            "datos_dra_disponibles": key in risk_keys,
+            "datos_dra_disponibles": True,
+            **geometry_fallback,
         }
         features.append(
             {
                 "type": "Feature",
-                "id": ubigeo,
+                "id": ubigeo or f"{province}-{district}",
                 "properties": feature_properties,
-                "geometry": simplify_geometry(source_feature["geometry"]),
+                "geometry": geometry,
             }
         )
         centroids.append(feature_properties)
+        seen_keys.add(key)
+
+    if seen_keys != risk_keys or len(features) != EXPECTED_DISTRICTS:
+        raise ValueError(
+            f"La capa debe cubrir exactamente {EXPECTED_DISTRICTS} pares DRA; "
+            f"se generaron {len(features)} y faltan {sorted(risk_keys - seen_keys)}."
+        )
 
     geojson = {
         "type": "FeatureCollection",
-        "name": "Ayacucho - distritos administrativos",
+        "name": "Ayacucho - cobertura distrital agrícola",
         "metadata": {
             "fuente": SOURCE_NAME,
             "fuente_url": SOURCE_URL,
             "licencia": SOURCE_LICENSE,
+            "fallback_puntos": {
+                "fuente": "OpenStreetMap contributors",
+                "licencia": "Open Database License (ODbL) 1.0",
+                "nota": "Los puntos de respaldo representan centros poblados, no límites distritales.",
+            },
             "anio_limites": 2020,
             "simplificacion_tolerancia_grados": SIMPLIFICATION_TOLERANCE,
             "coordenadas": "WGS 84",
@@ -250,17 +308,9 @@ def main() -> None:
         encoding="utf-8",
     )
 
-    unmatched_geo = sorted(seen_keys - risk_keys)
-    unmatched_risk = sorted(risk_keys - seen_keys)
-    matches = len(seen_keys & risk_keys)
     print(f"Fuente: {SOURCE_NAME}; licencia: {SOURCE_LICENSE}")
-    print(f"Distritos oficiales: {len(features)}; emparejados con DRA: {matches}/{len(features)}")
-    print(f"Polígonos sin datos DRA: {len(unmatched_geo)}")
-    for province, district in unmatched_geo:
-        print(f"  GEOJSON sin DRA: {province} / {district}")
-    print(f"Registros DRA sin polígono oficial coincidente: {len(unmatched_risk)}")
-    for province, district in unmatched_risk:
-        print(f"  DRA sin GeoJSON: {province} / {district}")
+    print(f"Distritos agrícolas con representación: {len(features)}; pares DRA: {len(risk_keys)}")
+    print(f"Puntos de referencia sin polígono distrital: {len(FALLBACK_POINTS)}")
     print(f"GeoJSON: {args.geojson_output} ({len(geojson_bytes)} bytes)")
     if len(geojson_bytes) >= 350_000:
         raise ValueError(f"El GeoJSON supera 350 KB: {len(geojson_bytes)} bytes")

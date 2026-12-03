@@ -57,6 +57,7 @@ export interface MapStation {
   fecha_obs: string | null;
   tmin_actual_c: number | null;
   tmax_actual_c: number | null;
+  amplitud_termica_c: number | null;
   pp_24h_mm: number | null;
   hr_actual_pct: number | null;
   vpd_actual_kpa: number | null;
@@ -86,11 +87,15 @@ export interface MapDistrict {
   fecha_obs: string | null;
   tmin_actual_c: number | null;
   tmax_actual_c: number | null;
+  amplitud_termica_c: number | null;
   pp_24h_mm: number | null;
+  hr_actual_pct: number | null;
   vpd_actual_kpa: number | null;
   spi3: number | null;
   dias_secos_consecutivos: number;
   nivel_estres_hidrico: "NORMAL" | "LEVE" | "MODERADO" | "SEVERO";
+  riesgo_radiativo: "BAJO" | "MODERADO" | "ALTO";
+  riesgo_radiativo_explicacion: string;
   probabilidad_helada_24h_pct: number;
   tmin_pronosticada_24h_c: number | null;
   probabilidad_helada_48h_pct: number;
@@ -107,8 +112,18 @@ export interface MapDistrict {
   cap_severidad: "Extreme" | "Severe" | "Moderate" | "Minor";
   cap_urgencia: "Immediate" | "Expected" | "Future";
   cap_certeza: "Observed" | "Likely" | "Possible";
+  etapa_fenologica_actual: string;
+  alerta_fogasa_sac: boolean;
   cultivos_vulnerables: string[];
+  cultivos_vulnerables_detalle: Array<{
+    cultivo: string;
+    umbral_critico_c: number;
+  }>;
   accion_recomendada: string;
+  protocolo_finca: Array<{
+    ventana: "24-48h antes" | "6-12h antes (noche)" | "Post-evento / Manejo de humedad";
+    accion: string;
+  }>;
 }
 
 export interface MapResponse {
@@ -121,6 +136,8 @@ export interface MapResponse {
     total_distritos: number;
     distritos_con_datos_dra: number;
     distritos_sin_datos_dra: number;
+    sup_sembrada_total_ha: number;
+    sup_en_riesgo_total_ha: number;
     sup_sembrada_expuesta_ha: number;
     emitido_en: string;
   };

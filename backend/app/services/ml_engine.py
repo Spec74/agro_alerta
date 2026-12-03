@@ -91,6 +91,51 @@ def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2.0 * radius_km * math.asin(min(1.0, math.sqrt(hav)))
 
 
+def _fenological_stage_for_month(month: int) -> str:
+    if month in (8, 9, 10):
+        return "Preparación y Siembra"
+    if month in (11, 12):
+        return "Emergencia y Desarrollo Vegetativo"
+    if month in (1, 2, 3):
+        return "Floración y Tuberización (Crítica)"
+    if month in (4, 5, 6):
+        return "Maduración y Cosecha"
+    return "Período entre campañas"
+
+
+def _radiative_frost_risk(
+    amplitude: Optional[float],
+    humidity: Optional[float],
+    precipitation: Optional[float],
+) -> tuple[str, str]:
+    signals = (
+        amplitude is not None and amplitude >= 15.0,
+        humidity is not None and humidity <= 60.0,
+        precipitation is not None and precipitation < 1.0,
+    )
+    if all(signals):
+        return (
+            "ALTO",
+            "La amplitud térmica alta, la humedad baja y la precipitación escasa favorecen "
+            "el enfriamiento nocturno y una posible inversión térmica en fondos de valle.",
+        )
+    if sum(signals) >= 2:
+        return (
+            "MODERADO",
+            "Se observan señales parciales de enfriamiento radiativo; vigilar los fondos de "
+            "valle, donde puede formarse una inversión térmica.",
+        )
+    missing = (
+        amplitude is None or humidity is None or precipitation is None
+    )
+    detail = (
+        "Hay datos incompletos; este nivel no descarta heladas locales."
+        if missing
+        else "No coinciden suficientes condiciones de enfriamiento radiativo."
+    )
+    return "BAJO", detail
+
+
 class AgroIntelligenceEngine:
     def __init__(self) -> None:
         self.estaciones = pd.read_parquet(ARTIFACTS_DIR / "estaciones.parquet")
@@ -170,7 +215,7 @@ class AgroIntelligenceEngine:
         tmin_override: Optional[float] = None,
         hr_override: Optional[float] = None,
     ) -> tuple[pd.DataFrame, pd.Series]:
-        est_row = self._get_station_row(estacion_id)
+
         df_st = (
             self.obs_diaria[self.obs_diaria["estacion_id"] == estacion_id]
             .dropna(subset=["fecha", "tmin_c", "tmax_c"])
@@ -178,26 +223,6 @@ class AgroIntelligenceEngine:
             .tail(30)
             .copy()
         )
-
-        if df_st.empty:
-            df_st = pd.DataFrame(
-                [
-                    {
-                        "estacion_id": estacion_id,
-                        "fecha": pd.Timestamp.now().normalize(),
-                        "tmin_c": 4.0,
-                        "tmax_c": 18.0,
-                        "pp_mm": 0.0,
-                        "hr_pct": 65.0,
-                        "fuente": "FALLBACK",
-                    }
-                ]
-            )
-
-        df_st["tmin_c"] = df_st["tmin_c"].ffill().bfill().fillna(4.0)
-        df_st["tmax_c"] = df_st["tmax_c"].ffill().bfill().fillna(18.0)
-        df_st["hr_pct"] = df_st["hr_pct"].ffill().bfill().fillna(65.0)
-        df_st["pp_mm"] = df_st["pp_mm"].fillna(0.0)
 
         if tmin_override is not None:
             df_st.iloc[-1, df_st.columns.get_loc("tmin_c")] = float(tmin_override)
@@ -287,8 +312,7 @@ class AgroIntelligenceEngine:
         observaciones_con_temperatura = self.obs_diaria.dropna(
             subset=["fecha", "tmax_c", "tmin_c"]
         )
-        fecha_max_dt = observaciones_con_temperatura["fecha"].max()
-        fecha_max = fecha_max_dt.strftime("%Y-%m-%d") if pd.notna(fecha_max_dt) else "2026-01-01"
+
 
         ultimos_14 = (
             observaciones_con_temperatura.groupby("fecha", as_index=False)
@@ -297,18 +321,14 @@ class AgroIntelligenceEngine:
                 tmin_prom=("tmin_c", "mean"),
                 pp_prom=("pp_mm", "mean"),
             )
-            .dropna(subset=["tmax_prom", "tmin_prom"], how="all")
+
             .sort_values("fecha")
             .tail(14)
         )
         serie_14d = [
             {
                 "fecha": r["fecha"].strftime("%Y-%m-%d"),
-                "tmin_c": _safe_round(r["tmin_prom"], 1, 0.0),
-                "tmax_c": _safe_round(r["tmax_prom"], 1, 0.0),
-                "pp_mm": _safe_round(r["pp_prom"], 1, 0.0),
-                "tmin_prom": _safe_round(r["tmin_prom"], 1, 0.0),
-                "tmax_prom": _safe_round(r["tmax_prom"], 1, 0.0),
+
             }
             for _, r in ultimos_14.iterrows()
         ]
@@ -322,16 +342,7 @@ class AgroIntelligenceEngine:
                 observaciones_con_temperatura["estacion_id"] == eid
             ]
             if not sub.empty:
-                f_max, f_min = sub["fecha"].max(), sub["fecha"].min()
-                if pd.notna(f_max) and pd.notna(f_min):
-                    total_cal += (f_max - f_min).days + 1
-        completitud = round((len(observaciones_con_temperatura) / max(1, total_cal)) * 100.0, 2)
-        riesgo_distrital = getattr(self, "riesgo_distrital", pd.DataFrame())
-        distritos_total = (
-            int(len(riesgo_distrital[["provincia_norm", "distrito_norm"]].drop_duplicates()))
-            if not riesgo_distrital.empty
-            else 0
-        )
+
 
         estaciones_list = [
             {
@@ -351,7 +362,7 @@ class AgroIntelligenceEngine:
             "fecha_actualizacion": fecha_max,
             "kpis": {
                 "estaciones_monitoreadas": len(self.estaciones),
-                "distritos_cubiertos": distritos_total,
+
                 "registros_observados_omm": len(observaciones_con_temperatura),
                 "completitud_global_pct": completitud,
                 "alertas_activas_count": activas_count,
@@ -370,8 +381,6 @@ class AgroIntelligenceEngine:
 
     def get_monitoreo_estacion(self, estacion_id: str, dias: int = 30) -> Dict[str, Any]:
         eid = str(estacion_id).zfill(6)
-        est = self._get_station_row(eid)
-        eid = est["estacion_id"]
         sub = (
             self.obs_diaria[self.obs_diaria["estacion_id"] == eid]
             .dropna(subset=["fecha", "tmin_c", "tmax_c"])
@@ -382,10 +391,7 @@ class AgroIntelligenceEngine:
         serie_diaria = [
             {
                 "fecha": r["fecha"].strftime("%Y-%m-%d"),
-                "tmin_c": _safe_round(r["tmin_c"], 1, None),
-                "tmax_c": _safe_round(r["tmax_c"], 1, None),
-                "pp_mm": _safe_round(r["pp_mm"], 1, 0.0),
-                "hr_pct": _safe_round(r["hr_pct"], 1, None),
+
             }
             for _, r in sub.iterrows()
         ]
@@ -503,6 +509,11 @@ class AgroIntelligenceEngine:
 
             tmin = _safe_round(observation.get("tmin_c"), 1, None) if observation is not None else None
             tmax = _safe_round(observation.get("tmax_c"), 1, None) if observation is not None else None
+            amplitude = (
+                _safe_round(tmax - tmin, 1, None)
+                if tmin is not None and tmax is not None
+                else None
+            )
             humidity = _safe_round(observation.get("hr_pct"), 1, None) if observation is not None else None
             spi3 = _safe_round(index.get("spi3"), 2, None) if index is not None else None
             dry_days = _safe_int(index.get("dias_secos_consecutivos"), 0) if index is not None else 0
@@ -518,6 +529,7 @@ class AgroIntelligenceEngine:
                 "fecha_obs": observation["fecha"].strftime("%Y-%m-%d") if observation is not None else None,
                 "tmin_actual_c": tmin,
                 "tmax_actual_c": tmax,
+                "amplitud_termica_c": amplitude,
                 "pp_24h_mm": _safe_round(observation.get("pp_mm"), 1, None) if observation is not None else None,
                 "hr_actual_pct": humidity,
                 "vpd_actual_kpa": _safe_round(
@@ -613,7 +625,7 @@ class AgroIntelligenceEngine:
         else:
             logger.warning("No está disponible el índice de centroides distritales: %s", centroids_path)
 
-        district_keys = set(centroids) if centroids else risk_keys
+        district_keys = set(centroids) | risk_keys
         distritos_out = []
         for province, district in sorted(district_keys):
             centroid = centroids.get((province, district), {})
@@ -755,7 +767,45 @@ class AgroIntelligenceEngine:
             else:
                 vulnerable_crops = ["PAPA", "QUINUA", "HABA", "CEBADA", "TRIGO"]
 
+            actual_tmin = at_district_elevation(station_data.get("tmin_actual_c"))
+            actual_tmax = at_district_elevation(station_data.get("tmax_actual_c"))
+            actual_humidity = _safe_float(station_data.get("hr_actual_pct"), None)
+            actual_precipitation = _safe_float(station_data.get("pp_24h_mm"), None)
+            amplitude = (
+                _safe_round(actual_tmax - actual_tmin, 1, None)
+                if actual_tmin is not None and actual_tmax is not None
+                else None
+            )
+            vpd = _vpd_kpa(actual_tmin, actual_tmax, actual_humidity)
+            radiative_risk, radiative_explanation = _radiative_frost_risk(
+                amplitude,
+                actual_humidity,
+                actual_precipitation,
+            )
+
             crop_rules = getattr(self, "reglas", {})
+            default_crop_thresholds = {
+                "PAPA": 0.0,
+                "MAIZ AMILACEO": 1.0,
+                "HABA": 0.0,
+                "CEBADA": -1.0,
+                "TRIGO": -1.0,
+                "QUINUA": -2.0,
+            }
+            vulnerable_crop_details = [
+                {
+                    "cultivo": crop,
+                    "umbral_critico_c": _safe_round(
+                        crop_rules.get(crop, {}).get(
+                            "umbral_helada_c",
+                            default_crop_thresholds[crop],
+                        ),
+                        1,
+                        default_crop_thresholds[crop],
+                    ),
+                }
+                for crop in vulnerable_crops
+            ]
             action_group = "HELADA_ALTO" if frost_expected else "SEQUIA_ALTO" if water_stress != "NORMAL" else None
             action = None
             for crop in vulnerable_crops:
@@ -775,9 +825,34 @@ class AgroIntelligenceEngine:
             planted_area = dra.get("sup_sembrada_prom_ha", 0.0)
             loss_percent = dra.get("pct_perdida_prom", 0.0)
             risk_area = planted_area * campaign_probability
-            actual_tmin = at_district_elevation(station_data.get("tmin_actual_c"))
-            actual_tmax = at_district_elevation(station_data.get("tmax_actual_c"))
             station_name = station_data.get("nombre")
+            protocol_finca = [
+                {
+                    "ventana": "24-48h antes",
+                    "accion": (
+                        "Revisar el pronóstico local y preparar agua para un riego ligero; "
+                        "usar bioestimulante foliar solo si está indicado para el cultivo y según su etiqueta."
+                    ),
+                },
+                {
+                    "ventana": "6-12h antes (noche)",
+                    "accion": (
+                        "Si se confirma la helada y hay agua y drenaje adecuados, aplicar riego "
+                        "ligero por gravedad antes de la madrugada para que el suelo húmedo libere "
+                        "calor latente; evitar encharcamientos."
+                        if frost_expected
+                        else "Monitorear temperatura y humedad del suelo; priorizar riego eficiente "
+                        "si persiste el déficit hídrico."
+                    ),
+                },
+                {
+                    "ventana": "Post-evento / Manejo de humedad",
+                    "accion": (
+                        "Al amanecer, evaluar y registrar daños; mantener humedad sin saturar el "
+                        "suelo y, ante veranillos, conservar cobertura orgánica y limpiar canales."
+                    ),
+                },
+            ]
 
             distritos_out.append(
                 {
@@ -795,11 +870,15 @@ class AgroIntelligenceEngine:
                     "fecha_obs": station_data.get("fecha_obs"),
                     "tmin_actual_c": _safe_round(actual_tmin, 1, None),
                     "tmax_actual_c": _safe_round(actual_tmax, 1, None),
+                    "amplitud_termica_c": amplitude,
                     "pp_24h_mm": station_data.get("pp_24h_mm"),
-                    "vpd_actual_kpa": station_data.get("vpd_actual_kpa"),
+                    "hr_actual_pct": _safe_round(actual_humidity, 1, None),
+                    "vpd_actual_kpa": _safe_round(vpd, 2, None),
                     "spi3": _safe_round(spi3, 2, None),
                     "dias_secos_consecutivos": dry_days,
                     "nivel_estres_hidrico": water_stress,
+                    "riesgo_radiativo": radiative_risk,
+                    "riesgo_radiativo_explicacion": radiative_explanation,
                     "probabilidad_helada_24h_pct": _safe_round(probabilities[0], 1, 0.0),
                     "tmin_pronosticada_24h_c": _safe_round(minimum_forecasts[0], 1, None),
                     "probabilidad_helada_48h_pct": _safe_round(probabilities[1], 1, 0.0),
@@ -816,8 +895,15 @@ class AgroIntelligenceEngine:
                     "cap_severidad": severity,
                     "cap_urgencia": urgency,
                     "cap_certeza": certainty,
+                    "etapa_fenologica_actual": _fenological_stage_for_month(
+                        datetime.now().month
+                    ),
+                    "alerta_fogasa_sac": loss_percent >= 15.0
+                    or severity in ("Severe", "Extreme"),
                     "cultivos_vulnerables": vulnerable_crops,
+                    "cultivos_vulnerables_detalle": vulnerable_crop_details,
                     "accion_recomendada": action,
+                    "protocolo_finca": protocol_finca,
                 }
             )
 
@@ -838,6 +924,16 @@ class AgroIntelligenceEngine:
                 ),
                 "distritos_sin_datos_dra": sum(
                     1 for district in distritos_out if not district["datos_dra_disponibles"]
+                ),
+                "sup_sembrada_total_ha": _safe_round(
+                    sum(district["sup_sembrada_prom_ha"] for district in distritos_out),
+                    1,
+                    0.0,
+                ),
+                "sup_en_riesgo_total_ha": _safe_round(
+                    sum(district["sup_en_riesgo_ha"] for district in distritos_out),
+                    1,
+                    0.0,
                 ),
                 "sup_sembrada_expuesta_ha": _safe_round(
                     sum(district["sup_en_riesgo_ha"] for district in distritos_out),
@@ -868,16 +964,12 @@ class AgroIntelligenceEngine:
 
         d_row = match.iloc[0]
         eid = str(d_row["estacion_id"]).zfill(6)
-        est = self._get_station_row(eid)
-        eid = est["estacion_id"]
-
         obs_estacion = (
             self.obs_diaria[self.obs_diaria["estacion_id"] == eid]
             .dropna(subset=["fecha", "tmin_c", "tmax_c"])
             .sort_values("fecha")
         )
-        f_max = obs_estacion["fecha"].max()
-        fecha_base = f_max.strftime("%Y-%m-%d") if pd.notna(f_max) else "2026-01-01"
+
 
         pronostico = self._predict_horizons(eid, tmin_simulada, hr_simulada)
         prob_campana = _safe_float(d_row.get("prob_riesgo_campana"), 0.32)
@@ -943,12 +1035,11 @@ class AgroIntelligenceEngine:
             },
             "pronostico_heladas": pronostico,
             "riesgo_campana": {
-                "campana_evaluada": "2025-2026 (Sep-Abr)",
+                "campana_evaluada": "Campaña vigente (2026-2027 · Sep-Abr)",
                 "probabilidad_perdida_pct": prob_camp_pct,
                 "nivel_riesgo": nivel_camp,
                 "indicadores_fenologicos": {
                     "dias_helada_sep_abr": dias_helada_camp,
-                    "tmin_absoluta_c": tmin_abs,
                     "dias_secos_consecutivos": cdd_max,
                     "spi3_minimo": spi3_min,
                 },

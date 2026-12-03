@@ -1,8 +1,12 @@
-import json
 
+<<<<<<< HEAD
+=======
 import pandas as pd
+from fastapi.testclient import TestClient
 
+from app.main import app
 from app.services import ml_engine as ml_engine_module
+>>>>>>> 4c7c120 (feat(mapa): completa cobertura e inteligencia para 116 distritos)
 from app.services.ml_engine import AgroIntelligenceEngine
 
 
@@ -118,7 +122,12 @@ def test_prediction_uses_latest_observation_with_temperature() -> None:
     prediction = engine.predecir_integral("PRUEBA", "PRUEBA", "PAPA")
 
     assert prediction["ubicacion"]["fecha_base"] == "2026-11-29"
+    assert prediction["riesgo_campana"]["campana_evaluada"] == (
+        "Campaña vigente (2026-2027 · Sep-Abr)"
+    )
     assert prediction["riesgo_campana"]["indicadores_fenologicos"]["tmin_absoluta_c"] == 4.0
+<<<<<<< HEAD
+=======
 
 
 def test_dashboard_counts_unique_province_district_pairs() -> None:
@@ -239,7 +248,7 @@ def test_map_keeps_official_districts_without_dra_metrics(tmp_path, monkeypatch)
                 "estacion_id": "000001",
                 "fecha": "2026-12-01",
                 "tmin_c": 1.0,
-                "tmax_c": 12.0,
+                "tmax_c": 18.0,
                 "pp_mm": 0.0,
                 "hr_pct": 50.0,
             }
@@ -303,6 +312,7 @@ def test_map_keeps_official_districts_without_dra_metrics(tmp_path, monkeypatch)
     response = engine.get_datos_mapa()
 
     districts = response["distritos_riesgo"]
+    assert response["estaciones"][0]["amplitud_termica_c"] == 17.0
     assert len(districts) == 2
     assert len({(row["provincia_norm"], row["distrito_norm"]) for row in districts}) == 2
     district_a = next(row for row in districts if row["distrito_norm"] == "DISTRITO A")
@@ -310,7 +320,52 @@ def test_map_keeps_official_districts_without_dra_metrics(tmp_path, monkeypatch)
     assert district_a["datos_dra_disponibles"] is True
     assert district_a["sup_sembrada_prom_ha"] == 150.0
     assert district_a["prob_riesgo_campana"] == 0.2
+    assert district_a["amplitud_termica_c"] == 17.0
+    assert district_a["hr_actual_pct"] == 50.0
+    assert district_a["riesgo_radiativo"] == "ALTO"
+    assert "fondos de valle" in district_a["riesgo_radiativo_explicacion"]
+    assert district_a["alerta_fogasa_sac"] is True
+    assert district_a["etapa_fenologica_actual"] == ml_engine_module._fenological_stage_for_month(
+        ml_engine_module.datetime.now().month
+    )
+    assert district_a["sup_en_riesgo_ha"] == 30.0
+    assert [action["ventana"] for action in district_a["protocolo_finca"]] == [
+        "24-48h antes",
+        "6-12h antes (noche)",
+        "Post-evento / Manejo de humedad",
+    ]
+    crop_thresholds = {
+        crop["cultivo"]: crop["umbral_critico_c"]
+        for crop in district_a["cultivos_vulnerables_detalle"]
+    }
+    assert crop_thresholds["PAPA"] == 0.0
+    assert crop_thresholds["QUINUA"] == -2.0
     assert district_b["datos_dra_disponibles"] is False
     assert district_b["sup_sembrada_prom_ha"] == 0.0
     assert response["resumen_regional"]["distritos_sin_datos_dra"] == 1
+    assert response["resumen_regional"]["sup_sembrada_total_ha"] == 150.0
+    assert response["resumen_regional"]["sup_en_riesgo_total_ha"] == 30.0
     json.dumps(response, allow_nan=False)
+
+
+def test_fenological_stage_for_campaign_months() -> None:
+    assert ml_engine_module._fenological_stage_for_month(8) == "Preparación y Siembra"
+    assert ml_engine_module._fenological_stage_for_month(11) == "Emergencia y Desarrollo Vegetativo"
+    assert ml_engine_module._fenological_stage_for_month(1) == "Floración y Tuberización (Crítica)"
+    assert ml_engine_module._fenological_stage_for_month(4) == "Maduración y Cosecha"
+    assert ml_engine_module._fenological_stage_for_month(7) == "Período entre campañas"
+
+
+def test_get_map_route_returns_200(monkeypatch) -> None:
+    payload = {
+        "estaciones": [],
+        "distritos_riesgo": [],
+        "resumen_regional": {},
+    }
+    monkeypatch.setattr(ml_engine_module.ml_engine, "get_datos_mapa", lambda: payload)
+
+    response = TestClient(app).get("/api/v1/mapa")
+
+    assert response.status_code == 200
+    assert response.json() == payload
+>>>>>>> 4c7c120 (feat(mapa): completa cobertura e inteligencia para 116 distritos)

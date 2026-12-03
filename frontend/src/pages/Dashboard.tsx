@@ -189,34 +189,23 @@ export default function Dashboard() {
     )
   }
 
-  const { kpis, serie_regional_14d = [], ultimas_alertas = [] } = data
-  const estacionesCount = kpis?.estaciones_monitoreadas ?? 0
-  const distritosCount = kpis?.distritos_cubiertos ?? 0
-  const completitudPct = kpis?.completitud_global_pct ?? 0
-  const registrosOmm = kpis?.registros_observados_omm ?? 0
-  const alertasActivas = kpis?.alertas_activas_count ?? 0
-  const precisionAuc = kpis?.precision_modelo_24h_auc ?? 0
 
   const cards = [
     {
       label: 'Estaciones SENAMHI',
-      value: `${estacionesCount} est.`,
-      detail: `Cobertura en ${numberFormat.format(distritosCount)} distritos agrícolas`,
+
       icon: Radio,
       variable: 'primary' as const,
     },
     {
       label: 'Completitud OMM',
-      value: `${percentFormat.format(completitudPct)} %`,
-      detail: `${numberFormat.format(registrosOmm)} registros diarios válidos`,
+
       icon: Database,
       variable: 'humidity' as const,
     },
     {
       label: 'Alertas Helada (+24h)',
-      value: `${alertasActivas} act.`,
-      detail:
-        alertasActivas > 0
+
           ? 'Estaciones con riesgo moderado o alto'
           : 'Sin estaciones con riesgo moderado o alto',
       icon: TriangleAlert,
@@ -224,7 +213,7 @@ export default function Dashboard() {
     },
     {
       label: 'ROC-AUC modelo +24h',
-      value: `${(precisionAuc * 100).toFixed(1)} %`,
+
       detail: 'Extra Trees calibrado · pronóstico de heladas',
       icon: ShieldCheck,
       variable: 'temperature' as const,

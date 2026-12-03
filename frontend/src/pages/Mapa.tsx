@@ -41,11 +41,12 @@ import {
 import 'leaflet/dist/leaflet.css'
 
 type DistrictProperties = {
-  ubigeo: string
+  ubigeo: string | null
   provincia_norm: string
   distrito_norm: string
   nombre_fuente: string
   provincia_fuente: string
+  geometria_fallback?: boolean
 }
 type DistrictFeature = Feature<Geometry, DistrictProperties>
 type DistrictCollection = FeatureCollection<Geometry, DistrictProperties>
@@ -265,11 +266,16 @@ function DistrictDetails({ district }: { district: MapDistrict }) {
         <div className="grid grid-cols-2 gap-2 text-sm">
           <Metric label="Tmin observada" value={district.tmin_actual_c} unit="°C" />
           <Metric label="Tmax observada" value={district.tmax_actual_c} unit="°C" />
+          <Metric label="Amplitud térmica" value={district.amplitud_termica_c} unit="°C" />
           <Metric label="Precipitación 24 h" value={district.pp_24h_mm} unit="mm" />
+          <Metric label="Humedad relativa" value={district.hr_actual_pct} unit="%" />
           <Metric label="VPD" value={district.vpd_actual_kpa} unit="kPa" />
           <Metric label="SPI-3" value={district.spi3} unit="" />
           <Metric label="Días secos" value={district.dias_secos_consecutivos} unit="d" />
         </div>
+        <p className="mt-2 text-sm text-secondary">
+          Enfriamiento radiativo: <strong>{district.riesgo_radiativo}</strong> — {district.riesgo_radiativo_explicacion}
+        </p>
         <div className="mt-3">
           <FrostChart district={district} />
         </div>
@@ -298,10 +304,26 @@ function DistrictDetails({ district }: { district: MapDistrict }) {
           Cultivos vulnerables
         </h3>
         <p className="text-sm text-secondary">{district.cultivos_vulnerables.join(', ') || 'No especificados'}</p>
+        <p className="mt-1 text-xs text-secondary">
+          {district.cultivos_vulnerables_detalle
+            .map(({ cultivo, umbral_critico_c }) => `${cultivo}: ${umbral_critico_c} °C`)
+            .join(' · ')}
+        </p>
+        <p className="mt-2 text-sm text-secondary">
+          Etapa: {district.etapa_fenologica_actual}
+          {district.alerta_fogasa_sac && ' · Elegible para reporte preventivo FOGASA/SAC'}
+        </p>
       </section>
       <section className="rounded-control bg-app p-3">
         <h3 className="text-sm font-semibold text-primary">Acción recomendada</h3>
         <p className="mt-1 text-sm leading-5 text-secondary">{district.accion_recomendada}</p>
+        <ol className="mt-3 space-y-2 text-sm text-secondary">
+          {district.protocolo_finca.map(({ ventana, accion }) => (
+            <li key={ventana}>
+              <strong className="text-primary">{ventana}:</strong> {accion}
+            </li>
+          ))}
+        </ol>
       </section>
       <Link
         to={`/predictivo?${prediccionParams.toString()}`}
@@ -393,7 +415,7 @@ export default function Mapa() {
       }
       const geometry = (await geometryResponse.json()) as DistrictCollection
       if (!Array.isArray(geometry.features) || geometry.features.length === 0) {
-        throw new Error('El GeoJSON de Ayacucho no contiene polígonos distritales.')
+        throw new Error('El GeoJSON de Ayacucho no contiene geometrías distritales.')
       }
       setData(mapResponse)
       setGeoData(geometry)
@@ -466,6 +488,9 @@ export default function Mapa() {
         : null
       const tooltip = [
         `<strong>${escapeHtml(feature.properties.distrito_norm)}</strong> · ${escapeHtml(feature.properties.provincia_norm)}`,
+        feature.properties.geometria_fallback
+          ? 'Punto poblado referencial, no límite distrital · © OpenStreetMap contributors (ODbL).'
+          : '',
         district ? `Tmin actual: ${district.tmin_actual_c ?? '—'} °C` : 'Sin métricas DRA',
         district ? `Pronóstico: ${tminForecast ?? '—'} °C · Helada ${probability ?? '—'} %` : '',
         district?.datos_dra_disponibles ? `Superficie: ${numberFormat.format(district.sup_sembrada_prom_ha)} ha` : 'Sin datos DRA de exposición',
@@ -479,6 +504,24 @@ export default function Mapa() {
       })
     },
     [districts, horizon],
+  )
+  const pointToLayer = useCallback(
+    (feature: Feature<Geometry, DistrictProperties>, latlng: L.LatLng) => {
+      const district = districts.get(
+        districtKey(feature.properties.provincia_norm, feature.properties.distrito_norm),
+      )
+      const matchesFilter = riskFilter === 'TODOS' || district?.nivel_riesgo_actual === riskFilter
+      return L.circleMarker(latlng, {
+        radius: 8,
+        color: selectedKey === districtKey(feature.properties.provincia_norm, feature.properties.distrito_norm)
+          ? '#0f172a'
+          : '#ffffff',
+        weight: 2,
+        fillColor: themeColor(theme, district, horizon),
+        fillOpacity: matchesFilter ? 0.9 : 0.25,
+      })
+    },
+    [districts, horizon, riskFilter, selectedKey, theme],
   )
 
   const chooseFeature = (feature: DistrictFeature) => {
@@ -673,6 +716,7 @@ export default function Mapa() {
                 data={geoData}
                 style={featureStyle}
                 onEachFeature={onEachFeature}
+                pointToLayer={pointToLayer}
               />
               {stationsVisible && data.estaciones.map((station) => (
                 <Marker

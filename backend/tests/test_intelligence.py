@@ -1,12 +1,10 @@
 
-<<<<<<< HEAD
-=======
+import json
 import pandas as pd
 from fastapi.testclient import TestClient
 
 from app.main import app
 from app.services import ml_engine as ml_engine_module
->>>>>>> 4c7c120 (feat(mapa): completa cobertura e inteligencia para 116 distritos)
 from app.services.ml_engine import AgroIntelligenceEngine
 
 
@@ -126,10 +124,6 @@ def test_prediction_uses_latest_observation_with_temperature() -> None:
         "Campaña vigente (2026-2027 · Sep-Abr)"
     )
     assert prediction["riesgo_campana"]["indicadores_fenologicos"]["tmin_absoluta_c"] == 4.0
-<<<<<<< HEAD
-=======
-
-
 def test_dashboard_counts_unique_province_district_pairs() -> None:
     engine = AgroIntelligenceEngine.__new__(AgroIntelligenceEngine)
     engine.obs_diaria = pd.DataFrame(
@@ -368,4 +362,3 @@ def test_get_map_route_returns_200(monkeypatch) -> None:
 
     assert response.status_code == 200
     assert response.json() == payload
->>>>>>> 4c7c120 (feat(mapa): completa cobertura e inteligencia para 116 distritos)

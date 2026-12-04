@@ -90,6 +90,7 @@ export function ChartActions() {
 
 type MetricCardProps = {
   label: string
+  labelClassName?: string
   value: string
   detail: string
   icon: LucideIcon
@@ -116,14 +117,21 @@ const metricAccentStyles = {
   watch: 'before:bg-watch',
 }
 
-export function MetricCard({ label, value, detail, icon: Icon, variable = 'primary' }: MetricCardProps) {
+export function MetricCard({
+  label,
+  labelClassName = 'font-medium',
+  value,
+  detail,
+  icon: Icon,
+  variable = 'primary',
+}: MetricCardProps) {
   const [, numericValue, unit] = value.match(/^([\d.,]+)\s*(.*)$/) ?? []
 
   return (
     <article className={`metric-card relative min-w-0 overflow-hidden rounded-panel border border-border bg-surface p-5 shadow-panel before:absolute before:inset-x-0 before:top-0 before:h-1 ${metricAccentStyles[variable]}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm font-medium text-secondary">{label}</p>
+          <p className={`text-sm ${labelClassName} text-secondary`}>{label}</p>
           <p className="mt-2 flex items-baseline gap-1.5 text-metric font-bold tabular-nums text-content">
             {numericValue ?? value}
             {unit && <span className="text-sm font-medium text-muted">{unit}</span>}

@@ -258,7 +258,15 @@ export default function Dashboard() {
 
       <section aria-label="Indicadores principales" className="dashboard-kpis grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {cards.map(({ label, value, detail, icon, variable }) => (
-          <MetricCard key={label} label={label} value={value} detail={detail} icon={icon} variable={variable} />
+          <MetricCard
+            key={label}
+            label={label}
+            labelClassName="font-bold"
+            value={value}
+            detail={detail}
+            icon={icon}
+            variable={variable}
+          />
         ))}
       </section>
 

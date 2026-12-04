@@ -45,6 +45,22 @@ export interface PrediccionIntegralResponse {
   };
 }
 
+export interface MapTimelineStep {
+  index: number;
+  fecha: string;
+  etiqueta: string;
+  es_pronostico: boolean;
+  mae_c: number | null;
+}
+
+export interface MapTimeSeriesPoint {
+  tmin_c: number | null;
+  tmax_c: number | null;
+  pp_mm: number | null;
+  hr_pct: number | null;
+  prob_helada_pct: number | null;
+}
+
 export interface MapStation {
   estacion_id: string;
   nombre: string;
@@ -67,6 +83,7 @@ export interface MapStation {
   nivel_riesgo_actual: "BAJO" | "MODERADO" | "ALTO";
   probabilidad_helada_24h_pct: number;
   tmin_pronosticada_24h_c: number | null;
+  serie_10d: MapTimeSeriesPoint[];
   pronostico: Record<"+1d" | "+2d" | "+3d", Omit<HorizonteHelada, "modelo" | "tmin_estimada_c"> & {
     tmin_estimada_c: number | null;
   }>;
@@ -83,6 +100,7 @@ export interface MapDistrict {
   estacion_altitud_msnm: number | null;
   altitud_referencia_msnm: number | null;
   distancia_estacion_km: number | null;
+  delta_termico_c: number;
   temperatura_ajustada_por_altitud: boolean;
   fecha_obs: string | null;
   tmin_actual_c: number | null;
@@ -129,6 +147,7 @@ export interface MapDistrict {
 export interface MapResponse {
   estaciones: MapStation[];
   distritos_riesgo: MapDistrict[];
+  timeline_steps: MapTimelineStep[];
   resumen_regional: {
     distritos_alto: number;
     distritos_moderado: number;

@@ -1,27 +1,38 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
-  Circle,
+  Activity,
+  ChevronDown,
+  ChevronUp,
+  CloudRain,
+  Crosshair,
+  Droplets,
   Layers3,
+  LocateFixed,
   MapPin,
-  RefreshCw,
+  Minus,
+  Pause,
+  Play,
+  Plus,
   Search,
   ShieldAlert,
+  Snowflake,
   Thermometer,
+  TimerReset,
   Wheat,
+  Wind,
+  X,
 } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import {
-  Circle as LeafletCircle,
   GeoJSON,
-  LayersControl,
   MapContainer,
   Marker,
   TileLayer,
-  Tooltip as LeafletTooltip,
   useMap,
+  useMapEvents,
 } from 'react-leaflet'
 import L, { type Layer, type PathOptions } from 'leaflet'
-import type { Feature, FeatureCollection, Geometry } from 'geojson'
+import type { Feature, FeatureCollection, Geometry, Position } from 'geojson'
 import {
   CartesianGrid,
   Line,
@@ -31,12 +42,12 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { PageHeader, Panel, StatusBadge } from '../components/ui'
 import {
   intelligenceApi,
   type MapDistrict,
   type MapResponse,
   type MapStation,
+  type MapTimelineStep,
 } from '../services/intelligenceApi'
 import 'leaflet/dist/leaflet.css'
 
@@ -50,30 +61,95 @@ type DistrictProperties = {
 }
 type DistrictFeature = Feature<Geometry, DistrictProperties>
 type DistrictCollection = FeatureCollection<Geometry, DistrictProperties>
-type Theme = 'frost' | 'temperature' | 'water' | 'exposure'
+type WeatherVariable = 'temperature' | 'precipitation' | 'frost' | 'drought'
+type Basemap = 'light' | 'dark' | 'topographic' | 'satellite'
 type RiskLevel = 'TODOS' | 'ALTO' | 'MODERADO' | 'BAJO'
+type CursorPosition = { lat: number; lon: number }
+type RiskCounts = Record<Exclude<RiskLevel, 'TODOS'>, number>
+type RasterSample = { lat: number; lon: number; value: number }
 
-const themeLabels: Record<Theme, string> = {
-  frost: 'Alerta de heladas',
-  temperature: 'Temperatura observada',
-  water: 'Estrés hídrico y sequía',
-  exposure: 'Exposición agrícola',
-}
-const themeUnits: Record<Theme, string> = {
-  frost: '% prob. de helada',
-  temperature: '°C · Tmin observada',
-  water: 'SPI-3 · días secos',
-  exposure: 'ha en riesgo',
-}
-const levelColors: Record<string, string> = {
-  ALTO: '#dc2626',
-  MODERADO: '#f59e0b',
-  BAJO: '#16a34a',
-}
+const OBSERVED_INDEX = 6
+const DISTRICT_COUNT = 116
 const numberFormat = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 1 })
+const mapVariables: Array<{
+  id: WeatherVariable
+  label: string
+  shortLabel: string
+  unit: string
+  icon: typeof Thermometer
+}> = [
+  { id: 'temperature', label: 'Temperatura mínima a 2 m', shortLabel: 'Temperatura', unit: '°C', icon: Thermometer },
+  { id: 'precipitation', label: 'Precipitación diaria', shortLabel: 'Precipitación', unit: 'mm', icon: CloudRain },
+  { id: 'frost', label: 'Probabilidad de helada', shortLabel: 'Prob. helada', unit: '%', icon: Snowflake },
+  { id: 'drought', label: 'Estrés hídrico (SPI-3)', shortLabel: 'Estrés hídrico', unit: 'SPI-3', icon: Droplets },
+]
+const basemaps: Record<Basemap, { label: string; url: string; attribution: string; maxZoom: number; referenceUrl?: string }> = {
+  light: {
+    label: 'Laboratorio claro',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    referenceUrl: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri — Sources: Esri, HERE, Garmin, OpenStreetMap contributors',
+    maxZoom: 16,
+  },
+  dark: {
+    label: 'Cartografía gris oscuro',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    referenceUrl: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri — Sources: Esri, HERE, Garmin, OpenStreetMap contributors',
+    maxZoom: 16,
+  },
+  topographic: {
+    label: 'Relieve topográfico',
+    url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+    attribution: 'Map data: &copy; OpenStreetMap contributors, SRTM | &copy; OpenTopoMap',
+    maxZoom: 17,
+  },
+  satellite: {
+    label: 'Vista satelital',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri — Source: Esri, Maxar, Earthstar Geographics',
+    maxZoom: 18,
+  },
+}
+const colorStops: Record<WeatherVariable, Array<[number, string]>> = {
+  temperature: [
+    [-8, '#38245f'],
+    [0, '#214b9b'],
+    [4, '#18a3bd'],
+    [9, '#34b879'],
+    [14, '#e8a43c'],
+    [22, '#e9512b'],
+  ],
+  precipitation: [
+    [0, '#22c55e'],
+    [0.25, '#16a34a'],
+    [0.55, '#a3e635'],
+    [0.82, '#facc15'],
+    [1, '#fff06a'],
+  ],
+  frost: [
+    [0, '#22c55e'],
+    [0.25, '#84cc16'],
+    [0.5, '#f59e0b'],
+    [1, '#ef4444'],
+  ],
+  drought: [
+    [-2.5, '#9a3412'],
+    [-1, '#f59e0b'],
+    [0, '#cbd5e1'],
+    [1, '#38bdf8'],
+    [2.5, '#1d4ed8'],
+  ],
+}
+const fieldDomains: Record<WeatherVariable, [number, number]> = {
+  temperature: [-8, 22],
+  precipitation: [0, 30],
+  frost: [0, 100],
+  drought: [-2.5, 2.5],
+}
 
 function districtKey(province: string, district: string) {
-  return `${province.trim().toUpperCase()}|${district.trim().toUpperCase()}`
+  return `${province.trim().toLocaleUpperCase('es-PE')}|${district.trim().toLocaleUpperCase('es-PE')}`
 }
 
 function escapeHtml(value: string) {
@@ -89,343 +165,640 @@ function escapeHtml(value: string) {
   })
 }
 
-function riskColor(level: string) {
-  return levelColors[level] ?? '#64748b'
-}
-
-function stationIcon(level: MapStation['nivel_riesgo_actual']) {
-  const color = riskColor(level)
-  return L.divIcon({
-    className: 'station-div-icon',
-    html: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="28" viewBox="0 0 24 28" aria-hidden="true"><path d="M12 27S21 17.4 21 10a9 9 0 1 0-18 0c0 7.4 9 17 9 17Z" fill="${color}" stroke="#fff" stroke-width="2"/><circle cx="12" cy="10" r="3" fill="#fff"/></svg>`,
-    iconSize: [24, 28],
-    iconAnchor: [12, 27],
-  })
-}
-
-function districtReferenceIcon(color: string, selected: boolean) {
-  const stroke = selected ? '#0f172a' : '#ffffff'
-  return L.divIcon({
-    className: 'district-reference-div-icon',
-    html: `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="7" fill="${color}" stroke="${stroke}" stroke-width="2"/><circle cx="9" cy="9" r="2" fill="#ffffff"/></svg>`,
-    iconSize: [18, 18],
-    iconAnchor: [9, 9],
-  })
-}
-
-function themeColor(theme: Theme, district: MapDistrict | undefined, horizon: number): string {
-  if (!district) return '#9ca3af'
-  if (theme === 'frost') {
-    return riskColor(getHorizonRisk(district, horizon))
-  }
-  if (theme === 'temperature') {
-    const tmin = district.tmin_actual_c
-    if (tmin === null) return '#9ca3af'
-    if (tmin <= 0) return '#b91c1c'
-    if (tmin <= 3) return '#f97316'
-    if (tmin <= 6) return '#facc15'
-    return '#22c55e'
-  }
-  if (theme === 'water') {
-    if (district.nivel_estres_hidrico === 'SEVERO') return '#7f1d1d'
-    if (district.nivel_estres_hidrico === 'MODERADO') return '#dc2626'
-    if (district.nivel_estres_hidrico === 'LEVE') return '#f59e0b'
-    return '#22c55e'
-  }
-  const area = district.sup_en_riesgo_ha
-  if (!district.datos_dra_disponibles) return '#9ca3af'
-  if (area >= 1000) return '#7f1d1d'
-  if (area >= 500) return '#dc2626'
-  if (area >= 100) return '#f97316'
-  if (area > 0) return '#facc15'
-  return '#22c55e'
-}
-
-function getHorizonValue(district: MapDistrict, horizon: number) {
-  if (horizon === 24) return district.probabilidad_helada_24h_pct
-  if (horizon === 48) return district.probabilidad_helada_48h_pct
-  return district.probabilidad_helada_72h_pct
-}
-
-function getHorizonRisk(district: MapDistrict, horizon: number) {
-  const probability = getHorizonValue(district, horizon)
-  if (probability >= 50) return 'ALTO'
-  if (probability >= 25) return 'MODERADO'
-  return 'BAJO'
-}
-
 function getFeatureDistrict(
   feature: DistrictFeature,
   districts: Map<string, MapDistrict>,
 ) {
-  return districts.get(
-    districtKey(feature.properties.provincia_norm, feature.properties.distrito_norm),
-  )
+  return districts.get(districtKey(feature.properties.provincia_norm, feature.properties.distrito_norm))
 }
 
-function districtStyle(
-  feature: DistrictFeature | undefined,
-  districts: Map<string, MapDistrict>,
-  theme: Theme,
-  horizon: number,
-  filter: RiskLevel,
-  selectedKey: string | null,
-): PathOptions {
-  const district = feature ? getFeatureDistrict(feature, districts) : undefined
-  const matchesFilter = filter === 'TODOS' || district?.nivel_riesgo_actual === filter
-  return {
-    color: selectedKey && district && districtKey(district.provincia_norm, district.distrito_norm) === selectedKey
-      ? '#0f172a'
-      : '#ffffff',
-    weight: selectedKey && district && districtKey(district.provincia_norm, district.distrito_norm) === selectedKey
-      ? 2.5
-      : 0.8,
-    fillColor: themeColor(theme, district, horizon),
-    fillOpacity: matchesFilter ? 0.68 : 0.12,
+function getPolygonBounds(collection: DistrictCollection) {
+  const bounds = L.latLngBounds([])
+  for (const feature of collection.features) {
+    if (!feature.geometry) continue
+    eachPolygonRing(feature.geometry, (ring) => {
+      for (const position of ring) {
+        if (Number.isFinite(position[0]) && Number.isFinite(position[1])) {
+          bounds.extend([position[1], position[0]])
+        }
+      }
+    })
+  }
+  return bounds.isValid() ? bounds : L.latLngBounds([[-15.9, -76.9], [-11.9, -72.0]])
+}
+
+function eachPolygonRing(geometry: Geometry, callback: (ring: Position[]) => void) {
+  if (geometry.type === 'Polygon') {
+    geometry.coordinates.forEach(callback)
+  } else if (geometry.type === 'MultiPolygon') {
+    geometry.coordinates.forEach((polygon) => polygon.forEach(callback))
   }
 }
 
-function MapViewport({
-  district,
-  station,
-  feature,
+function parseHex(color: string): [number, number, number] {
+  const value = color.replace('#', '')
+  return [
+    Number.parseInt(value.slice(0, 2), 16),
+    Number.parseInt(value.slice(2, 4), 16),
+    Number.parseInt(value.slice(4, 6), 16),
+  ]
+}
+
+function interpolateColor(variable: WeatherVariable, value: number): [number, number, number] {
+  const stops = colorStops[variable]
+  const [minimum, maximum] = fieldDomains[variable]
+  const paletteValue = variable === 'temperature' || variable === 'drought'
+    ? value
+    : (value - minimum) / (maximum - minimum)
+  const bounded = variable === 'temperature' || variable === 'drought'
+    ? Math.max(minimum, Math.min(maximum, paletteValue))
+    : Math.max(0, Math.min(1, paletteValue))
+  const rightIndex = stops.findIndex(([stopValue]) => stopValue >= bounded)
+  const left = stops[Math.max(0, rightIndex < 0 ? stops.length - 1 : rightIndex - 1)]
+  const right = stops[Math.max(0, rightIndex)]
+  const ratio = right[0] === left[0] ? 0 : (bounded - left[0]) / (right[0] - left[0])
+  const leftRgb = parseHex(left[1])
+  const rightRgb = parseHex(right[1])
+  return leftRgb.map((channel, index) =>
+    Math.round(channel + (rightRgb[index] - channel) * ratio),
+  ) as [number, number, number]
+}
+
+function fieldRgba(variable: WeatherVariable, value: number): [number, number, number, number] {
+  if (variable === 'precipitation' && value <= 0) return [0, 0, 0, 0]
+  const [red, green, blue] = interpolateColor(variable, value)
+  const alpha = variable === 'precipitation'
+    ? Math.round(55 + Math.min(1, value / 20) * 145)
+    : variable === 'drought' ? 170 : 190
+  return [red, green, blue, alpha]
+}
+
+function pointValue(station: MapStation, index: number, variable: WeatherVariable): number | null {
+  const point = station.serie_10d[index]
+  if (!point) return null
+  if (variable === 'temperature') return point.tmin_c
+  if (variable === 'precipitation') return point.pp_mm
+  if (variable === 'frost') return point.prob_helada_pct
+  return station.spi3
+}
+
+function getSamples(stations: MapStation[], index: number, variable: WeatherVariable): RasterSample[] {
+  return stations.flatMap((station) => {
+    const value = pointValue(station, index, variable)
+    return value !== null && Number.isFinite(value) && Number.isFinite(station.lat) && Number.isFinite(station.lon)
+      ? [{ lat: station.lat, lon: station.lon, value }]
+      : []
+  })
+}
+
+function interpolateIdw(samples: RasterSample[], lat: number, lon: number) {
+  let weightedValue = 0
+  let totalWeight = 0
+  for (const sample of samples) {
+    const dx = (lon - sample.lon) * Math.cos((lat * Math.PI) / 180)
+    const dy = lat - sample.lat
+    const distanceSquared = dx * dx + dy * dy
+    if (distanceSquared < 1e-10) return sample.value
+    const weight = 1 / distanceSquared
+    weightedValue += sample.value * weight
+    totalWeight += weight
+  }
+  return totalWeight > 0 ? weightedValue / totalWeight : null
+}
+
+function drawDistrictMask(
+  context: CanvasRenderingContext2D,
+  collection: DistrictCollection,
+  bounds: L.LatLngBounds,
+  width: number,
+  height: number,
+) {
+  const northwest = L.CRS.EPSG3857.project(bounds.getNorthWest())
+  const southeast = L.CRS.EPSG3857.project(bounds.getSouthEast())
+  const xScale = width / (southeast.x - northwest.x)
+  const yScale = height / (southeast.y - northwest.y)
+  context.globalCompositeOperation = 'destination-in'
+  context.fillStyle = '#fff'
+  context.beginPath()
+  for (const feature of collection.features) {
+    if (!feature.geometry) continue
+    eachPolygonRing(feature.geometry, (ring) => {
+      ring.forEach((position, index) => {
+        const projected = L.CRS.EPSG3857.project(L.latLng(position[1], position[0]))
+        const x = (projected.x - northwest.x) * xScale
+        const y = (projected.y - northwest.y) * yScale
+        if (index === 0) context.moveTo(x, y)
+        else context.lineTo(x, y)
+      })
+      context.closePath()
+    })
+  }
+  context.fill('evenodd')
+  context.globalCompositeOperation = 'source-over'
+}
+
+function drawZeroContour(context: CanvasRenderingContext2D, grid: Array<number | null>, width: number, height: number) {
+  const edgePairs: Array<[number, number]> = [[0, 1], [1, 2], [2, 3], [3, 0]]
+  context.save()
+  context.beginPath()
+  for (let y = 0; y < height - 1; y += 1) {
+    for (let x = 0; x < width - 1; x += 1) {
+      const corners: Array<[number, number, number | null]> = [
+        [x, y, grid[y * width + x]],
+        [x + 1, y, grid[y * width + x + 1]],
+        [x + 1, y + 1, grid[(y + 1) * width + x + 1]],
+        [x, y + 1, grid[(y + 1) * width + x]],
+      ]
+      if (corners.some((corner) => corner[2] === null)) continue
+      const crossings: Array<[number, number]> = []
+      for (const [firstIndex, secondIndex] of edgePairs) {
+        const [x1, y1, value1] = corners[firstIndex]
+        const [x2, y2, value2] = corners[secondIndex]
+        if (value1 === null || value2 === null || (value1 <= 0) === (value2 <= 0)) continue
+        const ratio = value1 / (value1 - value2)
+        crossings.push([x1 + (x2 - x1) * ratio, y1 + (y2 - y1) * ratio])
+      }
+      for (let index = 0; index + 1 < crossings.length; index += 2) {
+        context.moveTo(crossings[index][0], crossings[index][1])
+        context.lineTo(crossings[index + 1][0], crossings[index + 1][1])
+      }
+    }
+  }
+  context.strokeStyle = '#e0fbff'
+  context.lineWidth = 0.8
+  context.setLineDash([2, 3])
+  context.shadowColor = '#38bdf8'
+  context.shadowBlur = 4
+  context.stroke()
+  context.restore()
+}
+
+function WeatherRasterLayer({
+  bounds,
+  collection,
+  stations,
+  variable,
+  timelineIndex,
+  enabled,
 }: {
-  district: MapDistrict | null
-  station: MapStation | null
-  feature: DistrictFeature | undefined
+  bounds: L.LatLngBounds
+  collection: DistrictCollection
+  stations: MapStation[]
+  variable: WeatherVariable
+  timelineIndex: number
+  enabled: boolean
 }) {
   const map = useMap()
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const overlayRef = useRef<L.ImageOverlay | null>(null)
+  const samples = useMemo(() => getSamples(stations, timelineIndex, variable), [stations, timelineIndex, variable])
 
   useEffect(() => {
-    if (feature) {
-      const bounds = L.geoJSON(feature).getBounds()
-      if (bounds.isValid()) map.fitBounds(bounds, { padding: [24, 24], maxZoom: 10 })
-    } else if (station) {
-      map.setView([station.lat, station.lon], 10)
-    } else if (district && district.centroide_lat !== null && district.centroide_lon !== null) {
-      map.setView([district.centroide_lat, district.centroide_lon], 9)
+    const canvas = document.createElement('canvas')
+    canvas.width = 120
+    canvas.height = 150
+    const overlay = L.imageOverlay(canvas.toDataURL(), bounds, {
+      opacity: 0.84,
+      interactive: false,
+      className: 'weather-raster-overlay',
+    })
+    canvasRef.current = canvas
+    overlayRef.current = overlay
+    overlay.addTo(map)
+    return () => {
+      map.removeLayer(overlay)
+      canvasRef.current = null
+      overlayRef.current = null
     }
-  }, [district, feature, map, station])
+  }, [bounds, map])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    const overlay = overlayRef.current
+    if (!canvas || !overlay) return
+    if (!enabled) {
+      if (map.hasLayer(overlay)) map.removeLayer(overlay)
+      return
+    }
+    if (!map.hasLayer(overlay)) overlay.addTo(map)
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('No se pudo crear el contexto de dibujo del campo meteorológico.')
+    context.clearRect(0, 0, canvas.width, canvas.height)
+    context.imageSmoothingEnabled = true
+    const image = context.createImageData(canvas.width, canvas.height)
+    const grid: Array<number | null> = Array(canvas.width * canvas.height).fill(null)
+    const northwest = L.CRS.EPSG3857.project(bounds.getNorthWest())
+    const southeast = L.CRS.EPSG3857.project(bounds.getSouthEast())
+    for (let y = 0; y < canvas.height; y += 1) {
+      for (let x = 0; x < canvas.width; x += 1) {
+        const projected = L.point(
+          northwest.x + ((x + 0.5) / canvas.width) * (southeast.x - northwest.x),
+          northwest.y + ((y + 0.5) / canvas.height) * (southeast.y - northwest.y),
+        )
+        const geographic = L.CRS.EPSG3857.unproject(projected)
+        const value = interpolateIdw(samples, geographic.lat, geographic.lng)
+        const offset = (y * canvas.width + x) * 4
+        if (value === null || !Number.isFinite(value)) continue
+        grid[y * canvas.width + x] = value
+        const [red, green, blue, alpha] = fieldRgba(variable, value)
+        image.data[offset] = red
+        image.data[offset + 1] = green
+        image.data[offset + 2] = blue
+        image.data[offset + 3] = alpha
+      }
+    }
+    context.putImageData(image, 0, 0)
+    drawDistrictMask(context, collection, bounds, canvas.width, canvas.height)
+    if (variable === 'temperature' && grid.some((value) => value !== null && value <= 0)
+      && grid.some((value) => value !== null && value > 0)) {
+      drawZeroContour(context, grid, canvas.width, canvas.height)
+      drawDistrictMask(context, collection, bounds, canvas.width, canvas.height)
+    }
+    overlay.setUrl(canvas.toDataURL())
+  }, [bounds, collection, enabled, map, samples, variable])
 
   return null
 }
 
-function FrostChart({ district }: { district: MapDistrict }) {
-  const chartData = [
-    { day: '+24 h', tmin: district.tmin_pronosticada_24h_c, probability: district.probabilidad_helada_24h_pct },
-    { day: '+48 h', tmin: district.tmin_pronosticada_48h_c, probability: district.probabilidad_helada_48h_pct },
-    { day: '+72 h', tmin: district.tmin_pronosticada_72h_c, probability: district.probabilidad_helada_72h_pct },
-  ]
+function stationIcon(level: MapStation['nivel_riesgo_actual'], name: string) {
+  const color = level === 'ALTO' ? '#ef4444' : level === 'MODERADO' ? '#f59e0b' : '#22c55e'
+  const alert = level !== 'BAJO'
+  const marker = document.createElement('span')
+  marker.className = `station-marker ${alert ? 'station-marker-alert' : ''}`
+  marker.style.setProperty('--station-color', color)
+  marker.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="21" height="21" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v10" stroke="white" stroke-width="2.5" stroke-linecap="round"/><circle cx="12" cy="17" r="4" fill="var(--station-color)" stroke="white" stroke-width="2"/><circle cx="12" cy="5" r="2" fill="var(--station-color)" stroke="white" stroke-width="1.5"/></svg>'
+  const label = document.createElement('span')
+  label.className = 'station-marker-label'
+  label.textContent = name
+  marker.append(label)
+  return L.divIcon({
+    className: 'weather-station-icon',
+    html: marker,
+    iconSize: [30, 30],
+    iconAnchor: [15, 15],
+  })
+}
 
+function valueForDistrict(
+  district: MapDistrict | undefined,
+  stations: MapStation[],
+  index: number,
+  variable: WeatherVariable,
+) {
+  if (!district) return null
+  const station = stations.find((item) => item.estacion_id === district.estacion_id)
+  if (!station) return null
+  const value = pointValue(station, index, variable)
+  return variable === 'temperature' && value !== null ? value + district.delta_termico_c : value
+}
+
+function riskAt(district: MapDistrict, stations: MapStation[], index: number): Exclude<RiskLevel, 'TODOS'> {
+  const station = stations.find((item) => item.estacion_id === district.estacion_id)
+  const point = station?.serie_10d[index]
+  const temperature = point?.tmin_c === null || point?.tmin_c === undefined
+    ? null
+    : point.tmin_c + district.delta_termico_c
+  const probability = point?.prob_helada_pct
+  if ((probability !== null && probability !== undefined && probability >= 50) || (temperature !== null && temperature <= -2)) {
+    return 'ALTO'
+  }
+  if ((probability !== null && probability !== undefined && probability >= 25) || (temperature !== null && temperature <= 0)) {
+    return 'MODERADO'
+  }
+  if (probability === null || probability === undefined) return district.nivel_riesgo_actual
+  return 'BAJO'
+}
+
+function colorForDistrict(variable: WeatherVariable, value: number | null) {
+  if (value === null || !Number.isFinite(value)) return '#64748b'
+  const [red, green, blue] = interpolateColor(variable, value)
+  return `rgb(${red}, ${green}, ${blue})`
+}
+
+function DistrictLayer({
+  collection,
+  districts,
+  stations,
+  variable,
+  timelineIndex,
+  riskFilter,
+  selectedKey,
+  showFogasa,
+  enabled,
+  onSelect,
+  onHover,
+}: {
+  collection: DistrictCollection
+  districts: Map<string, MapDistrict>
+  stations: MapStation[]
+  variable: WeatherVariable
+  timelineIndex: number
+  riskFilter: RiskLevel
+  selectedKey: string | null
+  showFogasa: boolean
+  enabled: boolean
+  onSelect: (key: string) => void
+  onHover: (district: MapDistrict | null) => void
+}) {
+  const style = useCallback((feature?: Feature<Geometry, DistrictProperties>): PathOptions => {
+    if (!feature) return {}
+    const district = getFeatureDistrict(feature as DistrictFeature, districts)
+    const key = district ? districtKey(district.provincia_norm, district.distrito_norm) : ''
+    const selected = key !== '' && key === selectedKey
+    const isEligible = showFogasa && district?.alerta_fogasa_sac === true
+    const matchesRisk = riskFilter === 'TODOS' || (district && riskAt(district, stations, timelineIndex) === riskFilter)
+    const value = valueForDistrict(district, stations, timelineIndex, variable)
+    return {
+      color: isEligible ? '#fbbf24' : selected ? '#f8fafc' : 'rgba(255,255,255,0.28)',
+      weight: isEligible || selected ? 1.8 : 0.8,
+      opacity: matchesRisk ? 1 : 0.28,
+      fillColor: colorForDistrict(variable, value),
+      fillOpacity: matchesRisk ? (enabled ? 0.025 : 0.26) : 0.01,
+    }
+  }, [districts, enabled, riskFilter, selectedKey, showFogasa, stations, timelineIndex, variable])
+
+  const onEachFeature = useCallback((feature: DistrictFeature, layer: Layer) => {
+    const district = getFeatureDistrict(feature, districts)
+    const title = escapeHtml(`${feature.properties.distrito_norm} · ${feature.properties.provincia_norm}`)
+    const currentTmin = valueForDistrict(district, stations, timelineIndex, 'temperature')
+    layer.bindTooltip(
+      `<strong>${title}</strong>${feature.properties.geometria_fallback ? '<br>Punto poblado referencial; no representa el límite distrital.' : ''}<br>Tmin ajustada: ${currentTmin === null ? '—' : `${numberFormat.format(currentTmin)} °C`}`,
+      { sticky: true, className: 'weather-map-tooltip' },
+    )
+    layer.on({
+      click: () => onSelect(districtKey(feature.properties.provincia_norm, feature.properties.distrito_norm)),
+      mouseover: () => {
+        if (layer instanceof L.Path) layer.setStyle({ color: '#f8fafc', weight: 1.6 })
+        onHover(district ?? null)
+      },
+      mouseout: () => {
+        if (layer instanceof L.Path) layer.setStyle(style(feature))
+        onHover(null)
+      },
+    })
+  }, [districts, onHover, onSelect, stations, style, timelineIndex])
+
+  const pointToLayer = useCallback((feature: DistrictFeature, latlng: L.LatLng) => {
+    const district = getFeatureDistrict(feature, districts)
+    const isEligible = showFogasa && district?.alerta_fogasa_sac === true
+    const matchesRisk = riskFilter === 'TODOS' || (district && riskAt(district, stations, timelineIndex) === riskFilter)
+    return L.circleMarker(latlng, {
+      radius: 4,
+      color: isEligible ? '#fbbf24' : 'rgba(255,255,255,0.65)',
+      weight: 1,
+      fillColor: '#64748b',
+      fillOpacity: matchesRisk ? 0.9 : 0.2,
+    })
+  }, [districts, riskFilter, showFogasa, stations, timelineIndex])
+
+  if (!enabled) return null
+  return <GeoJSON data={collection} style={style} onEachFeature={onEachFeature} pointToLayer={pointToLayer} />
+}
+
+function MapCursor({ onChange }: { onChange: (position: CursorPosition | null) => void }) {
+  useMapEvents({
+    mousemove: (event) => onChange({ lat: event.latlng.lat, lon: event.latlng.lng }),
+    mouseout: () => onChange(null),
+  })
+  return null
+}
+
+function MapControls({ bounds }: { bounds: L.LatLngBounds }) {
+  const map = useMap()
   return (
-    <div className="h-52" aria-label="Pronóstico de temperatura mínima y probabilidad de helada">
+    <div className="absolute bottom-[15rem] left-3 z-[1000] flex overflow-hidden rounded-xl border border-slate-200 bg-white/95 shadow-xl backdrop-blur-md">
+      <button type="button" className="map-control-button" aria-label="Acercar" onClick={() => map.zoomIn()}>
+        <Plus className="h-4 w-4" />
+      </button>
+      <button type="button" className="map-control-button" aria-label="Alejar" onClick={() => map.zoomOut()}>
+        <Minus className="h-4 w-4" />
+      </button>
+      <button type="button" className="map-control-button" aria-label="Centrar Ayacucho" onClick={() => map.fitBounds(bounds, { padding: [24, 24] })}>
+        <LocateFixed className="h-4 w-4" />
+      </button>
+    </div>
+  )
+}
+
+function MapViewport({
+  feature,
+  province,
+  collection,
+  station,
+}: {
+  feature: DistrictFeature | undefined
+  province: string | null
+  collection: DistrictCollection
+  station: MapStation | null
+}) {
+  const map = useMap()
+  useEffect(() => {
+    if (province) {
+      const provinceFeatures = collection.features.filter((item) => item.properties.provincia_norm === province)
+      const bounds = L.geoJSON(provinceFeatures).getBounds()
+      if (bounds.isValid()) map.flyToBounds(bounds, { padding: [36, 36], maxZoom: 9, duration: 0.7 })
+    } else if (feature) {
+      const bounds = L.geoJSON(feature).getBounds()
+      if (bounds.isValid()) map.flyToBounds(bounds, { padding: [36, 36], maxZoom: 10, duration: 0.7 })
+    } else if (station) {
+      map.flyTo([station.lat, station.lon], 10, { duration: 0.7 })
+    }
+  }, [collection, feature, map, province, station])
+  return null
+}
+
+function GlassPanel({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return (
+    <div className={`rounded-2xl border border-slate-200/90 bg-white/92 text-slate-900 shadow-xl backdrop-blur-md ${className}`}>
+      {children}
+    </div>
+  )
+}
+
+function CheckControl({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean
+  onChange: (value: boolean) => void
+  label: string
+}) {
+  return (
+    <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        className="h-4 w-4 accent-cyan-400"
+      />
+      {label}
+    </label>
+  )
+}
+
+function formatNumber(value: number | null | undefined, unit = '') {
+  return value === null || value === undefined || !Number.isFinite(value)
+    ? 'Sin dato'
+    : `${numberFormat.format(value)}${unit ? ` ${unit}` : ''}`
+}
+
+function DistrictChart({
+  district,
+  station,
+  timeline,
+}: {
+  district: MapDistrict
+  station: MapStation | undefined
+  timeline: MapTimelineStep[]
+}) {
+  const chartData = timeline.map((step) => {
+    const point = station?.serie_10d[step.index]
+    return {
+      label: step.etiqueta,
+      tmin: point?.tmin_c === null || point?.tmin_c === undefined ? null : point.tmin_c + district.delta_termico_c,
+      frost: point?.prob_helada_pct ?? null,
+    }
+  })
+  return (
+    <div className="h-44" aria-label="Serie temporal de temperatura mínima y probabilidad de helada">
       <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={chartData} margin={{ top: 8, right: 12, bottom: 0, left: -18 }}>
-          <CartesianGrid stroke="#e5e7eb" strokeDasharray="3 3" />
-          <XAxis dataKey="day" tick={{ fontSize: 11 }} />
-          <YAxis yAxisId="temperature" tick={{ fontSize: 10 }} />
-          <YAxis yAxisId="probability" orientation="right" domain={[0, 100]} tick={{ fontSize: 10 }} />
-          <Tooltip />
-          <Line yAxisId="temperature" dataKey="tmin" name="Tmin (°C)" stroke="#2563eb" strokeWidth={2} connectNulls />
-          <Line yAxisId="probability" dataKey="probability" name="Prob. helada (%)" stroke="#dc2626" strokeWidth={2} />
+        <LineChart data={chartData} margin={{ top: 8, right: 8, bottom: 0, left: -22 }}>
+          <CartesianGrid stroke="rgba(148,163,184,0.18)" strokeDasharray="3 3" />
+          <XAxis dataKey="label" tick={{ fontSize: 9, fill: '#94a3b8' }} interval="preserveStartEnd" />
+          <YAxis yAxisId="tmin" tick={{ fontSize: 9, fill: '#94a3b8' }} />
+          <YAxis yAxisId="frost" orientation="right" domain={[0, 100]} tick={{ fontSize: 9, fill: '#94a3b8' }} />
+          <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155', borderRadius: 10, color: '#e2e8f0' }} />
+          <Line yAxisId="tmin" dataKey="tmin" name="Tmin (°C)" stroke="#38bdf8" strokeWidth={2} dot={false} connectNulls />
+          <Line yAxisId="frost" dataKey="frost" name="Helada (%)" stroke="#fb7185" strokeWidth={2} dot={false} connectNulls />
         </LineChart>
       </ResponsiveContainer>
     </div>
   )
 }
 
-function SeverityBadge({ value }: { value: MapDistrict['cap_severidad'] }) {
-  const status = value === 'Extreme' || value === 'Severe' ? 'danger' : value === 'Moderate' ? 'watch' : 'success'
-  return <StatusBadge status={status}>{value}</StatusBadge>
+function DistrictDrawer({
+  district,
+  station,
+  timeline,
+  onClose,
+}: {
+  district: MapDistrict
+  station: MapStation | undefined
+  timeline: MapTimelineStep[]
+  onClose: () => void
+}) {
+  const predictionLink = `/predictivo?distrito=${encodeURIComponent(district.distrito_norm)}`
+  return (
+    <aside className="absolute inset-y-0 right-0 z-[1002] w-full overflow-y-auto border-l border-slate-200 bg-white/95 p-4 text-slate-900 shadow-2xl backdrop-blur-xl sm:w-[390px]">
+      <div className="mb-5 flex items-start justify-between gap-3">
+        <div>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-cyan-700">Diagnóstico distrital</p>
+          <h2 className="mt-1 text-xl font-bold">{district.distrito_norm}</h2>
+          <p className="mt-1 text-xs text-slate-500">{district.provincia_norm} · {district.estacion_nombre ?? 'Sin estación de referencia'}</p>
+        </div>
+        <button type="button" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900" onClick={onClose} aria-label="Cerrar diagnóstico">
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+      <div className="mb-4 flex flex-wrap gap-2">
+        <span className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-[10px] font-semibold text-amber-800">CAP 1.2 · OASIS</span>
+        <span className="rounded-full border border-cyan-200 bg-cyan-50 px-2.5 py-1 text-[10px] font-semibold text-cyan-800">Serie observada · 7 días</span>
+        {district.alerta_fogasa_sac && <span className="rounded-full border border-yellow-300 bg-yellow-50 px-2.5 py-1 text-[10px] font-semibold text-yellow-800">Zona elegible FOGASA / SAC</span>}
+      </div>
+      <p className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">{district.cap_evento}</p>
+      <section className="mb-5">
+        <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold"><Activity className="h-4 w-4 text-cyan-700" /> Tiempo y riesgo</h3>
+        <div className="grid grid-cols-2 gap-2">
+          <Metric label="Tmin actual ajustada" value={district.tmin_actual_c} unit="°C" />
+          <Metric label="Prob. helada +24h" value={district.probabilidad_helada_24h_pct} unit="%" />
+          <Metric label="Tmin +24h ajustada" value={district.tmin_pronosticada_24h_c} unit="°C" />
+          <Metric label="Gradiente altitudinal" value={district.delta_termico_c} unit="°C" />
+        </div>
+        <p className="mt-2 text-[10px] leading-4 text-slate-500">Ajuste térmico estimado respecto a la estación de referencia; gradiente andino −0.65 °C/100 m.</p>
+        <div className="mt-3"><DistrictChart district={district} station={station} timeline={timeline} /></div>
+      </section>
+      <section className="mb-5">
+        <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold"><Wheat className="h-4 w-4 text-emerald-300" /> Exposición agrícola</h3>
+        <div className="grid grid-cols-2 gap-2">
+          <Metric label="Superficie sembrada" value={district.datos_dra_disponibles ? district.sup_sembrada_prom_ha : null} unit="ha" />
+          <Metric label="Superficie en riesgo" value={district.datos_dra_disponibles ? district.sup_en_riesgo_ha : null} unit="ha" />
+        </div>
+        <p className="mt-2 text-xs text-slate-600">
+          {district.datos_dra_disponibles
+            ? `Pérdida histórica promedio: ${formatNumber(district.pct_perdida_prom, '%')}.`
+            : 'No hay registros DRA asociados; no se imputan métricas de exposición.'}
+        </p>
+        <p className="mt-2 text-xs text-slate-600">Cultivos vulnerables: {district.cultivos_vulnerables.join(', ') || 'No especificados'}</p>
+      </section>
+      <section className="mb-5">
+        <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold"><ShieldAlert className="h-4 w-4 text-amber-300" /> Acción recomendada</h3>
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+          <p className="text-sm leading-5 text-slate-700">{district.accion_recomendada}</p>
+          <ol className="mt-3 space-y-2 text-xs leading-5 text-slate-600">
+            {district.protocolo_finca.map(({ ventana, accion }) => <li key={ventana}><strong className="text-slate-800">{ventana}:</strong> {accion}</li>)}
+          </ol>
+        </div>
+      </section>
+      <Link to={predictionLink} className="flex min-h-10 items-center justify-center gap-2 rounded-xl bg-cyan-700 px-4 py-2 text-sm font-bold text-white transition hover:bg-cyan-800">
+        <Thermometer className="h-4 w-4" /> Abrir simulador predictivo
+      </Link>
+    </aside>
+  )
 }
 
-function DistrictDetails({ district }: { district: MapDistrict }) {
-  const prediccionParams = new URLSearchParams({ distrito: district.distrito_norm })
-  const forecastHorizons = [
-    {
-      horizon: 24,
-      label: '+24h',
-      temperature: district.tmin_pronosticada_24h_c,
-      probability: district.probabilidad_helada_24h_pct,
-    },
-    {
-      horizon: 48,
-      label: '+48h',
-      temperature: district.tmin_pronosticada_48h_c,
-      probability: district.probabilidad_helada_48h_pct,
-    },
-    {
-      horizon: 72,
-      label: '+72h',
-      temperature: district.tmin_pronosticada_72h_c,
-      probability: district.probabilidad_helada_72h_pct,
-    },
-  ]
+function StationDrawer({ station, onClose }: { station: MapStation; onClose: () => void }) {
   return (
-    <div className="space-y-4">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-wide text-muted">
-          {district.provincia_norm}
-        </p>
-        <h2 className="mt-1 text-xl font-bold text-primary">{district.distrito_norm}</h2>
-        <p className="mt-1 text-sm text-secondary">
-          {district.estacion_nombre ?? 'Sin estación de referencia'}
-          {district.distancia_estacion_km !== null && ` · ${district.distancia_estacion_km} km`}
-          {district.altitud_referencia_msnm !== null && ` · ${district.altitud_referencia_msnm} m s. n. m.`}
-        </p>
-        <p className="mt-1 text-xs font-medium text-secondary">
-          Etapa fenológica: {district.etapa_fenologica_actual}
-        </p>
+    <aside className="absolute inset-y-0 right-0 z-[1002] w-full overflow-y-auto border-l border-slate-200 bg-white/95 p-4 text-slate-900 shadow-2xl backdrop-blur-xl sm:w-[390px]">
+      <div className="mb-5 flex items-start justify-between gap-3">
+        <div>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-cyan-700">Estación SENAMHI</p>
+          <h2 className="mt-1 text-xl font-bold">{station.nombre}</h2>
+          <p className="mt-1 text-xs text-slate-500">{station.distrito}, {station.provincia} · {station.altitud_msnm} m s. n. m.</p>
+        </div>
+        <button type="button" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900" onClick={onClose} aria-label="Cerrar estación"><X className="h-5 w-5" /></button>
       </div>
-      <div className="flex flex-wrap gap-2">
-        <SeverityBadge value={district.cap_severidad} />
-        <StatusBadge status={district.cap_urgencia === 'Immediate' ? 'danger' : 'watch'}>
-          {district.cap_urgencia}
-        </StatusBadge>
-        <StatusBadge status={district.cap_certeza === 'Observed' ? 'success' : 'watch'}>
-          {district.cap_certeza}
-        </StatusBadge>
-        {district.alerta_fogasa_sac && (
-          <StatusBadge status="danger">
-            Elegible reporte Agencia Agraria / SAC
-          </StatusBadge>
-        )}
+      <div className="grid grid-cols-2 gap-2">
+        <Metric label="Tmin observada" value={station.tmin_actual_c} unit="°C" />
+        <Metric label="Tmax observada" value={station.tmax_actual_c} unit="°C" />
+        <Metric label="Precipitación 24h" value={station.pp_24h_mm} unit="mm" />
+        <Metric label="Humedad relativa" value={station.hr_actual_pct} unit="%" />
+        <Metric label="SPI-3" value={station.spi3} unit="" />
+        <Metric label="Días secos" value={station.dias_secos_consecutivos} unit="d" />
       </div>
-      <p className="rounded-control bg-primary-soft px-3 py-2 text-sm font-medium text-primary">
-        {district.cap_evento}
-      </p>
-      <section>
-        <h3 className="mb-2 text-sm font-semibold text-primary">Condición real y pronóstico</h3>
-        <div className="grid grid-cols-2 gap-2 text-sm">
-          <Metric label="Tmin observada" value={district.tmin_actual_c} unit="°C" />
-          <Metric label="Tmax observada" value={district.tmax_actual_c} unit="°C" />
-          <Metric label="Amplitud térmica" value={district.amplitud_termica_c} unit="°C" />
-          <Metric label="Precipitación 24 h" value={district.pp_24h_mm} unit="mm" />
-          <Metric label="Humedad relativa" value={district.hr_actual_pct} unit="%" />
-          <Metric label="VPD" value={district.vpd_actual_kpa} unit="kPa" />
-          <Metric label="SPI-3" value={district.spi3} unit="" />
-          <Metric label="Días secos" value={district.dias_secos_consecutivos} unit="d" />
-        </div>
-        <p className="mt-2 text-sm text-secondary">
-          Enfriamiento radiativo: <strong>{district.riesgo_radiativo}</strong> — {district.riesgo_radiativo_explicacion}
-        </p>
-        <div className="mt-3 grid grid-cols-3 gap-2">
-          {forecastHorizons.map(({ horizon, label, temperature, probability }) => (
-            <div key={horizon} className="rounded-control border border-border bg-app p-2">
-              <p className="text-xs font-semibold text-secondary">{label}</p>
-              <p className="mt-1 text-sm font-bold text-primary">
-                {temperature === null ? '—' : `${numberFormat.format(temperature)} °C`}
-              </p>
-              <p className="text-xs text-muted">{numberFormat.format(probability)} % helada</p>
-            </div>
-          ))}
-        </div>
-        <div className="mt-3">
-          <FrostChart district={district} />
-        </div>
-      </section>
-      <section>
-        <h3 className="mb-2 text-sm font-semibold text-primary">Exposición agrícola</h3>
-        {district.datos_dra_disponibles ? (
-          <>
-            <div className="grid grid-cols-2 gap-2 text-sm">
-              <Metric label="Superficie sembrada" value={district.sup_sembrada_prom_ha} unit="ha" />
-              <Metric label="Superficie en riesgo" value={district.sup_en_riesgo_ha} unit="ha" />
-            </div>
-            <p className="mt-2 text-xs text-secondary">
-              Pérdida histórica promedio: {numberFormat.format(district.pct_perdida_prom)} %
-            </p>
-          </>
-        ) : (
-          <p className="rounded-control border border-border bg-app px-3 py-2 text-sm text-secondary">
-            Sin registros DRA asociados. No se estiman ni imputan métricas de exposición para este distrito.
-          </p>
-        )}
-      </section>
-      <section>
-        <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold text-primary">
-          <Wheat aria-hidden="true" className="h-4 w-4" />
-          Cultivos vulnerables
-        </h3>
-        <p className="text-sm text-secondary">{district.cultivos_vulnerables.join(', ') || 'No especificados'}</p>
-        <p className="mt-1 text-xs text-secondary">
-          {district.cultivos_vulnerables_detalle
-            .map(({ cultivo, umbral_critico_c }) => `${cultivo}: ${umbral_critico_c} °C`)
-            .join(' · ')}
-        </p>
-      </section>
-      <section className="rounded-control bg-app p-3">
-        <h3 className="text-sm font-semibold text-primary">Acción recomendada</h3>
-        <p className="mt-1 text-sm leading-5 text-secondary">{district.accion_recomendada}</p>
-        <ol className="mt-3 space-y-2 text-sm text-secondary">
-          {district.protocolo_finca.map(({ ventana, accion }) => (
-            <li key={ventana}>
-              <strong className="text-primary">{ventana}:</strong> {accion}
-            </li>
-          ))}
-        </ol>
-      </section>
-      <Link
-        to={`/prediccion?${prediccionParams.toString()}`}
-        className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-control bg-primary px-4 py-2 text-sm font-semibold text-white transition hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-      >
-        <Thermometer aria-hidden="true" className="h-4 w-4" />
-        Simular escenario en este distrito
-      </Link>
-    </div>
+      <p className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">Última observación válida: {station.fecha_obs ?? 'Sin observaciones'}</p>
+      <h3 className="mb-2 mt-5 text-sm font-semibold">Pronóstico de heladas</h3>
+      <div className="space-y-2">
+        {(['+1d', '+2d', '+3d'] as const).map((horizon) => (
+          <div key={horizon} className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+            <span className="font-semibold">{horizon}</span>
+            <span className="text-slate-700">{formatNumber(station.pronostico[horizon].tmin_estimada_c, '°C')} · {formatNumber(station.pronostico[horizon].probabilidad_helada_pct, '%')}</span>
+            <span className="text-slate-600">{station.pronostico[horizon].nivel_riesgo}</span>
+          </div>
+        ))}
+      </div>
+    </aside>
   )
 }
 
 function Metric({ label, value, unit }: { label: string; value: number | null; unit: string }) {
   return (
-    <div className="rounded-control border border-border bg-surface px-3 py-2">
-      <p className="text-xs text-muted">{label}</p>
-      <p className="mt-1 font-semibold text-primary">
-        {value === null ? '—' : numberFormat.format(value)} {unit}
-      </p>
+    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2">
+      <p className="text-[10px] text-slate-500">{label}</p>
+      <p className="mt-1 text-sm font-semibold text-slate-900">{formatNumber(value, unit)}</p>
     </div>
   )
 }
 
-function StationDetails({ station }: { station: MapStation }) {
-  return (
-    <div className="space-y-4">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-wide text-muted">
-          Estación meteorológica
-        </p>
-        <h2 className="mt-1 text-xl font-bold text-primary">{station.nombre}</h2>
-        <p className="mt-1 text-sm text-secondary">
-          {station.distrito}, {station.provincia} · {station.altitud_msnm} m s. n. m.
-        </p>
-      </div>
-      <div className="grid grid-cols-2 gap-2 text-sm">
-        <Metric label="Tmin actual" value={station.tmin_actual_c} unit="°C" />
-        <Metric label="Tmax actual" value={station.tmax_actual_c} unit="°C" />
-        <Metric label="Precipitación 24 h" value={station.pp_24h_mm} unit="mm" />
-        <Metric label="Humedad relativa" value={station.hr_actual_pct} unit="%" />
-        <Metric label="VPD" value={station.vpd_actual_kpa} unit="kPa" />
-        <Metric label="SPI-3" value={station.spi3} unit="" />
-      </div>
-      <div className="rounded-control bg-app p-3 text-sm text-secondary">
-        Última observación válida: {station.fecha_obs ?? 'Sin observaciones'}
-      </div>
-      <div className="space-y-2">
-        <h3 className="text-sm font-semibold text-primary">Pronóstico de heladas</h3>
-        {(['+1d', '+2d', '+3d'] as const).map((horizon) => (
-          <div key={horizon} className="flex items-center justify-between rounded-control border border-border px-3 py-2 text-sm">
-            <span className="font-medium text-primary">{horizon}</span>
-            <span className="text-secondary">
-              {station.pronostico[horizon].tmin_estimada_c} °C · {station.pronostico[horizon].probabilidad_helada_pct} %
-            </span>
-            <StatusBadge status={station.pronostico[horizon].nivel_riesgo === 'ALTO' ? 'danger' : station.pronostico[horizon].nivel_riesgo === 'MODERADO' ? 'watch' : 'success'}>
-              {station.pronostico[horizon].nivel_riesgo}
-            </StatusBadge>
-          </div>
-        ))}
-      </div>
-    </div>
-  )
+function colorGradient(variable: WeatherVariable) {
+  const stops = colorStops[variable]
+  return `linear-gradient(90deg, ${stops.map(([, color], index) => `${color} ${(index / (stops.length - 1)) * 100}%`).join(', ')})`
+}
+
+function activeRange(samples: RasterSample[], variable: WeatherVariable): [number, number] {
+  if (samples.length === 0) return fieldDomains[variable]
+  const values = samples.map((sample) => sample.value)
+  return [Math.min(...values), Math.max(...values)]
 }
 
 export default function Mapa() {
@@ -433,43 +806,65 @@ export default function Mapa() {
   const [geoData, setGeoData] = useState<DistrictCollection | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [theme, setTheme] = useState<Theme>('frost')
-  const [horizon, setHorizon] = useState(24)
+  const [reloadToken, setReloadToken] = useState(0)
+  const [variable, setVariable] = useState<WeatherVariable>('temperature')
+  const [basemap, setBasemap] = useState<Basemap>('light')
+  const [timelineIndex, setTimelineIndex] = useState(OBSERVED_INDEX)
+  const [playing, setPlaying] = useState(false)
+  const [controlsOpen, setControlsOpen] = useState(true)
+  const [fieldEnabled, setFieldEnabled] = useState(true)
+  const [districtsVisible, setDistrictsVisible] = useState(true)
+  const [stationsVisible, setStationsVisible] = useState(true)
+  const [fogasaVisible, setFogasaVisible] = useState(false)
   const [riskFilter, setRiskFilter] = useState<RiskLevel>('TODOS')
   const [search, setSearch] = useState('')
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [selectedStationId, setSelectedStationId] = useState<string | null>(null)
-  const [stationsVisible, setStationsVisible] = useState(true)
-  const [influenceVisible, setInfluenceVisible] = useState(false)
+  const [selectedProvince, setSelectedProvince] = useState<string | null>(null)
+  const [cursor, setCursor] = useState<CursorPosition | null>(null)
+  const [hoveredDistrict, setHoveredDistrict] = useState<MapDistrict | null>(null)
 
-  const loadMapData = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      const [mapResponse, geometryResponse] = await Promise.all([
-        intelligenceApi.getMapa(),
-        fetch('/geo/ayacucho_distritos.geojson'),
-      ])
-      if (!geometryResponse.ok) {
-        throw new Error(`No se pudo cargar el GeoJSON (HTTP ${geometryResponse.status}).`)
-      }
-      const geometry = (await geometryResponse.json()) as DistrictCollection
-      if (!Array.isArray(geometry.features) || geometry.features.length === 0) {
-        throw new Error('El GeoJSON de Ayacucho no contiene geometrías distritales.')
-      }
-      setData(mapResponse)
-      setGeoData(geometry)
-    } catch (cause) {
-      console.error('No se pudo cargar el visor geoespacial.', cause)
-      setError(cause instanceof Error ? cause.message : 'Error desconocido al cargar el mapa.')
-    } finally {
-      setLoading(false)
+  const fetchMapData = useCallback(async () => {
+    const [mapResponse, geometryResponse] = await Promise.all([
+      intelligenceApi.getMapa(),
+      fetch('/geo/ayacucho_distritos.geojson'),
+    ])
+    if (!geometryResponse.ok) throw new Error(`No se pudo cargar el GeoJSON (HTTP ${geometryResponse.status}).`)
+    const geometry = (await geometryResponse.json()) as DistrictCollection
+    if (!Array.isArray(geometry.features) || geometry.features.length !== DISTRICT_COUNT) {
+      throw new Error(`El GeoJSON de Ayacucho debe incluir ${DISTRICT_COUNT} distritos; se recibieron ${geometry.features?.length ?? 0}.`)
     }
+    if (mapResponse.timeline_steps.length !== 10 || mapResponse.estaciones.some((station) => station.serie_10d.length !== 10)) {
+      throw new Error('La API no entregó la serie temporal compacta de 10 pasos requerida para el visor.')
+    }
+    if (mapResponse.distritos_riesgo.length !== DISTRICT_COUNT) {
+      throw new Error(`La API debe incluir ${DISTRICT_COUNT} distritos únicos; se recibieron ${mapResponse.distritos_riesgo.length}.`)
+    }
+    return { mapResponse, geometry }
   }, [])
 
   useEffect(() => {
-    void loadMapData()
-  }, [loadMapData])
+    let active = true
+    void fetchMapData()
+      .then(({ mapResponse, geometry }) => {
+        if (!active) return
+        setData(mapResponse)
+        setGeoData(geometry)
+        setTimelineIndex(OBSERVED_INDEX)
+        setError(null)
+      })
+      .catch((cause: unknown) => {
+        if (!active) return
+        console.error('No se pudo cargar el visor geoespacial.', cause)
+        setError(cause instanceof Error ? cause.message : 'Error desconocido al cargar el mapa.')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [fetchMapData, reloadToken])
 
   const districts = useMemo(() => {
     const index = new Map<string, MapDistrict>()
@@ -478,449 +873,332 @@ export default function Mapa() {
     }
     return index
   }, [data])
-
+  const bounds = useMemo(() => geoData ? getPolygonBounds(geoData) : null, [geoData])
+  const timeline = data?.timeline_steps ?? []
   const selectedDistrict = selectedKey ? districts.get(selectedKey) ?? null : null
-  const selectedStation = selectedStationId
-    ? data?.estaciones.find((station) => station.estacion_id === selectedStationId) ?? null
-    : null
+  const selectedStation = selectedStationId ? data?.estaciones.find((station) => station.estacion_id === selectedStationId) ?? null : null
   const selectedFeature = selectedKey
-    ? geoData?.features.find(
-        (feature) =>
-          districtKey(feature.properties.provincia_norm, feature.properties.distrito_norm) === selectedKey,
-      )
+    ? geoData?.features.find((feature) => districtKey(feature.properties.provincia_norm, feature.properties.distrito_norm) === selectedKey)
     : undefined
+  const activeStep = timeline[timelineIndex]
+  const activeSamples = useMemo(
+    () => data ? getSamples(data.estaciones, timelineIndex, variable) : [],
+    [data, timelineIndex, variable],
+  )
+  const displayedRange = activeRange(activeSamples, variable)
 
-  const searchResults = useMemo(() => {
+  const results = useMemo(() => {
     const query = search.trim().toLocaleUpperCase('es-PE')
-    if (!query) return []
-    return (geoData?.features ?? []).filter((feature) =>
-      `${feature.properties.distrito_norm} ${feature.properties.provincia_norm}`.includes(query),
-    ).slice(0, 8)
+    if (!query || !geoData) return { features: [] as DistrictFeature[], provinces: [] as string[] }
+    const features = geoData.features.filter((feature) =>
+      `${feature.properties.distrito_norm} ${feature.properties.provincia_norm}`.toLocaleUpperCase('es-PE').includes(query),
+    ).slice(0, 5)
+    const provinces = [...new Set(geoData.features
+      .map((feature) => feature.properties.provincia_norm)
+      .filter((province) => province.toLocaleUpperCase('es-PE').includes(query)))].slice(0, 3)
+    return { features, provinces }
   }, [geoData, search])
 
-  const riskCounts = useMemo(
-    () => ({
-      ALTO: districts.size ? [...districts.values()].filter((item) => item.nivel_riesgo_actual === 'ALTO').length : 0,
-      MODERADO: districts.size ? [...districts.values()].filter((item) => item.nivel_riesgo_actual === 'MODERADO').length : 0,
-      BAJO: districts.size ? [...districts.values()].filter((item) => item.nivel_riesgo_actual === 'BAJO').length : 0,
-    }),
-    [districts],
-  )
-
-  const featureStyle = useCallback(
-    (feature: DistrictFeature | undefined) =>
-      districtStyle(feature, districts, theme, horizon, riskFilter, selectedKey),
-    [districts, horizon, riskFilter, selectedKey, theme],
-  )
-
-  const onEachFeature = useCallback(
-    (feature: DistrictFeature, layer: Layer) => {
-      const district = getFeatureDistrict(feature, districts)
-      const tooltip = [
-        `<strong>${escapeHtml(feature.properties.distrito_norm)}</strong> · ${escapeHtml(feature.properties.provincia_norm)}`,
-        feature.properties.geometria_fallback
-          ? 'Punto poblado referencial, no límite distrital · © OpenStreetMap contributors (ODbL).'
-          : '',
-        district ? `Tmin hoy: ${district.tmin_actual_c ?? '—'} °C` : 'Sin métricas DRA',
-        district
-          ? `Pronóstico +24h: ${district.tmin_pronosticada_24h_c ?? '—'} °C · Helada ${district.probabilidad_helada_24h_pct} %`
-          : '',
-        district ? `Etapa fenológica: ${escapeHtml(district.etapa_fenologica_actual)}` : '',
-        district?.datos_dra_disponibles
-          ? `Superficie sembrada: ${numberFormat.format(district.sup_sembrada_prom_ha)} ha`
-          : 'Sin datos DRA de exposición',
-      ].filter(Boolean).join('<br>')
-      layer.bindTooltip(tooltip, { sticky: true, className: 'agro-map-tooltip' })
-      layer.on({
-        click: () => {
-          setSelectedKey(districtKey(feature.properties.provincia_norm, feature.properties.distrito_norm))
-          setSelectedStationId(null)
-        },
-      })
-    },
-    [districts],
-  )
-  const pointToLayer = useCallback(
-    (feature: Feature<Geometry, DistrictProperties>, latlng: L.LatLng) => {
-      const district = districts.get(
-        districtKey(feature.properties.provincia_norm, feature.properties.distrito_norm),
-      )
-      const matchesFilter = riskFilter === 'TODOS' || district?.nivel_riesgo_actual === riskFilter
-      const selected = selectedKey === districtKey(
-        feature.properties.provincia_norm,
-        feature.properties.distrito_norm,
-      )
-      return L.marker(latlng, {
-        icon: districtReferenceIcon(themeColor(theme, district, horizon), selected),
-        opacity: matchesFilter ? 1 : 0.25,
-      })
-    },
-    [districts, horizon, riskFilter, selectedKey, theme],
-  )
+  const riskCounts = useMemo<RiskCounts>(() => {
+    const counts: RiskCounts = { ALTO: 0, MODERADO: 0, BAJO: 0 }
+    for (const district of data?.distritos_riesgo ?? []) counts[riskAt(district, data?.estaciones ?? [], timelineIndex)] += 1
+    return counts
+  }, [data, timelineIndex])
 
   const chooseFeature = (feature: DistrictFeature) => {
     const key = districtKey(feature.properties.provincia_norm, feature.properties.distrito_norm)
     setSelectedKey(key)
     setSelectedStationId(null)
+    setSelectedProvince(null)
     setSearch(`${feature.properties.distrito_norm} — ${feature.properties.provincia_norm}`)
   }
+  const chooseProvince = (province: string) => {
+    setSelectedKey(null)
+    setSelectedStationId(null)
+    setSelectedProvince(province)
+    setSearch(province)
+  }
+  const closeDrawer = () => {
+    setSelectedKey(null)
+    setSelectedStationId(null)
+    setSelectedProvince(null)
+  }
 
-  const pageHeader = (
-    <PageHeader
-      eyebrow="Visor SIG · Ayacucho"
-      title="Mapa agrometeorológico"
-      description="Alertas distritales, condiciones observadas y exposición agrícola con trazabilidad de los datos disponibles."
-      updatedAt={
-        data
-          ? new Intl.DateTimeFormat('es-PE', {
-              dateStyle: 'medium',
-              timeStyle: 'short',
-              timeZone: 'America/Lima',
-            }).format(new Date(data.resumen_regional.emitido_en))
-          : undefined
+  useEffect(() => {
+    if (!playing) return
+    const timer = window.setInterval(() => setTimelineIndex((index) => (index + 1) % 10), 1200)
+    return () => window.clearInterval(timer)
+  }, [playing])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target
+      const isTyping = target instanceof HTMLElement
+        && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+      if (isTyping || event.altKey || event.ctrlKey || event.metaKey) return
+      if (event.code === 'Space') {
+        event.preventDefault()
+        setPlaying((value) => !value)
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault()
+        setTimelineIndex((index) => Math.max(0, index - 1))
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault()
+        setTimelineIndex((index) => Math.min(9, index + 1))
+      } else if (event.key === 'Escape') {
+        closeDrawer()
       }
-      action={
-        <button
-          type="button"
-          onClick={() => void loadMapData()}
-          className="inline-flex min-h-10 items-center gap-2 rounded-control border border-border bg-surface px-3 py-2 text-sm font-semibold text-primary transition hover:bg-app"
-        >
-          <RefreshCw aria-hidden="true" className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-          Actualizar
-        </button>
-      }
-    />
-  )
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   if (loading && !data) {
+    return <div className="flex h-full items-center justify-center bg-slate-50 text-sm text-slate-600" aria-busy="true"><Activity className="mr-3 h-5 w-5 animate-pulse text-cyan-700" />Cargando capas y telemetría de Ayacucho…</div>
+  }
+  if (error || !data || !geoData || !bounds) {
     return (
-      <div className="space-y-6" aria-busy="true">
-        {pageHeader}
-        <div className="h-[70vh] animate-pulse rounded-panel border border-border bg-surface" />
+      <div className="flex h-full items-center justify-center bg-slate-50 p-4 text-slate-900">
+        <GlassPanel className="max-w-lg p-6">
+          <h1 className="text-lg font-bold">No se pudo cargar el visor</h1>
+          <p className="mt-2 text-sm text-slate-600">{error ?? 'No se recibió la información del mapa.'}</p>
+          <button type="button" className="mt-4 rounded-xl bg-cyan-700 px-4 py-2 text-sm font-bold text-white" onClick={() => { setError(null); setLoading(true); setReloadToken((token) => token + 1) }}>Reintentar</button>
+        </GlassPanel>
       </div>
     )
   }
 
-  if (error || !data || !geoData) {
-    return (
-      <div className="space-y-6">
-        {pageHeader}
-        <Panel title="No se pudo cargar el visor">
-          <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
-            <p className="flex-1 text-sm text-secondary">{error ?? 'No se recibió la información del mapa.'}</p>
-            <button type="button" onClick={() => void loadMapData()} className="rounded-control bg-primary px-4 py-2 text-sm font-semibold text-white">
-              Reintentar
+  const variableInfo = mapVariables.find((item) => item.id === variable) ?? mapVariables[0]
+  const VariableIcon = variableInfo.icon
+  const currentDate = activeStep?.fecha ?? ''
+  const formattedDate = currentDate
+    ? new Intl.DateTimeFormat('es-PE', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'America/Lima' }).format(new Date(`${currentDate}T12:00:00`))
+    : 'Fecha sin dato'
+  const quickSteps = [
+    { index: 0, label: '-6d' },
+    { index: 3, label: '-3d' },
+    { index: OBSERVED_INDEX, label: 'Hoy' },
+    { index: 7, label: '+24h' },
+    { index: 8, label: '+48h' },
+    { index: 9, label: '+72h' },
+  ]
+
+  return (
+    <section className="relative h-full w-full select-none overflow-hidden bg-slate-100 text-slate-900" aria-label="Laboratorio meteorológico de Ayacucho">
+      <style>{`
+        .weather-station-icon { background: transparent; border: 0; overflow: visible; }
+        .station-marker { position: relative; display: grid; width: 30px; height: 30px; place-items: center; border-radius: 9999px; background: color-mix(in srgb, var(--station-color) 28%, transparent); border: 1px solid color-mix(in srgb, var(--station-color) 70%, transparent); }
+        .station-marker-alert::before { content: ''; position: absolute; inset: -5px; border: 1px solid var(--station-color); border-radius: 9999px; animation: station-pulse 1.8s ease-out infinite; }
+        @keyframes station-pulse { 0% { transform: scale(.65); opacity: .8; } 100% { transform: scale(1.45); opacity: 0; } }
+        .station-marker-label { position: absolute; top: 50%; left: 36px; transform: translateY(-50%); padding: 2px 7px; border: 1px solid #cbd5e1; border-radius: 9999px; background: rgba(255,255,255,.95); color: #334155; font-size: 10px; font-weight: 600; line-height: 1.2; white-space: nowrap; box-shadow: 0 2px 8px rgba(15,23,42,.14); pointer-events: none; }
+        .weather-map-tooltip { background: rgba(255,255,255,.98); border: 1px solid #cbd5e1; border-radius: 10px; color: #1e293b; box-shadow: 0 10px 24px rgba(15,23,42,.18); }
+        .weather-map-tooltip::before { border-top-color: rgba(255,255,255,.98); }
+        @media (max-height: 700px) { .weather-controls-panel { max-height: calc(100vh - 24rem); } }
+        .map-control-button { display: grid; height: 34px; width: 36px; place-items: center; color: #334155; transition: background .15s ease; }
+        .map-control-button + .map-control-button { border-left: 1px solid #e2e8f0; }
+        .map-control-button:hover { background: #f1f5f9; }
+      `}</style>
+      <MapContainer
+        center={[-13.85, -74.25]}
+        zoom={8}
+        minZoom={6}
+        maxZoom={18}
+        zoomControl={false}
+        scrollWheelZoom
+        className="h-full w-full bg-slate-100"
+      >
+        <TileLayer url={basemaps[basemap].url} attribution={basemaps[basemap].attribution} maxZoom={basemaps[basemap].maxZoom} />
+        {basemaps[basemap].referenceUrl && (
+          <TileLayer
+            url={basemaps[basemap].referenceUrl}
+            attribution=""
+            maxZoom={basemaps[basemap].maxZoom}
+            zIndex={1}
+          />
+        )}
+        <WeatherRasterLayer
+          bounds={bounds}
+          collection={geoData}
+          stations={data.estaciones}
+          variable={variable}
+          timelineIndex={timelineIndex}
+          enabled={fieldEnabled}
+        />
+        <DistrictLayer
+          collection={geoData}
+          districts={districts}
+          stations={data.estaciones}
+          variable={variable}
+          timelineIndex={timelineIndex}
+          riskFilter={riskFilter}
+          selectedKey={selectedKey}
+          showFogasa={fogasaVisible}
+          enabled={districtsVisible}
+          onSelect={(key) => {
+            setSelectedKey(key)
+            setSelectedStationId(null)
+            setSelectedProvince(null)
+          }}
+          onHover={setHoveredDistrict}
+        />
+        {stationsVisible && data.estaciones.map((station) => (
+          <Marker
+            key={station.estacion_id}
+            position={[station.lat, station.lon]}
+            icon={stationIcon(station.nivel_riesgo_actual, station.nombre)}
+            eventHandlers={{
+              click: () => {
+                setSelectedStationId(station.estacion_id)
+                setSelectedKey(null)
+                setSelectedProvince(null)
+              },
+            }}
+          />
+        ))}
+        <MapCursor onChange={setCursor} />
+        <MapViewport feature={selectedFeature} province={selectedProvince} collection={geoData} station={selectedStation} />
+        <MapControls bounds={bounds} />
+      </MapContainer>
+
+      <div className="absolute left-3 top-3 z-[1000] w-80 max-w-[calc(100vw-1.5rem)]">
+        {controlsOpen ? (
+          <GlassPanel className="weather-controls-panel max-h-[calc(100vh-15rem)] overflow-y-auto p-4">
+            <div className="mb-3 flex items-center justify-between">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-cyan-700">Visor agrometeorológico · Ayacucho</p>
+                <h1 className="mt-1 text-sm font-bold">Controles del mapa</h1>
+              </div>
+              <button type="button" onClick={() => setControlsOpen(false)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900" aria-label="Contraer controles"><ChevronUp className="h-4 w-4" /></button>
+            </div>
+            <label className="mb-3 block text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              Cartografía base
+              <select value={basemap} onChange={(event) => setBasemap(event.target.value as Basemap)} className="mt-1 block h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium normal-case tracking-normal text-slate-800">
+                {Object.entries(basemaps).map(([key, item]) => <option key={key} value={key}>{item.label}</option>)}
+              </select>
+            </label>
+            <div className="mb-2 flex items-center justify-between">
+              <h2 className="text-xs font-bold">Campo meteorológico</h2>
+              <CheckControl checked={fieldEnabled} onChange={setFieldEnabled} label="Activar" />
+            </div>
+            <div className="space-y-1">
+              {mapVariables.map(({ id, label, icon: Icon }) => (
+                <label key={id} className={`flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs ${variable === id ? 'bg-cyan-50 text-cyan-900' : 'text-slate-700 hover:bg-slate-100'}`}>
+                  <input type="radio" name="weather-variable" value={id} checked={variable === id} onChange={() => setVariable(id)} className="accent-cyan-400" />
+                  <Icon className="h-3.5 w-3.5" />
+                  {label}
+                  {id === 'drought' && <span className="ml-auto text-[9px] text-slate-500">último SPI-3</span>}
+                </label>
+              ))}
+            </div>
+            <div className="my-3 border-t border-slate-200" />
+            <h2 className="mb-2 flex items-center gap-2 text-xs font-bold"><Layers3 className="h-3.5 w-3.5 text-cyan-700" /> Capas geoespaciales</h2>
+            <div className="space-y-2">
+              <CheckControl checked={districtsVisible} onChange={setDistrictsVisible} label={`Límites distritales (${DISTRICT_COUNT})`} />
+              <CheckControl checked={stationsVisible} onChange={setStationsVisible} label={`Estaciones SENAMHI (${data.estaciones.length})`} />
+              <CheckControl checked={fogasaVisible} onChange={setFogasaVisible} label="Zonas elegibles FOGASA / SAC" />
+            </div>
+            <div className="mt-4 border-t border-slate-200 pt-3">
+              <div className="mb-2 flex items-center justify-between text-[10px] text-slate-500">
+                <span className="flex items-center gap-1.5 text-slate-700"><VariableIcon className="h-3.5 w-3.5 text-cyan-700" />{variableInfo.shortLabel} · {variableInfo.unit}</span>
+                <span>{formatNumber(displayedRange[0])} — {formatNumber(displayedRange[1])}</span>
+              </div>
+              <div className="h-2 rounded-full" style={{ background: colorGradient(variable) }} />
+              <p className="mt-2 text-[9px] leading-4 text-slate-500">
+                {variable === 'drought' ? 'SPI-3 estático: última lectura disponible.' : 'Interpolación IDW desde estaciones; zonas sin observaciones no se inventan.'}
+              </p>
+            </div>
+          </GlassPanel>
+        ) : (
+          <button type="button" className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white/95 px-3 py-2 text-xs font-semibold text-slate-800 shadow-xl backdrop-blur-md" onClick={() => setControlsOpen(true)}>
+            <ChevronDown className="h-4 w-4 text-cyan-700" /> Controles
+          </button>
+        )}
+      </div>
+
+      <div className="absolute right-3 top-[4.5rem] z-[1000] flex w-[min(31rem,calc(100vw-1.5rem))] flex-col items-end gap-2 sm:top-3">
+        <GlassPanel className="flex w-full items-center gap-2 rounded-full px-3 py-2">
+          <Search className="h-4 w-4 shrink-0 text-cyan-700" />
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Buscar distrito o provincia…"
+            className="min-w-0 flex-1 bg-transparent text-xs text-slate-800 outline-none placeholder:text-slate-500"
+            aria-label="Buscar distrito o provincia"
+          />
+          {search && <button type="button" onClick={() => { setSearch(''); setSelectedProvince(null) }} aria-label="Limpiar búsqueda" className="text-slate-500 hover:text-slate-900"><X className="h-4 w-4" /></button>}
+        </GlassPanel>
+        {(results.features.length > 0 || results.provinces.length > 0) && search.trim() && (
+          <GlassPanel className="max-h-44 w-full overflow-auto p-2">
+            {results.provinces.map((province) => <button key={`p-${province}`} type="button" className="block w-full rounded-lg px-2 py-1.5 text-left text-xs text-cyan-800 hover:bg-slate-100" onClick={() => chooseProvince(province)}>Provincia · {province}</button>)}
+            {results.features.map((feature) => <button key={districtKey(feature.properties.provincia_norm, feature.properties.distrito_norm)} type="button" className="block w-full rounded-lg px-2 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100" onClick={() => chooseFeature(feature)}>{feature.properties.distrito_norm} · {feature.properties.provincia_norm}</button>)}
+          </GlassPanel>
+        )}
+        <div className="flex max-w-full gap-1 overflow-x-auto rounded-full border border-slate-200 bg-white/90 p-1 text-[10px] shadow-xl backdrop-blur-md">
+          {([
+            ['TODOS', `Todos ${data.resumen_regional.total_distritos}`],
+            ['ALTO', `Alto ${riskCounts.ALTO}`],
+            ['MODERADO', `Moderado ${riskCounts.MODERADO}`],
+            ['BAJO', `Bajo ${riskCounts.BAJO}`],
+          ] as Array<[RiskLevel, string]>).map(([level, label]) => (
+            <button key={level} type="button" onClick={() => setRiskFilter(level)} className={`whitespace-nowrap rounded-full px-3 py-1.5 font-semibold transition ${riskFilter === level ? 'bg-cyan-700 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>{label}</button>
+          ))}
+        </div>
+      </div>
+
+      <div className="absolute bottom-[9.5rem] left-3 z-[1000] flex flex-col gap-2">
+        <GlassPanel className="min-w-48 px-3 py-2">
+          <p className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-[0.18em] text-cyan-700"><Crosshair className="h-3 w-3" /> Telemetría HUD</p>
+          <p className="mt-1 font-mono text-[10px] text-slate-700">{cursor ? `Lat ${cursor.lat.toFixed(4)} · Lon ${cursor.lon.toFixed(4)}` : 'Mueva el cursor sobre el mapa'}</p>
+          <p className="mt-1 max-w-56 truncate text-[10px] text-slate-500">{hoveredDistrict ? `${hoveredDistrict.distrito_norm} · ${hoveredDistrict.provincia_norm}` : 'Distrito: —'}</p>
+        </GlassPanel>
+      </div>
+
+      <GlassPanel className="absolute bottom-3 left-1/2 z-[1000] w-[min(60rem,calc(100%-1.5rem))] -translate-x-1/2 px-3 py-2.5 sm:px-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="text-xs font-bold text-slate-900">{formattedDate}</span>
+              <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold tracking-wide ${activeStep?.es_pronostico ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800'}`}>
+                {activeStep?.es_pronostico ? 'PRONÓSTICO IA' : 'OBSERVADO OMM'}
+              </span>
+              {activeStep?.mae_c !== null && activeStep?.mae_c !== undefined && <span className="text-[9px] text-slate-500">±{numberFormat.format(activeStep.mae_c)} °C</span>}
+            </div>
+            <p className="mt-0.5 text-[10px] text-slate-600">{activeStep?.etiqueta} · {activeStep?.es_pronostico ? 'Extra Trees + SENAMHI/Open-Meteo' : 'Observación histórica de estación'}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <button type="button" onClick={() => setTimelineIndex(OBSERVED_INDEX)} className="hidden rounded-lg px-2 py-1.5 text-[10px] font-semibold text-slate-600 hover:bg-slate-100 sm:inline-flex" title="Volver a Hoy"><TimerReset className="mr-1 h-3.5 w-3.5" />Hoy</button>
+            <button type="button" onClick={() => setPlaying((value) => !value)} className="grid h-9 w-9 place-items-center rounded-full bg-cyan-700 text-white transition hover:bg-cyan-800" aria-label={playing ? 'Pausar reproducción' : 'Iniciar reproducción'}>
+              {playing ? <Pause className="h-4 w-4" /> : <Play className="ml-0.5 h-4 w-4" />}
             </button>
           </div>
-        </Panel>
-      </div>
-    )
-  }
-
-  return (
-    <div className="space-y-5">
-      {pageHeader}
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-label="Resumen regional">
-        <SummaryCard icon={ShieldAlert} label="Riesgo alto" value={data.resumen_regional.distritos_alto} detail="distritos" tone="danger" />
-        <SummaryCard icon={Thermometer} label="Riesgo moderado" value={data.resumen_regional.distritos_moderado} detail="distritos" tone="warning" />
-        <SummaryCard icon={MapPin} label="Cobertura territorial" value={data.resumen_regional.total_distritos} detail={`${data.resumen_regional.distritos_con_datos_dra} con datos DRA`} tone="primary" />
-        <SummaryCard icon={Wheat} label="Total sembrado" value={numberFormat.format(data.resumen_regional.sup_sembrada_total_ha)} detail="ha promedio DRA" tone="primary" />
-        <SummaryCard icon={Wheat} label="Superficie expuesta" value={numberFormat.format(data.resumen_regional.sup_sembrada_expuesta_ha)} detail="ha en riesgo estimadas" tone="primary" />
-      </section>
-
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
-        <div className="min-w-0 space-y-3">
-          <Panel title="Capas y filtros">
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-              <label className="text-xs font-semibold text-secondary">
-                Variable del mapa
-                <select
-                  value={theme}
-                  onChange={(event) => setTheme(event.target.value as Theme)}
-                  className="mt-1 block min-h-10 w-full rounded-control border border-border bg-surface px-3 text-sm text-primary"
-                >
-                  {Object.entries(themeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select>
-              </label>
-              {theme === 'frost' && (
-                <label className="text-xs font-semibold text-secondary">
-                  Horizonte
-                  <select
-                    value={horizon}
-                    onChange={(event) => setHorizon(Number(event.target.value))}
-                    className="mt-1 block min-h-10 w-full rounded-control border border-border bg-surface px-3 text-sm text-primary"
-                  >
-                    <option value={24}>+24 horas</option>
-                    <option value={48}>+48 horas</option>
-                    <option value={72}>+72 horas</option>
-                  </select>
-                </label>
-              )}
-              <label className="text-xs font-semibold text-secondary">
-                Buscar distrito o provincia
-                <span className="relative mt-1 block">
-                  <Search aria-hidden="true" className="absolute left-3 top-3 h-4 w-4 text-muted" />
-                  <input
-                    value={search}
-                    onChange={(event) => {
-                      const value = event.target.value
-                      setSearch(value)
-                      const exactMatch = geoData.features.find(
-                        (feature) =>
-                          `${feature.properties.distrito_norm} — ${feature.properties.provincia_norm}`.toLocaleUpperCase('es-PE') ===
-                          value.toLocaleUpperCase('es-PE'),
-                      )
-                      if (exactMatch) chooseFeature(exactMatch)
-                    }}
-                    placeholder="Ej. Huamanga, Quinua"
-                    className="min-h-10 w-full rounded-control border border-border bg-surface pl-9 pr-3 text-sm text-primary"
-                    list="district-options"
-                  />
-                  <datalist id="district-options">
-                    {(searchResults as DistrictFeature[]).map((feature) => (
-                      <option key={districtKey(feature.properties.provincia_norm, feature.properties.distrito_norm)} value={`${feature.properties.distrito_norm} — ${feature.properties.provincia_norm}`} />
-                    ))}
-                  </datalist>
-                </span>
-              </label>
-              <label className="text-xs font-semibold text-secondary">
-                Filtro por riesgo
-                <select
-                  value={riskFilter}
-                  onChange={(event) => setRiskFilter(event.target.value as RiskLevel)}
-                  className="mt-1 block min-h-10 w-full rounded-control border border-border bg-surface px-3 text-sm text-primary"
-                >
-                  {(['TODOS', 'ALTO', 'MODERADO', 'BAJO'] as const).map((level) => (
-                    <option key={level} value={level}>
-                      {level === 'TODOS'
-                        ? `TODOS (${data.resumen_regional.total_distritos})`
-                        : `${level} (${riskCounts[level]})`}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            {searchResults.length > 0 && search.trim() && (
-              <div className="mt-2 flex flex-wrap gap-2">
-                {searchResults.map((feature) => (
-                  <button
-                    key={districtKey(feature.properties.provincia_norm, feature.properties.distrito_norm)}
-                    type="button"
-                    onClick={() => chooseFeature(feature)}
-                    className="rounded-full border border-border bg-surface px-3 py-1 text-xs text-secondary hover:border-primary hover:text-primary"
-                  >
-                    {feature.properties.distrito_norm} · {feature.properties.provincia_norm}
-                  </button>
-                ))}
-              </div>
-            )}
-          </Panel>
-
-          <div className="relative h-[58vh] min-h-[430px] overflow-hidden rounded-panel border border-border bg-surface">
-            <MapContainer
-              center={[-13.7, -74.1]}
-              zoom={7}
-              minZoom={6}
-              maxZoom={15}
-              scrollWheelZoom
-              className="h-full w-full"
-            >
-              <LayersControl position="topright">
-                <LayersControl.BaseLayer checked name="Relieve topográfico">
-                  <TileLayer
-                    attribution='Map data: &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, SRTM | Map style: &copy; <a href="https://opentopomap.org">OpenTopoMap</a>'
-                    url="https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png"
-                    maxZoom={17}
-                  />
-                </LayersControl.BaseLayer>
-                <LayersControl.BaseLayer name="Vista satelital">
-                  <TileLayer
-                    attribution='Tiles &copy; Esri — Source: Esri, Maxar, Earthstar Geographics'
-                    url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-                    maxZoom={18}
-                  />
-                </LayersControl.BaseLayer>
-                <LayersControl.BaseLayer name="Mapa claro">
-                  <TileLayer
-                    attribution='&copy; <a href="https://carto.com/attributions">CARTO</a>, &copy; OpenStreetMap contributors'
-                    url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
-                    maxZoom={19}
-                  />
-                </LayersControl.BaseLayer>
-              </LayersControl>
-              <GeoJSON
-                key={`${theme}-${horizon}-${riskFilter}-${selectedKey ?? ''}`}
-                data={geoData}
-                style={featureStyle}
-                onEachFeature={onEachFeature}
-                pointToLayer={pointToLayer}
-              />
-              {stationsVisible && data.estaciones.map((station) => (
-                <Marker
-                  key={station.estacion_id}
-                  position={[station.lat, station.lon]}
-                  icon={stationIcon(station.nivel_riesgo_actual)}
-                  eventHandlers={{
-                    click: () => {
-                      setSelectedStationId(station.estacion_id)
-                      setSelectedKey(null)
-                    },
-                  }}
-                >
-                  <LeafletTooltip>
-                    <strong>{station.nombre}</strong><br />
-                    {station.distrito} · {station.altitud_msnm} m s. n. m.
-                  </LeafletTooltip>
-                </Marker>
-              ))}
-              {influenceVisible && stationsVisible && data.estaciones.map((station) => (
-                <LeafletCircle
-                  key={`radius-${station.estacion_id}`}
-                  center={[station.lat, station.lon]}
-                  radius={25000}
-                  pathOptions={{ color: '#2563eb', fillColor: '#3b82f6', fillOpacity: 0.06, weight: 1 }}
-                />
-              ))}
-              <MapViewport
-                district={selectedDistrict}
-                station={selectedStation}
-                feature={selectedFeature}
-              />
-            </MapContainer>
-            <div className="absolute bottom-3 left-3 z-[1000] max-w-[220px] rounded-control border border-border bg-surface/95 p-3 shadow-lg">
-              <p className="text-xs font-bold text-primary">{themeLabels[theme]}</p>
-              <p className="mb-2 text-[11px] text-muted">
-                {theme === 'frost' ? `Horizonte +${horizon} h · ${themeUnits[theme]}` : themeUnits[theme]}
-              </p>
-              {theme === 'frost' || theme === 'water' ? (
-                <div className="space-y-1 text-xs">
-                  {(theme === 'frost'
-                    ? [['#dc2626', 'Rojo · ≥50 %'], ['#f59e0b', 'Ámbar · 25–49 %'], ['#16a34a', 'Verde · <25 %']]
-                    : [
-                        ['#7f1d1d', 'Severo · SPI ≤−2 o CDD ≥25 d'],
-                        ['#dc2626', 'Moderado · SPI ≤−1.5 o CDD ≥20 d'],
-                        ['#f59e0b', 'Leve · SPI ≤−1 o CDD ≥15 d'],
-                        ['#22c55e', 'Normal'],
-                      ]
-                  ).map(([color, label]) => <LegendRow key={label} color={color} label={label} />)}
-                </div>
-              ) : theme === 'temperature' ? (
-                <div className="space-y-1 text-xs">
-                  <LegendRow color="#b91c1c" label="≤ 0 °C" />
-                  <LegendRow color="#f97316" label="0 – 3 °C" />
-                  <LegendRow color="#facc15" label="3 – 6 °C" />
-                  <LegendRow color="#22c55e" label="> 6 °C" />
-                </div>
-              ) : (
-                <div className="space-y-1 text-xs">
-                  <LegendRow color="#7f1d1d" label="≥ 1 000 ha" />
-                  <LegendRow color="#dc2626" label="500 – 999 ha" />
-                  <LegendRow color="#f97316" label="100 – 499 ha" />
-                  <LegendRow color="#facc15" label="1 – 99 ha" />
-                  <LegendRow color="#9ca3af" label="Sin datos DRA" />
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-3 rounded-control border border-border bg-surface px-3 py-2 text-sm">
-            <ToggleControl checked={stationsVisible} onChange={setStationsVisible} icon={MapPin} label="Estaciones" />
-            <ToggleControl checked={influenceVisible} onChange={setInfluenceVisible} icon={Circle} label="Radios de 25 km" />
-            <span className="ml-auto inline-flex items-center gap-1 text-xs text-muted">
-              <Layers3 aria-hidden="true" className="h-4 w-4" />
-              {data.resumen_regional.total_distritos} distritos agrícolas
-            </span>
-          </div>
         </div>
-
-        <aside className="min-w-0">
-          <Panel
-            title={selectedDistrict ? 'Diagnóstico distrital' : selectedStation ? 'Estación meteorológica' : 'Ficha de diagnóstico'}
-            subtitle={selectedDistrict || selectedStation ? undefined : 'Selecciona un distrito o una estación en el mapa.'}
-            className="h-full"
-          >
-            {selectedDistrict ? (
-              <DistrictDetails district={selectedDistrict} />
-            ) : selectedStation ? (
-              <StationDetails station={selectedStation} />
-            ) : (
-              <div className="flex min-h-56 flex-col items-center justify-center gap-3 text-center text-sm text-secondary">
-                <MapPin aria-hidden="true" className="h-8 w-8 text-primary" />
-                <p>Haz clic en un polígono distrital o marcador SENAMHI para consultar sus condiciones y pronóstico.</p>
-                <p className="text-xs">
-                  {data.resumen_regional.distritos_sin_datos_dra} distritos oficiales aparecen sin datos de exposición DRA.
-                </p>
-              </div>
-            )}
-          </Panel>
-        </aside>
-      </div>
-      <p className="text-xs leading-5 text-muted">
-        Límites administrativos: IGN / OCHA ROLAC (2020), licencia CC BY-IGO. Ninabamba y Patibamba aparecen como puntos poblados referenciales, no como límites distritales (© OpenStreetMap contributors, ODbL). Las áreas sin registro DRA no representan una estimación de superficie.
-      </p>
-    </div>
-  )
-}
-
-function SummaryCard({
-  icon: Icon,
-  label,
-  value,
-  detail,
-  tone,
-}: {
-  icon: typeof ShieldAlert
-  label: string
-  value: string | number
-  detail: string
-  tone: 'danger' | 'warning' | 'primary'
-}) {
-  const toneClass = tone === 'danger'
-    ? 'bg-danger-soft text-danger'
-    : tone === 'warning'
-      ? 'bg-alert-soft text-content'
-      : 'bg-primary-soft text-primary'
-  return (
-    <div className="metric-card rounded-panel border border-border bg-surface p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-sm font-medium text-secondary">{label}</p>
-          <p className="mt-2 text-2xl font-bold text-primary">{value}</p>
-          <p className="mt-1 text-xs text-muted">{detail}</p>
+        <input
+          type="range"
+          min={0}
+          max={9}
+          step={1}
+          value={timelineIndex}
+          onChange={(event) => setTimelineIndex(Number(event.target.value))}
+          className="mt-2 h-1.5 w-full cursor-pointer accent-cyan-400"
+          aria-label="Paso temporal"
+        />
+        <div className="mt-1 flex justify-between gap-1">
+          {quickSteps.map(({ index, label }) => (
+            <button key={label} type="button" onClick={() => setTimelineIndex(index)} className={`rounded px-1 text-[9px] ${timelineIndex === index ? 'font-bold text-cyan-800' : 'text-slate-500 hover:text-slate-800'}`}>{label}</button>
+          ))}
         </div>
-        <span className={`rounded-control p-2 ${toneClass}`}>
-          <Icon aria-hidden="true" className="h-5 w-5" />
-        </span>
+      </GlassPanel>
+
+      {selectedDistrict && <DistrictDrawer district={selectedDistrict} station={data.estaciones.find((station) => station.estacion_id === selectedDistrict.estacion_id)} timeline={timeline} onClose={closeDrawer} />}
+      {selectedStation && <StationDrawer station={selectedStation} onClose={closeDrawer} />}
+
+      <div className="pointer-events-none absolute bottom-[9.5rem] right-3 z-[999] hidden items-center gap-1 rounded-full border border-slate-200 bg-white/90 px-3 py-1.5 text-[9px] text-slate-600 shadow-md backdrop-blur sm:flex">
+        <Wind className="h-3 w-3" /> SPI-3 · ASIS / FAO-56
       </div>
-    </div>
-  )
-}
-
-function LegendRow({ color, label }: { color: string; label: string }) {
-  return (
-    <div className="flex items-center gap-2 text-secondary">
-      <span className="h-3 w-3 rounded-sm border border-black/10" style={{ backgroundColor: color }} />
-      <span>{label}</span>
-    </div>
-  )
-}
-
-function ToggleControl({
-  checked,
-  onChange,
-  icon: Icon,
-  label,
-}: {
-  checked: boolean
-  onChange: (value: boolean) => void
-  icon: typeof MapPin
-  label: string
-}) {
-  return (
-    <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-secondary">
-      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} className="accent-primary" />
-      <Icon aria-hidden="true" className="h-4 w-4 text-primary" />
-      {label}
-    </label>
+      <div className="pointer-events-none absolute bottom-[12rem] right-3 z-[999] hidden rounded-full border border-slate-200 bg-white/90 px-3 py-1.5 text-[9px] text-slate-600 shadow-md backdrop-blur sm:block">
+        <MapPin className="mr-1 inline h-3 w-3" />IGN / OCHA ROLAC · 114 polígonos + 2 puntos referenciales
+      </div>
+      {loading && data && <div className="absolute right-4 top-28 z-[1001] rounded-full border border-slate-200 bg-white/95 px-3 py-2 text-[10px] text-slate-700 shadow-md"><Activity className="mr-2 inline h-3 w-3 animate-pulse text-cyan-700" />Actualizando datos</div>}
+    </section>
   )
 }

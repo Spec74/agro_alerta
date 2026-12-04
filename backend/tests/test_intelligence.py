@@ -221,7 +221,7 @@ def test_map_keeps_official_districts_without_dra_metrics(tmp_path, monkeypatch)
                     "distrito_norm": "DISTRITO A",
                     "centroide_lat": -13.1,
                     "centroide_lon": -74.2,
-                    "altitud_distrito_msnm": None,
+                    "altitud_distrito_msnm": 3100,
                 },
                 {
                     "ubigeo": "050102",
@@ -307,10 +307,29 @@ def test_map_keeps_official_districts_without_dra_metrics(tmp_path, monkeypatch)
 
     districts = response["distritos_riesgo"]
     assert response["estaciones"][0]["amplitud_termica_c"] == 17.0
+    assert len(response["timeline_steps"]) == 10
+    assert response["timeline_steps"][0]["etiqueta"] == "-6d"
+    assert response["timeline_steps"][6]["etiqueta"] == "Hoy"
+    assert [
+        step["mae_c"] for step in response["timeline_steps"][7:]
+    ] == [1.18, 1.42, 1.61]
+    assert len(response["estaciones"][0]["serie_10d"]) == 10
+    assert response["estaciones"][0]["serie_10d"][6]["tmin_c"] == 1.0
+    assert response["estaciones"][0]["serie_10d"][6]["prob_helada_pct"] == 0.0
+    assert response["estaciones"][0]["serie_10d"][7]["tmin_c"] == 2.0
+    assert response["estaciones"][0]["serie_10d"][7]["tmax_c"] is None
+    assert response["estaciones"][0]["serie_10d"][7]["pp_mm"] is None
+    assert response["estaciones"][0]["serie_10d"][7]["hr_pct"] is None
     assert len(districts) == 2
     assert len({(row["provincia_norm"], row["distrito_norm"]) for row in districts}) == 2
     district_a = next(row for row in districts if row["distrito_norm"] == "DISTRITO A")
     district_b = next(row for row in districts if row["distrito_norm"] == "DISTRITO B")
+    assert district_a["estacion_id"] == "000001"
+    assert district_a["delta_termico_c"] == -0.65
+    assert district_a["temperatura_ajustada_por_altitud"] is True
+    assert district_a["tmin_actual_c"] == 0.3
+    assert district_b["estacion_id"] == "000001"
+    assert district_b["delta_termico_c"] == 0.0
     assert district_a["datos_dra_disponibles"] is True
     assert district_a["sup_sembrada_prom_ha"] == 150.0
     assert district_a["prob_riesgo_campana"] == 0.2

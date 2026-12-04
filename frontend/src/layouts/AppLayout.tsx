@@ -44,6 +44,7 @@ export default function AppLayout() {
   const [apiStatus, setApiStatus] = useState<'checking' | 'online' | 'offline'>('checking')
   const location = useLocation()
   const pageTitle = routeTitles[location.pathname] ?? 'AgroAlerta'
+  const immersiveMap = location.pathname === '/mapa'
 
   useEffect(() => {
     axios.get('/api/v1/health')
@@ -188,7 +189,10 @@ export default function AppLayout() {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:py-8 xl:px-8">
+        <main className={immersiveMap
+          ? 'h-[calc(100vh-4.5rem)] w-full max-w-none overflow-hidden p-0'
+          : 'mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:py-8 xl:px-8'}
+        >
           <Outlet />
         </main>
       </div>

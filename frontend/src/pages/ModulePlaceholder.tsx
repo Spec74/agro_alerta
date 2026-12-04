@@ -195,7 +195,7 @@ function MapWorkspace() {
       >
         {/* Plano Geográfico Coordenado de Ayacucho */}
         <div className="mb-6 grid gap-4 lg:grid-cols-12">
-          <div className="relative min-h-[260px] overflow-hidden rounded-panel border border-border bg-gradient-to-br from-emerald-50/70 via-slate-50 to-sky-50/70 p-4 lg:col-span-6">
+          <div className="relative min-h-[260px] overflow-hidden rounded-panel border border-border bg-gradient-to-br from-emerald-400/[0.06] via-surface to-primary/[0.06] p-4 lg:col-span-6">
             <div className="flex items-center justify-between text-[11px] font-semibold text-secondary">
               <span>DEPARTAMENTO DE AYACUCHO · RED ALTITUDINAL</span>
               {estacionSel !== 'TODAS' && (
@@ -212,10 +212,10 @@ function MapWorkspace() {
             <svg viewBox="0 0 400 260" className="mt-2 h-52 w-full" role="img" aria-label="Mapa de coordenadas de estaciones SENAMHI en Ayacucho">
               {/* Retícula de coordenadas */}
               {[50, 100, 150, 200].map((y) => (
-                <line key={`h-${y}`} x1="20" y1={y} x2="380" y2={y} stroke="#CBD5E1" strokeDasharray="3 3" strokeWidth="0.8" />
+                <line key={`h-${y}`} x1="20" y1={y} x2="380" y2={y} stroke="#334155" strokeDasharray="3 3" strokeWidth="0.8" />
               ))}
               {[80, 160, 240, 320].map((x) => (
-                <line key={`v-${x}`} x1={x} y1="15" x2={x} y2="240" stroke="#CBD5E1" strokeDasharray="3 3" strokeWidth="0.8" />
+                <line key={`v-${x}`} x1={x} y1="15" x2={x} y2="240" stroke="#334155" strokeDasharray="3 3" strokeWidth="0.8" />
               ))}
               {/* Silueta referencial de la región Ayacucho */}
               <polygon

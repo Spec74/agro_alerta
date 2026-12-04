@@ -1,7 +1,9 @@
+from copy import deepcopy
 import json
 import logging
 import math
 import re
+import threading
 import unicodedata
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
@@ -16,6 +18,7 @@ from app.services.weather_ingestion import engine as db_engine
 
 logger = logging.getLogger("agroalerta.ml_engine")
 ARTIFACTS_DIR = get_artifacts_dir()
+_RESPONSE_CACHE_LOCK = threading.RLock()
 
 
 def _is_valid_num(val: Any) -> bool:
@@ -203,7 +206,22 @@ class AgroIntelligenceEngine:
         return self._clean_obs_df(df_parquet)
 
     def reload_observations(self) -> None:
-        self.obs_diaria = self._load_observations_df()
+        observations = self._load_observations_df()
+        with _RESPONSE_CACHE_LOCK:
+            self.obs_diaria = observations
+            cache = getattr(self, "_response_cache", None)
+            if cache is not None:
+                cache.clear()
+
+    def _cached_response(self, key: str, builder: Any) -> Dict[str, Any]:
+        with _RESPONSE_CACHE_LOCK:
+            cache = getattr(self, "_response_cache", None)
+            if cache is None:
+                cache = {}
+                self._response_cache = cache
+            if key not in cache:
+                cache[key] = builder()
+            return deepcopy(cache[key])
 
     def _get_station_row(self, estacion_id: str) -> pd.Series:
         matches = self.estaciones[self.estaciones["estacion_id"] == estacion_id]
@@ -310,6 +328,9 @@ class AgroIntelligenceEngine:
         return out
 
     def get_dashboard_summary(self) -> Dict[str, Any]:
+        return self._cached_response("dashboard", self._build_dashboard_summary)
+
+    def _build_dashboard_summary(self) -> Dict[str, Any]:
         observaciones_con_temperatura = self.obs_diaria.dropna(
             subset=["fecha", "tmax_c", "tmin_c"]
         ).copy()
@@ -493,6 +514,9 @@ class AgroIntelligenceEngine:
         return sorted(alertas, key=lambda x: x["probabilidad_24h_pct"], reverse=True)
 
     def get_datos_mapa(self) -> Dict[str, Any]:
+        return self._cached_response("mapa", self._build_datos_mapa)
+
+    def _build_datos_mapa(self) -> Dict[str, Any]:
         observations = getattr(self, "obs_diaria", pd.DataFrame()).copy()
         if not observations.empty:
             observations["fecha"] = pd.to_datetime(observations["fecha"], errors="coerce")
@@ -1226,6 +1250,9 @@ class AgroIntelligenceEngine:
         return pd.Series(default, index=df.index, dtype=float)
 
     def get_gestion_agricola(self) -> Dict[str, Any]:
+        return self._cached_response("agricultura", self._build_gestion_agricola)
+
+    def _build_gestion_agricola(self) -> Dict[str, Any]:
         df_rd = self.riesgo_distrital.copy()
 
         df_rd["_sembrada_ha"] = self._find_numeric_series(

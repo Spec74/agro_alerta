@@ -13,14 +13,14 @@ export function PageHeader({ eyebrow, title, description, action, updatedAt }: P
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
-        {eyebrow && <p className="text-sm font-semibold text-primary">{eyebrow}</p>}
-        <h1 className="mt-1 text-page font-bold text-content">{title}</h1>
-        {description && <p className="mt-2 max-w-3xl text-sm leading-6 text-secondary">{description}</p>}
+        {eyebrow && <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-primary">{eyebrow}</p>}
+        <h1 className="mt-1 font-display text-page font-semibold text-content">{title}</h1>
+        {description && <p className="mt-1.5 max-w-3xl text-xs leading-5 text-muted">{description}</p>}
       </div>
       {(action || updatedAt) && (
         <div className="flex shrink-0 flex-wrap items-center gap-3">
           {updatedAt && (
-            <span className="inline-flex items-center gap-1.5 text-xs text-muted">
+            <span className="inline-flex items-center gap-1.5 text-[10px] text-muted">
               <Clock3 aria-hidden="true" className="h-3.5 w-3.5" />
               Actualización: {updatedAt}
             </span>
@@ -49,13 +49,13 @@ type PanelProps = {
   className?: string
 }
 
-export function Panel({ title, subtitle, action, children, className = '' }: PanelProps) {
+export function SurfacePanel({ title, subtitle, action, children, className = '' }: PanelProps) {
   return (
-    <section className={`min-w-0 rounded-panel border border-border bg-surface p-5 shadow-panel sm:p-6 ${className}`}>
-      <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+    <section className={`min-w-0 rounded-xl border border-white/[0.08] bg-surface p-4 shadow-panel sm:p-5 ${className}`}>
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="font-semibold text-content">{title}</h2>
-          {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
+          <h2 className="font-display text-sm font-semibold text-content">{title}</h2>
+          {subtitle && <p className="mt-1 text-xs text-muted">{subtitle}</p>}
         </div>
         {action}
       </div>
@@ -63,6 +63,8 @@ export function Panel({ title, subtitle, action, children, className = '' }: Pan
     </section>
   )
 }
+
+export const Panel = SurfacePanel
 
 export function ChartActions() {
   return (
@@ -125,23 +127,19 @@ export function MetricCard({
   icon: Icon,
   variable = 'primary',
 }: MetricCardProps) {
-  const [, numericValue, unit] = value.match(/^([\d.,]+)\s*(.*)$/) ?? []
+  const [, numericValue, unit] = value.match(/^(-?[\d.,]+)\s*(.*)$/) ?? []
 
   return (
-    <article className={`metric-card relative min-w-0 overflow-hidden rounded-panel border border-border bg-surface p-5 shadow-panel before:absolute before:inset-x-0 before:top-0 before:h-1 ${metricAccentStyles[variable]}`}>
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className={`text-sm ${labelClassName} text-secondary`}>{label}</p>
-          <p className="mt-2 flex items-baseline gap-1.5 text-metric font-bold tabular-nums text-content">
-            {numericValue ?? value}
-            {unit && <span className="text-sm font-medium text-muted">{unit}</span>}
-          </p>
-        </div>
-        <span className={`rounded-control p-4 ${variableStyles[variable]}`}>
-          <Icon aria-hidden="true" className="h-8 w-8" strokeWidth={1.8} />
-        </span>
+    <article className={`metric-card relative min-w-0 overflow-hidden rounded-xl border border-white/[0.08] bg-surface p-3.5 ${metricAccentStyles[variable]}`}>
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <p className={`truncate text-[11px] uppercase tracking-wider ${labelClassName} text-muted`}>{label}</p>
+        <Icon aria-hidden="true" className={`h-4 w-4 shrink-0 ${variableStyles[variable].split(' ').at(-1)}`} strokeWidth={1.7} />
       </div>
-      <p className="mt-3 text-xs leading-5 text-muted">{detail}</p>
+      <p className="mt-1.5 flex items-baseline gap-1.5 truncate font-mono text-[28px] font-semibold leading-9 tabular-nums text-slate-50" title={value}>
+        {numericValue ?? value}
+        {unit && <span className="font-sans text-xs font-medium text-muted">{unit}</span>}
+      </p>
+      <p className="mt-1 truncate text-[11px] leading-4 text-secondary" title={detail}>{detail}</p>
     </article>
   )
 }
@@ -171,18 +169,20 @@ type StatusBadgeProps = {
 }
 
 const statusStyles = {
-  success: 'bg-success-soft text-primary',
-  watch: 'bg-watch-soft text-content',
-  alert: 'bg-alert-soft text-content',
+  success: 'bg-success-soft text-success',
+  watch: 'bg-watch-soft text-watch',
+  alert: 'bg-alert-soft text-alert',
   danger: 'bg-danger-soft text-danger',
   neutral: 'bg-app text-secondary',
 }
 
-export function StatusBadge({ children, status }: StatusBadgeProps) {
+export function StatusPill({ children, status }: StatusBadgeProps) {
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-badge px-2.5 py-1 text-xs font-semibold ${statusStyles[status]}`}>
-      <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-badge ${status === 'success' ? 'bg-success' : status === 'watch' ? 'bg-watch' : status === 'alert' ? 'bg-alert' : status === 'danger' ? 'bg-danger' : 'bg-muted'}`} />
+    <span className={`inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] px-2 py-1 text-[10px] font-semibold tracking-wide ${statusStyles[status]}`}>
+      <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full shadow-[0_0_8px_currentColor] ${status === 'success' ? 'bg-success' : status === 'watch' ? 'bg-watch' : status === 'alert' ? 'bg-alert' : status === 'danger' ? 'bg-danger' : 'bg-muted'}`} />
       {children}
     </span>
   )
 }
+
+export const StatusBadge = StatusPill

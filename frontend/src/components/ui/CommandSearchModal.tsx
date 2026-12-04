@@ -1,0 +1,189 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Command, MapPin, RadioTower, Search } from 'lucide-react'
+import { intelligenceApi } from '../../services/intelligenceApi'
+
+type SearchItem = {
+  id: string
+  kind: 'Módulo' | 'Distrito' | 'Estación'
+  label: string
+  detail: string
+  href: string
+}
+
+const modules: SearchItem[] = [
+  { id: 'dashboard', kind: 'Módulo', label: 'Resumen', detail: 'Dashboard', href: '/dashboard' },
+  { id: 'clima', kind: 'Módulo', label: 'Clima', detail: 'Observaciones SENAMHI', href: '/clima' },
+  { id: 'mapa', kind: 'Módulo', label: 'Mapa vivo', detail: '116 distritos · Ayacucho', href: '/mapa' },
+  { id: 'alertas', kind: 'Módulo', label: 'Alertas', detail: 'Vigilancia de heladas', href: '/alertas' },
+  { id: 'prediccion', kind: 'Módulo', label: 'Predicción IA', detail: 'Modelo predictivo', href: '/predictivo' },
+  { id: 'prescripcion', kind: 'Módulo', label: 'Prescripción', detail: 'Recomendaciones agronómicas', href: '/prescriptivo' },
+  { id: 'datasets', kind: 'Módulo', label: 'Datasets', detail: 'Calidad y series', href: '/datasets' },
+  { id: 'agricultura', kind: 'Módulo', label: 'Agricultura', detail: 'Exposición DRA', href: '/agricultura' },
+  { id: 'reportes', kind: 'Módulo', label: 'Reportes', detail: 'Boletines y exportación', href: '/reportes' },
+]
+
+function normalize(value: string) {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es-PE')
+}
+
+function resultIcon(kind: SearchItem['kind']) {
+  if (kind === 'Distrito') return MapPin
+  if (kind === 'Estación') return RadioTower
+  return Command
+}
+
+export function CommandSearchModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const navigate = useNavigate()
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [query, setQuery] = useState('')
+  const [geographicItems, setGeographicItems] = useState<SearchItem[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [activeIndex, setActiveIndex] = useState(0)
+
+  useEffect(() => {
+    if (!open) return
+    setQuery('')
+    setActiveIndex(0)
+    inputRef.current?.focus()
+    if (geographicItems.length > 0) return
+
+    let active = true
+    setLoading(true)
+    setError(null)
+    void intelligenceApi.getMapa()
+      .then((response) => {
+        if (!active) return
+        const districts = response.distritos_riesgo.map((district) => ({
+          id: `district-${district.provincia_norm}-${district.distrito_norm}`,
+          kind: 'Distrito' as const,
+          label: district.distrito_norm,
+          detail: district.provincia_norm,
+          href: `/mapa?distrito=${encodeURIComponent(district.distrito_norm)}&provincia=${encodeURIComponent(district.provincia_norm)}`,
+        }))
+        const stations = response.estaciones.map((station) => ({
+          id: `station-${station.estacion_id}`,
+          kind: 'Estación' as const,
+          label: station.nombre,
+          detail: `${station.provincia} · ${station.estacion_id}`,
+          href: `/mapa?estacion=${encodeURIComponent(station.estacion_id)}`,
+        }))
+        setGeographicItems([...districts, ...stations])
+      })
+      .catch((cause: unknown) => {
+        if (!active) return
+        console.error('No se pudo cargar el índice del buscador global.', cause)
+        setError('No se pudieron consultar distritos y estaciones.')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [geographicItems.length, open])
+
+  const results = useMemo(() => {
+    const needle = normalize(query.trim())
+    const items = [...modules, ...geographicItems]
+    return (needle
+      ? items.filter((item) => normalize(`${item.label} ${item.detail} ${item.kind}`).includes(needle))
+      : modules).slice(0, 40)
+  }, [geographicItems, query])
+
+  useEffect(() => {
+    setActiveIndex((index) => Math.min(index, Math.max(0, results.length - 1)))
+  }, [results.length])
+
+  if (!open) return null
+
+  const choose = (item: SearchItem | undefined) => {
+    if (!item) return
+    onClose()
+    navigate(item.href)
+  }
+
+  return (
+    <div
+      className="command-search-backdrop fixed inset-0 z-[1200] flex items-start justify-center px-4 pt-[12vh]"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <section
+        className="command-search-dialog w-full max-w-xl overflow-hidden rounded-2xl"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Buscador global"
+      >
+        <div className="flex items-center gap-3 border-b border-white/[0.08] px-4">
+          <Search aria-hidden="true" className="h-4 w-4 shrink-0 text-primary" />
+          <input
+            ref={inputRef}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                onClose()
+              } else if (event.key === 'ArrowDown') {
+                event.preventDefault()
+                setActiveIndex((index) => results.length === 0 ? 0 : Math.min(index + 1, results.length - 1))
+              } else if (event.key === 'ArrowUp') {
+                event.preventDefault()
+                setActiveIndex((index) => Math.max(0, index - 1))
+              } else if (event.key === 'Enter') {
+                event.preventDefault()
+                choose(results[activeIndex])
+              }
+            }}
+            placeholder="Buscar módulo, distrito o estación…"
+            className="h-14 min-w-0 flex-1 bg-transparent text-sm text-content outline-none placeholder:text-muted"
+            aria-label="Buscar módulo, distrito o estación"
+            aria-controls="global-search-results"
+            aria-activedescendant={results[activeIndex] ? `search-result-${results[activeIndex].id}` : undefined}
+          />
+          <kbd className="rounded border border-white/10 px-1.5 py-1 text-[10px] text-muted">ESC</kbd>
+        </div>
+        <div id="global-search-results" role="listbox" aria-label="Resultados" className="max-h-[min(60vh,28rem)] overflow-y-auto p-2">
+          {results.map((item, index) => {
+            const Icon = resultIcon(item.kind)
+            return (
+              <button
+                key={item.id}
+                id={`search-result-${item.id}`}
+                type="button"
+                role="option"
+                aria-selected={index === activeIndex}
+                onMouseEnter={() => setActiveIndex(index)}
+                onClick={() => choose(item)}
+                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition ${index === activeIndex ? 'bg-elevated' : 'hover:bg-elevated/70'}`}
+              >
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/[0.08] bg-app text-primary">
+                  <Icon aria-hidden="true" className="h-4 w-4" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium text-content">{item.label}</span>
+                  <span className="block truncate text-[11px] text-muted">{item.detail}</span>
+                </span>
+                <span className="text-[9px] uppercase tracking-wider text-muted">{item.kind}</span>
+              </button>
+            )
+          })}
+          {loading && <p className="px-3 py-4 text-xs text-muted">Cargando distritos y estaciones…</p>}
+          {error && <p role="alert" className="px-3 py-4 text-xs text-danger">{error}</p>}
+          {!loading && !error && query && results.length === 0 && (
+            <p className="px-3 py-4 text-xs text-muted">No hay coincidencias.</p>
+          )}
+        </div>
+        <div className="flex items-center justify-between border-t border-white/[0.08] px-4 py-2 text-[10px] text-muted">
+          <span>↑ ↓ para moverse · Enter para abrir</span>
+          <span>{results.length} resultados</span>
+        </div>
+      </section>
+    </div>
+  )
+}

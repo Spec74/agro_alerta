@@ -1,27 +1,43 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
-  Activity, AlertTriangle, BarChart3, Bell, ChevronLeft, ChevronRight,
-  Database, FileText, LayoutDashboard, Map, Menu, Sprout, ThermometerSun,
-  Wheat, X,
+  Activity,
+  AlertTriangle,
+  BarChart3,
+  Bell,
+  ChevronLeft,
+  ChevronRight,
+  Command,
+  Database,
+  FileText,
+  LayoutDashboard,
+  Map,
+  Menu,
+  Search,
+  Sprout,
+  ThermometerSun,
+  Wheat,
+  X,
 } from 'lucide-react'
-import axios from 'axios'
+import { CommandSearchModal } from '../components/ui/CommandSearchModal'
+import { RouteErrorBoundary } from '../components/ui/RouteErrorBoundary'
+import { intelligenceApi } from '../services/intelligenceApi'
 
 const navigation = [
   {
     section: 'Monitoreo',
     links: [
-      { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      { to: '/dashboard', label: 'Resumen', icon: LayoutDashboard },
       { to: '/clima', label: 'Clima', icon: ThermometerSun },
-      { to: '/mapa', label: 'Mapa agrícola', icon: Map },
+      { to: '/mapa', label: 'Mapa vivo', icon: Map },
       { to: '/alertas', label: 'Alertas', icon: AlertTriangle },
     ],
   },
   {
-    section: 'Análisis',
+    section: 'Análisis IA',
     links: [
-      { to: '/predictivo', label: 'Modelo predictivo', icon: BarChart3 },
-      { to: '/prescriptivo', label: 'Recomendaciones', icon: Sprout },
+      { to: '/predictivo', label: 'Predicción IA', icon: BarChart3 },
+      { to: '/prescriptivo', label: 'Prescripción', icon: Sprout },
     ],
   },
   {
@@ -41,63 +57,90 @@ const routeTitles: Record<string, string> = Object.fromEntries(
 export default function AppLayout() {
   const [open, setOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
   const [apiStatus, setApiStatus] = useState<'checking' | 'online' | 'offline'>('checking')
   const location = useLocation()
-  const pageTitle = routeTitles[location.pathname] ?? 'AgroAlerta'
+  const pageTitle = location.pathname === '/prediccion'
+    ? 'Predicción IA'
+    : routeTitles[location.pathname] ?? 'AgroAlerta'
   const immersiveMap = location.pathname === '/mapa'
 
   useEffect(() => {
-    axios.get('/api/v1/health')
-      .then(() => setApiStatus('online'))
-      .catch(() => setApiStatus('offline'))
+    let active = true
+    void intelligenceApi.getHealth()
+      .then((health) => {
+        if (active) setApiStatus(health.status === 'ok' ? 'online' : 'offline')
+      })
+      .catch(() => {
+        if (active) setApiStatus('offline')
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    setOpen(false)
+  }, [location.pathname])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase() === 'k') {
+        event.preventDefault()
+        setSearchOpen(true)
+      } else if (event.key === 'Escape') {
+        setSearchOpen(false)
+        setOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
   return (
     <div className="min-h-screen bg-app">
       {open && (
         <button
-          className="fixed inset-0 z-30 bg-content/40 lg:hidden"
+          className="fixed inset-0 z-30 bg-black/70 backdrop-blur-sm lg:hidden"
           onClick={() => setOpen(false)}
           aria-label="Cerrar menú de navegación"
         />
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-sidebar flex-col border-r border-white/10 bg-primary text-white shadow-elevated transition-all duration-200 lg:shadow-none ${
+        className={`app-sidebar fixed inset-y-0 left-0 z-40 flex w-sidebar flex-col border-r border-white/[0.08] bg-[#0B0F19] text-content shadow-elevated transition-all duration-200 lg:shadow-none ${
           open ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         } ${collapsed ? 'lg:w-sidebar-collapsed' : 'lg:w-sidebar'}`}
       >
-        <div className="flex h-header shrink-0 items-center gap-3 border-b border-white/10 px-4">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-white/10 text-primary-soft">
-            <Sprout className="h-5 w-5" strokeWidth={1.8} />
+        <div className="flex h-14 shrink-0 items-center gap-3 border-b border-white/[0.08] px-3.5">
+          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
+            <Sprout className="h-4.5 w-4.5" strokeWidth={1.8} />
           </div>
           <div className={`min-w-0 ${collapsed ? 'lg:hidden' : ''}`}>
-            <p className="truncate text-sm font-bold tracking-[0.12em]">AGROALERTA</p>
-            <p className="mt-0.5 text-xs text-primary-soft/80">Ayacucho · Perú</p>
+            <p className="truncate font-display text-xs font-bold tracking-[0.14em]">AGROALERTA</p>
+            <p className="mt-0.5 text-[10px] text-muted">Ayacucho · Perú</p>
           </div>
           <button
-            className="ml-auto rounded-control p-2 text-white/80 transition hover:bg-white/10 hover:text-white lg:hidden"
+            className="ml-auto rounded-lg p-2 text-muted transition hover:bg-white/10 hover:text-content lg:hidden"
             onClick={() => setOpen(false)}
             aria-label="Cerrar menú"
           >
             <X className="h-4 w-4" />
           </button>
           <button
-            className="ml-auto hidden rounded-control p-2 text-white/80 transition hover:bg-white/10 hover:text-white lg:inline-flex"
-            onClick={() => setCollapsed(!collapsed)}
+            className="ml-auto hidden rounded-lg p-2 text-muted transition hover:bg-white/10 hover:text-content lg:inline-flex"
+            onClick={() => setCollapsed((value) => !value)}
             aria-label={collapsed ? 'Expandir menú' : 'Contraer menú'}
             title={collapsed ? 'Expandir menú' : 'Contraer menú'}
           >
-            {collapsed
-              ? <ChevronRight className="h-4 w-4" />
-              : <ChevronLeft className="h-4 w-4" />}
+            {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
           </button>
         </div>
 
-        <nav aria-label="Navegación principal" className="flex-1 space-y-5 overflow-y-auto px-3 py-5">
+        <nav aria-label="Navegación principal" className="flex-1 space-y-6 overflow-y-auto px-2.5 py-5">
           {navigation.map(({ section, links }) => (
             <section key={section}>
-              <h2 className={`mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-white/50 ${collapsed ? 'lg:hidden' : ''}`}>
+              <h2 className={`mb-2 px-2.5 text-[9px] font-semibold uppercase tracking-[0.17em] text-slate-500 ${collapsed ? 'lg:hidden' : ''}`}>
                 {section}
               </h2>
               <div className="space-y-1">
@@ -109,16 +152,16 @@ export default function AppLayout() {
                     title={collapsed ? label : undefined}
                     aria-label={collapsed ? label : undefined}
                     className={({ isActive }) =>
-                      `relative flex min-h-10 items-center gap-3 rounded-control px-3 py-2 text-sm transition-colors ${
+                      `relative flex min-h-10 items-center gap-3 rounded-xl px-2.5 py-2 text-xs transition-colors ${
                         collapsed ? 'lg:justify-center lg:px-0' : ''
                       } ${
                         isActive
-                          ? 'bg-primary-soft font-semibold text-primary before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-badge before:bg-accent'
-                          : 'text-white/75 hover:bg-white/10 hover:text-white'
+                          ? 'bg-primary/10 font-semibold text-primary before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-primary'
+                          : 'text-slate-400 hover:bg-white/[0.06] hover:text-content'
                       }`
                     }
                   >
-                    <Icon aria-hidden="true" className="h-[18px] w-[18px] shrink-0" strokeWidth={1.8} />
+                    <Icon aria-hidden="true" className="h-[17px] w-[17px] shrink-0" strokeWidth={1.8} />
                     <span className={collapsed ? 'lg:hidden' : ''}>{label}</span>
                   </NavLink>
                 ))}
@@ -127,75 +170,76 @@ export default function AppLayout() {
           ))}
         </nav>
 
-        <div className={`border-t border-white/10 px-4 py-4 ${collapsed ? 'lg:px-2' : ''}`}>
-          <div className={`flex items-center gap-2 text-xs text-white/65 ${collapsed ? 'lg:justify-center' : ''}`}>
-            <Activity className="h-4 w-4 shrink-0" strokeWidth={1.8} />
-            <span className={collapsed ? 'lg:hidden' : ''}>Plataforma agroclimática</span>
+        <div className={`border-t border-white/[0.08] px-3.5 py-3.5 ${collapsed ? 'lg:px-2' : ''}`}>
+          <div className={`flex items-center gap-2 text-[10px] text-muted ${collapsed ? 'lg:justify-center' : ''}`} title={collapsed ? 'Telemetría agrometeorológica' : undefined}>
+            <Activity className="h-3.5 w-3.5 shrink-0 text-emerald-400" strokeWidth={1.8} />
+            <span className={collapsed ? 'lg:hidden' : ''}>Monitoreo regional activo</span>
           </div>
         </div>
       </aside>
 
       <div className={`min-h-screen transition-[padding] duration-200 ${collapsed ? 'lg:pl-sidebar-collapsed' : 'lg:pl-sidebar'}`}>
-        <header className="sticky top-0 z-20 border-b border-border bg-surface/95 backdrop-blur">
-          <div className="flex min-h-header flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-6 xl:px-8">
+        <header className="app-topbar sticky top-0 z-20 h-14 border-b border-white/[0.08] bg-app/95 backdrop-blur-xl">
+          <div className="flex h-full items-center gap-3 px-3.5 sm:px-5 xl:px-6">
             <button
-              className="rounded-control p-2 text-secondary transition hover:bg-app lg:hidden"
+              className="rounded-lg p-2 text-secondary transition hover:bg-elevated lg:hidden"
               onClick={() => setOpen(true)}
               aria-label="Abrir menú de navegación"
             >
-              <Menu className="h-5 w-5" strokeWidth={1.8} />
+              <Menu className="h-4.5 w-4.5" strokeWidth={1.8} />
             </button>
 
-            <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
-                AgroAlerta <span className="px-1 text-subtle">/</span> {pageTitle}
-              </p>
-              <h2 className="mt-0.5 truncate text-sm font-semibold text-content">{pageTitle}</h2>
+            <p className="min-w-0 truncate text-[11px] font-medium text-muted">
+              <span className="text-secondary">AgroAlerta</span>
+              <span className="px-1.5 text-slate-600">/</span>
+              <span className="text-content">{pageTitle}</span>
+            </p>
+
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              className="ml-auto flex h-9 min-w-0 max-w-[25rem] flex-1 items-center gap-2 rounded-xl border border-white/[0.08] bg-surface px-3 text-left text-xs text-muted transition hover:border-white/15 hover:bg-elevated sm:ml-4"
+              aria-label="Buscar distrito o estación (Ctrl+K)"
+            >
+              <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-primary" />
+              <span className="hidden truncate sm:inline">Buscar distrito o estación…</span>
+              <span className="truncate sm:hidden">Buscar…</span>
+              <kbd className="ml-auto hidden shrink-0 items-center gap-0.5 rounded border border-white/10 px-1.5 py-0.5 font-mono text-[9px] text-muted md:inline-flex">
+                <Command className="h-2.5 w-2.5" /> K
+              </kbd>
+            </button>
+
+            <div className="flex shrink-0 items-center gap-2 rounded-full border border-white/[0.08] bg-surface px-2.5 py-1.5 text-[9px] text-secondary sm:px-3 sm:text-[10px]" aria-live="polite">
+              <span className={`h-1.5 w-1.5 rounded-full ${apiStatus === 'online' ? 'bg-emerald-400 shadow-[0_0_8px_#34D399]' : apiStatus === 'offline' ? 'bg-red-400' : 'animate-pulse bg-amber-400'}`} />
+              <span className="hidden sm:inline">{apiStatus === 'online' ? 'API' : apiStatus === 'offline' ? 'API sin conexión' : 'API verificando'}</span>
+              <span className="hidden text-slate-600 md:inline">·</span>
+              <span className="hidden md:inline">116 distritos · OMM</span>
             </div>
 
-            <div className="hidden items-center gap-2 xl:flex">
-              <label className="sr-only" htmlFor="region-filter">Zona de consulta</label>
-              <select id="region-filter" disabled className="h-9 rounded-control border border-border bg-app px-3 text-xs font-medium text-secondary disabled:cursor-not-allowed disabled:opacity-80" title="El filtro estará disponible al conectar los datos regionales">
-                <option>Ayacucho · región</option>
-              </select>
-              <label className="sr-only" htmlFor="period-filter">Rango de fechas</label>
-              <select id="period-filter" disabled className="h-9 rounded-control border border-border bg-app px-3 text-xs font-medium text-secondary disabled:cursor-not-allowed disabled:opacity-80" title="El filtro estará disponible al conectar las series temporales">
-                <option>Últimos 7 días</option>
-              </select>
-            </div>
-
-            <div className="ml-auto flex items-center gap-2 sm:gap-3">
-              <div className="flex items-center gap-2 rounded-badge border border-border bg-surface px-3 py-1.5 text-xs text-secondary shadow-panel">
-                <span className={`h-2 w-2 rounded-badge ${apiStatus === 'online' ? 'bg-success' : apiStatus === 'offline' ? 'bg-danger' : 'bg-watch'}`} />
-                <span className="hidden sm:inline">
-                  API {apiStatus === 'online' ? 'conectada' : apiStatus === 'offline' ? 'desconectada' : 'verificando'}
-                </span>
-                <span className="sm:hidden" aria-label={`API ${apiStatus === 'online' ? 'conectada' : apiStatus === 'offline' ? 'desconectada' : 'verificando'}`}>
-                  API
-                </span>
-              </div>
-              <button
-                type="button"
-                className="relative rounded-control border border-border p-2 text-secondary transition hover:bg-app"
-                aria-label="Notificaciones"
-                title="Notificaciones"
-              >
-                <Bell className="h-[18px] w-[18px]" strokeWidth={1.8} />
-              </button>
-              <div className="flex h-9 w-9 items-center justify-center rounded-badge bg-primary-soft text-xs font-bold text-primary" aria-label="Perfil de AgroAlerta">
-                AA
-              </div>
+            <button
+              type="button"
+              className="hidden rounded-xl border border-white/[0.08] p-2 text-secondary transition hover:bg-elevated sm:inline-flex"
+              aria-label="Notificaciones"
+              title="Notificaciones"
+            >
+              <Bell className="h-4 w-4" strokeWidth={1.8} />
+            </button>
+            <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-primary/20 bg-primary/10 text-[10px] font-semibold text-primary" aria-label="Perfil de AgroAlerta">
+              AA
             </div>
           </div>
         </header>
 
         <main className={immersiveMap
-          ? 'h-[calc(100vh-4.5rem)] w-full max-w-none overflow-hidden p-0'
-          : 'mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:py-8 xl:px-8'}
+          ? 'h-[calc(100vh-3.5rem)] w-full max-w-none overflow-hidden p-0'
+          : 'mx-auto w-full max-w-[1440px] px-3 py-5 sm:px-5 lg:px-6 lg:py-6'}
         >
-          <Outlet />
+          <RouteErrorBoundary resetKey={location.pathname}>
+            <Outlet />
+          </RouteErrorBoundary>
         </main>
       </div>
+      <CommandSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
     </div>
   )
 }

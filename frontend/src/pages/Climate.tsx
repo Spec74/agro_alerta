@@ -65,11 +65,13 @@ const ESTACIONES_AYACUCHO = [
 ]
 
 const chartMargin = { top: 8, right: 12, left: -20, bottom: 0 }
-const axisTick = { fontSize: 12, fill: '#4B5563', fontWeight: 500 }
+const axisTick = { fontSize: 11, fill: '#94A3B8', fontWeight: 500, fontFamily: 'JetBrains Mono' }
 const tooltipStyle = {
-  border: '1px solid #E5E7EB',
-  borderRadius: '12px',
-  boxShadow: '0 12px 24px -8px rgb(17 24 39 / 0.18)',
+  background: '#0F172A',
+  border: '1px solid rgba(255,255,255,0.1)',
+  borderRadius: '10px',
+  color: '#E2E8F0',
+  boxShadow: '0 12px 24px -8px rgb(0 0 0 / 0.5)',
   padding: '10px 12px',
 }
 
@@ -103,29 +105,34 @@ export default function Climate() {
 
   const controlesCabecera = (
     <div className="flex flex-wrap items-center gap-2">
-      <select
-        aria-label="Seleccionar estación meteorológica"
-        value={estacionId}
-        onChange={(e) => setEstacionId(e.target.value)}
-        className="h-10 rounded-control border border-border bg-surface px-3 text-sm font-semibold text-content shadow-sm"
-      >
+      <div className="flex flex-wrap gap-1 rounded-xl border border-white/[0.08] bg-surface p-1" role="group" aria-label="Seleccionar estación meteorológica">
         {ESTACIONES_AYACUCHO.map((est) => (
-          <option key={est.id} value={est.id}>
-            {est.label}
-          </option>
+          <button
+            key={est.id}
+            type="button"
+            title={est.label}
+            aria-pressed={estacionId === est.id}
+            onClick={() => setEstacionId(est.id)}
+            className={`rounded-lg px-2.5 py-1.5 text-[10px] font-semibold transition ${estacionId === est.id ? 'bg-primary/15 text-primary' : 'text-secondary hover:bg-elevated hover:text-content'}`}
+          >
+            {est.label.split(' (')[0]}
+          </button>
         ))}
-      </select>
+      </div>
 
-      <select
-        aria-label="Seleccionar ventana temporal"
-        value={dias}
-        onChange={(e) => setDias(Number(e.target.value))}
-        className="h-10 rounded-control border border-border bg-surface px-3 text-sm font-semibold text-content shadow-sm"
-      >
-        <option value={14}>Últimos 14 días</option>
-        <option value={30}>Últimos 30 días</option>
-        <option value={90}>Últimos 90 días</option>
-      </select>
+      <div className="flex gap-1 rounded-xl border border-white/[0.08] bg-surface p-1" role="group" aria-label="Seleccionar ventana temporal">
+        {[14, 30, 90].map((period) => (
+          <button
+            key={period}
+            type="button"
+            aria-pressed={dias === period}
+            onClick={() => setDias(period)}
+            className={`rounded-lg px-2.5 py-1.5 text-[10px] font-semibold transition ${dias === period ? 'bg-primary/15 text-primary' : 'text-secondary hover:bg-elevated hover:text-content'}`}
+          >
+            {period}d
+          </button>
+        ))}
+      </div>
 
       <a
         href={intelligenceApi.getUrlExportarCsv(estacionId)}
@@ -223,7 +230,7 @@ export default function Climate() {
         >
           <ChartFrame
             label="Gráfico de temperatura máxima y mínima diaria"
-            tone="border-temperature/40 bg-gradient-to-br from-orange-50/90 via-surface to-surface"
+            tone="border-temperature/30 bg-gradient-to-br from-temperature/[0.06] via-surface to-surface"
           >
             <AreaChart data={serie_diaria} margin={chartMargin}>
               <defs>
@@ -232,8 +239,8 @@ export default function Climate() {
                   <stop offset="95%" stopColor="var(--chart-temperature)" stopOpacity={0.01} />
                 </linearGradient>
                 <linearGradient id="climate-tmin" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#0284C7" stopOpacity={0.2} />
-                  <stop offset="95%" stopColor="#0284C7" stopOpacity={0.01} />
+                  <stop offset="5%" stopColor="#38BDF8" stopOpacity={0.2} />
+                  <stop offset="95%" stopColor="#38BDF8" stopOpacity={0.01} />
                 </linearGradient>
               </defs>
               <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="2 4" vertical={false} />
@@ -262,7 +269,7 @@ export default function Climate() {
                 type="monotone"
                 dataKey="tmin_c"
                 name="Tmin (°C)"
-                stroke="#0284C7"
+                stroke="#38BDF8"
                 strokeWidth={2.2}
                 fill="url(#climate-tmin)"
               />
@@ -277,7 +284,7 @@ export default function Climate() {
         >
           <ChartFrame
             label="Gráfico de precipitación diaria"
-            tone="border-precipitation/40 bg-gradient-to-br from-blue-50/90 via-surface to-surface"
+            tone="border-precipitation/30 bg-gradient-to-br from-precipitation/[0.06] via-surface to-surface"
           >
             <BarChart data={serie_diaria} margin={chartMargin}>
               <defs>
@@ -317,7 +324,7 @@ export default function Climate() {
         >
           <ChartFrame
             label="Gráfico de humedad relativa diaria"
-            tone="border-humidity/40 bg-gradient-to-br from-teal-50/90 via-surface to-surface"
+            tone="border-humidity/30 bg-gradient-to-br from-humidity/[0.06] via-surface to-surface"
           >
             <AreaChart data={serie_diaria} margin={chartMargin}>
               <defs>
@@ -355,7 +362,7 @@ export default function Climate() {
         >
           <ChartFrame
             label="Gráfico mensual de días secos consecutivos y heladas"
-            tone="border-border bg-gradient-to-br from-slate-50 via-surface to-surface"
+            tone="border-border bg-gradient-to-br from-elevated/50 via-surface to-surface"
           >
             <BarChart data={indicesChart} margin={chartMargin}>
               <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="2 4" vertical={false} />
@@ -376,7 +383,7 @@ export default function Climate() {
               <Bar
                 dataKey="dias_helada_0c"
                 name="Días Helada (≤0°C)"
-                fill="#0284C7"
+                fill="#38BDF8"
                 radius={[4, 4, 0, 0]}
                 maxBarSize={22}
               />

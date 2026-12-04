@@ -103,6 +103,14 @@ def init_db_and_seed() -> Dict[str, Any]:
         conn.execute(
             text(
                 """
+                CREATE INDEX IF NOT EXISTS idx_agro_obs_estacion_fecha
+                ON agro_obs_diaria (estacion_id, fecha DESC);
+                """
+            )
+        )
+        conn.execute(
+            text(
+                """
                 CREATE TABLE IF NOT EXISTS agro_ingesta_logs (
                     id SERIAL PRIMARY KEY,
                     ejecutado_en TIMESTAMP NOT NULL,

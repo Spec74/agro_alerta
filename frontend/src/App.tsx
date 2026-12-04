@@ -1,11 +1,33 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, type ComponentType } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import Dashboard from './pages/Dashboard'
-import Climate from './pages/Climate'
-import ModulePlaceholder from './pages/ModulePlaceholder'
 import AppLayout from './layouts/AppLayout'
 
+const Dashboard = lazy(() => import('./pages/Dashboard'))
+const Climate = lazy(() => import('./pages/Climate'))
+const ModulePlaceholder = lazy(() => import('./pages/ModulePlaceholder'))
 const Mapa = lazy(() => import('./pages/Mapa'))
+
+function PageSkeleton() {
+  return (
+    <div className="space-y-4 p-1" aria-busy="true" aria-label="Cargando módulo">
+      <div className="h-7 w-48 animate-pulse rounded-lg bg-elevated" />
+      <div className="h-4 w-72 max-w-full animate-pulse rounded bg-elevated/80" />
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {Array.from({ length: 4 }, (_, index) => (
+          <div key={index} className="h-28 animate-pulse rounded-xl border border-white/[0.08] bg-surface" />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function lazyElement(Page: ComponentType) {
+  return (
+    <Suspense fallback={<PageSkeleton />}>
+      <Page />
+    </Suspense>
+  )
+}
 
 const modules = [
   ['clima', 'Monitoreo climático'],
@@ -24,22 +46,23 @@ export default function App() {
       <Routes>
         <Route element={<AppLayout />}>
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
-          <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/clima" element={<Climate />} />
-          <Route
-            path="/mapa"
-            element={
-              <Suspense fallback={<div className="p-6 text-sm text-secondary">Cargando visor geoespacial...</div>}>
-                <Mapa />
-              </Suspense>
-            }
-          />
-          <Route path="/prediccion" element={<ModulePlaceholder title="Modelo predictivo" />} />
+          <Route path="/dashboard" element={lazyElement(Dashboard)} />
+          <Route path="/clima" element={lazyElement(Climate)} />
+          <Route path="/mapa" element={lazyElement(Mapa)} />
+          <Route path="/prediccion" element={
+            <Suspense fallback={<PageSkeleton />}>
+              <ModulePlaceholder title="Modelo predictivo" />
+            </Suspense>
+          } />
           {modules.filter(([path]) => path !== 'clima' && path !== 'mapa').map(([path, title]) => (
             <Route
               key={path}
               path={`/${path}`}
-              element={<ModulePlaceholder title={title} />}
+              element={
+                <Suspense fallback={<PageSkeleton />}>
+                  <ModulePlaceholder title={title} />
+                </Suspense>
+              }
             />
           ))}
           <Route path="*" element={<Navigate to="/dashboard" replace />} />

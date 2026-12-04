@@ -5,6 +5,15 @@ const api = axios.create({
   timeout: 20000,
 });
 
+export interface HealthResponse {
+  status: "ok";
+  service: string;
+  ml_engine_loaded: boolean;
+  estaciones_activas: number;
+  registros_diarios_bd: number;
+  scheduler_diario: string;
+}
+
 export interface HorizonteHelada {
   probabilidad_helada_pct: number;
   tmin_estimada_c: number;
@@ -181,7 +190,7 @@ export interface ModelMetricsResponse {
 }
 
 export const intelligenceApi = {
-  getHealth: () => api.get("/health").then((r) => r.data),
+  getHealth: () => api.get<HealthResponse>("/health", { timeout: 5000 }).then((r) => r.data),
   getDashboard: () => api.get("/dashboard").then((r) => r.data),
   getMonitoreo: (estacionId: string, dias = 30) =>
     api.get(`/monitoreo/${estacionId}`, { params: { dias } }).then((r) => r.data),

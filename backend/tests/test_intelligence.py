@@ -381,3 +381,39 @@ def test_get_map_route_returns_200(monkeypatch) -> None:
 
     assert response.status_code == 200
     assert response.json() == payload
+
+
+def test_cached_dashboard_is_copied_and_invalidated_after_observation_reload() -> None:
+    engine = AgroIntelligenceEngine.__new__(AgroIntelligenceEngine)
+    calls = []
+
+    def build_dashboard():
+        calls.append(len(calls) + 1)
+        return {"build": calls[-1]}
+
+    engine._build_dashboard_summary = build_dashboard
+    engine._load_observations_df = lambda: pd.DataFrame()
+    first = engine.get_dashboard_summary()
+    first["mutated"] = True
+
+    assert engine.get_dashboard_summary() == {"build": 1}
+    assert calls == [1]
+
+    engine.reload_observations()
+
+    assert engine.get_dashboard_summary() == {"build": 2}
+    assert calls == [1, 2]
+
+
+def test_large_map_response_uses_gzip(monkeypatch) -> None:
+    payload = {"payload": "x" * 2048}
+    monkeypatch.setattr(ml_engine_module.ml_engine, "get_datos_mapa", lambda: payload)
+
+    response = TestClient(app).get(
+        "/api/v1/mapa",
+        headers={"Accept-Encoding": "gzip"},
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-encoding"] == "gzip"
+    assert response.json() == payload

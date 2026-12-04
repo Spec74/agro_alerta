@@ -57,16 +57,18 @@ type DashboardData = {
   }>
 }
 
-const axisTick = { fontSize: 12, fill: '#4B5563', fontWeight: 500 }
+const axisTick = { fontSize: 11, fill: '#94A3B8', fontWeight: 500, fontFamily: 'JetBrains Mono' }
 const numberFormat = new Intl.NumberFormat('en-US')
 const percentFormat = new Intl.NumberFormat('en-US', {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 })
 const tooltipStyle = {
-  border: '1px solid #E5E7EB',
-  borderRadius: '12px',
-  boxShadow: '0 12px 24px -8px rgb(17 24 39 / 0.18)',
+  background: '#0F172A',
+  border: '1px solid rgba(255,255,255,0.1)',
+  borderRadius: '10px',
+  color: '#E2E8F0',
+  boxShadow: '0 12px 24px -8px rgb(0 0 0 / 0.5)',
   padding: '10px 12px',
 }
 
@@ -291,7 +293,7 @@ export default function Dashboard() {
             }
           >
             <div
-              className="data-plot-frame h-64 min-w-0 overflow-hidden rounded-panel border border-border/70 bg-white p-3 sm:h-72 sm:p-4"
+              className="data-plot-frame h-64 min-w-0 overflow-hidden rounded-panel border border-border/70 bg-surface p-3 sm:h-72 sm:p-4"
               role="img"
               aria-label="Gráfico regional de temperatura máxima y mínima de los últimos 14 días"
             >
@@ -318,7 +320,7 @@ export default function Dashboard() {
                   <YAxis unit="°" axisLine={false} tickLine={false} tick={axisTick} domain={['auto', 'auto']} />
                   <Tooltip
                     contentStyle={tooltipStyle}
-                    labelStyle={{ color: '#6B7280', fontSize: 12, marginBottom: 4 }}
+                    labelStyle={{ color: '#CBD5E1', fontSize: 11, marginBottom: 4, fontFamily: 'JetBrains Mono' }}
                     formatter={(value, name) => [`${value ?? ''} °C`, String(name ?? '')]}
                   />
                   <Legend wrapperStyle={{ fontSize: 12 }} />
@@ -361,7 +363,7 @@ export default function Dashboard() {
               {ultimas_alertas.map((est, index) => (
                 <div
                   key={est.estacion_id}
-                  className={`station-card station-card-${index} rounded-control border border-border bg-white px-3.5 py-3.5`}
+                  className={`station-card station-card-${index} rounded-control border border-border bg-surface px-3.5 py-3.5`}
                 >
                   <div className="flex items-center justify-between text-xs">
                     <span className="station-id">
@@ -420,7 +422,7 @@ export default function Dashboard() {
               {ultimas_alertas.map((al) => (
                 <div
                   key={al.estacion_id}
-                  className="alert-station-card flex items-center justify-between gap-3 rounded-control border border-border bg-white px-3 py-2.5"
+                  className="alert-station-card flex items-center justify-between gap-3 rounded-control border border-border bg-surface px-3 py-2.5"
                 >
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold text-content">{al.estacion_nombre}</p>
@@ -476,7 +478,7 @@ export default function Dashboard() {
                   modelMetrics ? 'Verificado' : modelMetricsError ? 'No disponible' : 'Consultando',
                 ],
               ].map(([title, detail, badge], index) => (
-                <li key={title} className={`pipeline-step-card pipeline-step-card-${index} flex gap-3 rounded-control border border-border bg-white p-3`}>
+                <li key={title} className={`pipeline-step-card pipeline-step-card-${index} flex gap-3 rounded-control border border-border bg-surface p-3`}>
                   <span className="pipeline-step-number mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-control text-xs font-bold">
                     {index + 1}
                   </span>

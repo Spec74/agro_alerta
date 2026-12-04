@@ -22,7 +22,7 @@ import {
   Wind,
   X,
 } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   GeoJSON,
   MapContainer,
@@ -62,7 +62,7 @@ type DistrictProperties = {
 type DistrictFeature = Feature<Geometry, DistrictProperties>
 type DistrictCollection = FeatureCollection<Geometry, DistrictProperties>
 type WeatherVariable = 'temperature' | 'precipitation' | 'frost' | 'drought'
-type Basemap = 'light' | 'dark' | 'topographic' | 'satellite'
+type Basemap = 'dark' | 'topographic' | 'satellite'
 type RiskLevel = 'TODOS' | 'ALTO' | 'MODERADO' | 'BAJO'
 type CursorPosition = { lat: number; lon: number }
 type RiskCounts = Record<Exclude<RiskLevel, 'TODOS'>, number>
@@ -84,19 +84,11 @@ const mapVariables: Array<{
   { id: 'drought', label: 'Estrés hídrico (SPI-3)', shortLabel: 'Estrés hídrico', unit: 'SPI-3', icon: Droplets },
 ]
 const basemaps: Record<Basemap, { label: string; url: string; attribution: string; maxZoom: number; referenceUrl?: string }> = {
-  light: {
-    label: 'Laboratorio claro',
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-    referenceUrl: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles &copy; Esri — Sources: Esri, HERE, Garmin, OpenStreetMap contributors',
-    maxZoom: 16,
-  },
   dark: {
-    label: 'Cartografía gris oscuro',
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-    referenceUrl: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles &copy; Esri — Sources: Esri, HERE, Garmin, OpenStreetMap contributors',
-    maxZoom: 16,
+    label: 'Laboratorio · CartoDB Dark Matter',
+    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+    attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
+    maxZoom: 19,
   },
   topographic: {
     label: 'Relieve topográfico',
@@ -566,7 +558,7 @@ function MapCursor({ onChange }: { onChange: (position: CursorPosition | null) =
 function MapControls({ bounds }: { bounds: L.LatLngBounds }) {
   const map = useMap()
   return (
-    <div className="absolute bottom-[15rem] left-3 z-[1000] flex overflow-hidden rounded-xl border border-slate-200 bg-white/95 shadow-xl backdrop-blur-md">
+    <div className="absolute bottom-[15rem] left-3 z-[1000] flex overflow-hidden rounded-xl border border-white/10 bg-slate-950/90 text-slate-200 shadow-xl backdrop-blur-md">
       <button type="button" className="map-control-button" aria-label="Acercar" onClick={() => map.zoomIn()}>
         <Plus className="h-4 w-4" />
       </button>
@@ -609,7 +601,7 @@ function MapViewport({
 
 function GlassPanel({ children, className = '' }: { children: ReactNode; className?: string }) {
   return (
-    <div className={`rounded-2xl border border-slate-200/90 bg-white/92 text-slate-900 shadow-xl backdrop-blur-md ${className}`}>
+    <div className={`rounded-2xl border border-white/10 bg-slate-950/85 text-slate-100 shadow-xl backdrop-blur-md ${className}`}>
       {children}
     </div>
   )
@@ -690,23 +682,23 @@ function DistrictDrawer({
 }) {
   const predictionLink = `/predictivo?distrito=${encodeURIComponent(district.distrito_norm)}`
   return (
-    <aside className="absolute inset-y-0 right-0 z-[1002] w-full overflow-y-auto border-l border-slate-200 bg-white/95 p-4 text-slate-900 shadow-2xl backdrop-blur-xl sm:w-[390px]">
+    <aside className="absolute inset-y-0 right-0 z-[1002] w-full overflow-y-auto border-l border-white/10 bg-slate-950/95 p-4 text-slate-100 shadow-2xl backdrop-blur-xl sm:w-[390px]">
       <div className="mb-5 flex items-start justify-between gap-3">
         <div>
           <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-cyan-700">Diagnóstico distrital</p>
           <h2 className="mt-1 text-xl font-bold">{district.distrito_norm}</h2>
           <p className="mt-1 text-xs text-slate-500">{district.provincia_norm} · {district.estacion_nombre ?? 'Sin estación de referencia'}</p>
         </div>
-        <button type="button" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900" onClick={onClose} aria-label="Cerrar diagnóstico">
+        <button type="button" className="rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-white" onClick={onClose} aria-label="Cerrar diagnóstico">
           <X className="h-5 w-5" />
         </button>
       </div>
       <div className="mb-4 flex flex-wrap gap-2">
-        <span className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-[10px] font-semibold text-amber-800">CAP 1.2 · OASIS</span>
-        <span className="rounded-full border border-cyan-200 bg-cyan-50 px-2.5 py-1 text-[10px] font-semibold text-cyan-800">Serie observada · 7 días</span>
-        {district.alerta_fogasa_sac && <span className="rounded-full border border-yellow-300 bg-yellow-50 px-2.5 py-1 text-[10px] font-semibold text-yellow-800">Zona elegible FOGASA / SAC</span>}
+        <span className="rounded-full border border-amber-400/20 bg-amber-400/10 px-2.5 py-1 text-[10px] font-semibold text-amber-300">CAP 1.2 · OASIS</span>
+        <span className="rounded-full border border-cyan-400/20 bg-cyan-400/10 px-2.5 py-1 text-[10px] font-semibold text-cyan-300">Serie observada · 7 días</span>
+        {district.alerta_fogasa_sac && <span className="rounded-full border border-yellow-400/20 bg-yellow-400/10 px-2.5 py-1 text-[10px] font-semibold text-yellow-300">Zona elegible FOGASA / SAC</span>}
       </div>
-      <p className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">{district.cap_evento}</p>
+      <p className="mb-4 rounded-xl border border-white/10 bg-white/[0.04] p-3 text-sm text-slate-300">{district.cap_evento}</p>
       <section className="mb-5">
         <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold"><Activity className="h-4 w-4 text-cyan-700" /> Tiempo y riesgo</h3>
         <div className="grid grid-cols-2 gap-2">
@@ -724,23 +716,23 @@ function DistrictDrawer({
           <Metric label="Superficie sembrada" value={district.datos_dra_disponibles ? district.sup_sembrada_prom_ha : null} unit="ha" />
           <Metric label="Superficie en riesgo" value={district.datos_dra_disponibles ? district.sup_en_riesgo_ha : null} unit="ha" />
         </div>
-        <p className="mt-2 text-xs text-slate-600">
+        <p className="mt-2 text-xs text-slate-400">
           {district.datos_dra_disponibles
             ? `Pérdida histórica promedio: ${formatNumber(district.pct_perdida_prom, '%')}.`
             : 'No hay registros DRA asociados; no se imputan métricas de exposición.'}
         </p>
-        <p className="mt-2 text-xs text-slate-600">Cultivos vulnerables: {district.cultivos_vulnerables.join(', ') || 'No especificados'}</p>
+        <p className="mt-2 text-xs text-slate-400">Cultivos vulnerables: {district.cultivos_vulnerables.join(', ') || 'No especificados'}</p>
       </section>
       <section className="mb-5">
         <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold"><ShieldAlert className="h-4 w-4 text-amber-300" /> Acción recomendada</h3>
-        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-          <p className="text-sm leading-5 text-slate-700">{district.accion_recomendada}</p>
-          <ol className="mt-3 space-y-2 text-xs leading-5 text-slate-600">
-            {district.protocolo_finca.map(({ ventana, accion }) => <li key={ventana}><strong className="text-slate-800">{ventana}:</strong> {accion}</li>)}
+        <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3">
+          <p className="text-sm leading-5 text-slate-300">{district.accion_recomendada}</p>
+          <ol className="mt-3 space-y-2 text-xs leading-5 text-slate-400">
+            {district.protocolo_finca.map(({ ventana, accion }) => <li key={ventana}><strong className="text-slate-200">{ventana}:</strong> {accion}</li>)}
           </ol>
         </div>
       </section>
-      <Link to={predictionLink} className="flex min-h-10 items-center justify-center gap-2 rounded-xl bg-cyan-700 px-4 py-2 text-sm font-bold text-white transition hover:bg-cyan-800">
+      <Link to={predictionLink} className="flex min-h-10 items-center justify-center gap-2 rounded-xl bg-cyan-600 px-4 py-2 text-sm font-bold text-slate-950 transition hover:bg-cyan-500">
         <Thermometer className="h-4 w-4" /> Abrir simulador predictivo
       </Link>
     </aside>
@@ -749,14 +741,14 @@ function DistrictDrawer({
 
 function StationDrawer({ station, onClose }: { station: MapStation; onClose: () => void }) {
   return (
-    <aside className="absolute inset-y-0 right-0 z-[1002] w-full overflow-y-auto border-l border-slate-200 bg-white/95 p-4 text-slate-900 shadow-2xl backdrop-blur-xl sm:w-[390px]">
+    <aside className="absolute inset-y-0 right-0 z-[1002] w-full overflow-y-auto border-l border-white/10 bg-slate-950/95 p-4 text-slate-100 shadow-2xl backdrop-blur-xl sm:w-[390px]">
       <div className="mb-5 flex items-start justify-between gap-3">
         <div>
           <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-cyan-700">Estación SENAMHI</p>
           <h2 className="mt-1 text-xl font-bold">{station.nombre}</h2>
           <p className="mt-1 text-xs text-slate-500">{station.distrito}, {station.provincia} · {station.altitud_msnm} m s. n. m.</p>
         </div>
-        <button type="button" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900" onClick={onClose} aria-label="Cerrar estación"><X className="h-5 w-5" /></button>
+        <button type="button" className="rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-white" onClick={onClose} aria-label="Cerrar estación"><X className="h-5 w-5" /></button>
       </div>
       <div className="grid grid-cols-2 gap-2">
         <Metric label="Tmin observada" value={station.tmin_actual_c} unit="°C" />
@@ -766,14 +758,14 @@ function StationDrawer({ station, onClose }: { station: MapStation; onClose: () 
         <Metric label="SPI-3" value={station.spi3} unit="" />
         <Metric label="Días secos" value={station.dias_secos_consecutivos} unit="d" />
       </div>
-      <p className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">Última observación válida: {station.fecha_obs ?? 'Sin observaciones'}</p>
+      <p className="mt-3 rounded-xl border border-white/10 bg-white/[0.04] p-3 text-xs text-slate-400">Última observación válida: {station.fecha_obs ?? 'Sin observaciones'}</p>
       <h3 className="mb-2 mt-5 text-sm font-semibold">Pronóstico de heladas</h3>
       <div className="space-y-2">
         {(['+1d', '+2d', '+3d'] as const).map((horizon) => (
-          <div key={horizon} className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+          <div key={horizon} className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.04] p-3 text-xs">
             <span className="font-semibold">{horizon}</span>
-            <span className="text-slate-700">{formatNumber(station.pronostico[horizon].tmin_estimada_c, '°C')} · {formatNumber(station.pronostico[horizon].probabilidad_helada_pct, '%')}</span>
-            <span className="text-slate-600">{station.pronostico[horizon].nivel_riesgo}</span>
+            <span className="text-slate-300">{formatNumber(station.pronostico[horizon].tmin_estimada_c, '°C')} · {formatNumber(station.pronostico[horizon].probabilidad_helada_pct, '%')}</span>
+            <span className="text-slate-400">{station.pronostico[horizon].nivel_riesgo}</span>
           </div>
         ))}
       </div>
@@ -783,9 +775,9 @@ function StationDrawer({ station, onClose }: { station: MapStation; onClose: () 
 
 function Metric({ label, value, unit }: { label: string; value: number | null; unit: string }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2">
+    <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2">
       <p className="text-[10px] text-slate-500">{label}</p>
-      <p className="mt-1 text-sm font-semibold text-slate-900">{formatNumber(value, unit)}</p>
+      <p className="mt-1 font-mono text-sm font-semibold tabular-nums text-slate-100">{formatNumber(value, unit)}</p>
     </div>
   )
 }
@@ -802,13 +794,14 @@ function activeRange(samples: RasterSample[], variable: WeatherVariable): [numbe
 }
 
 export default function Mapa() {
+  const [searchParams] = useSearchParams()
   const [data, setData] = useState<MapResponse | null>(null)
   const [geoData, setGeoData] = useState<DistrictCollection | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
   const [variable, setVariable] = useState<WeatherVariable>('temperature')
-  const [basemap, setBasemap] = useState<Basemap>('light')
+  const [basemap, setBasemap] = useState<Basemap>('dark')
   const [timelineIndex, setTimelineIndex] = useState(OBSERVED_INDEX)
   const [playing, setPlaying] = useState(false)
   const [controlsOpen, setControlsOpen] = useState(true)
@@ -918,6 +911,28 @@ export default function Mapa() {
     setSelectedProvince(province)
     setSearch(province)
   }
+  useEffect(() => {
+    if (!data || !geoData) return
+    const stationId = searchParams.get('estacion')
+    if (stationId) {
+      const station = data.estaciones.find((item) => item.estacion_id === stationId)
+      if (station) {
+        setSelectedStationId(station.estacion_id)
+        setSelectedKey(null)
+        setSelectedProvince(null)
+        setSearch(station.nombre)
+      }
+      return
+    }
+    const districtName = searchParams.get('distrito')
+    if (!districtName) return
+    const provinceName = searchParams.get('provincia')
+    const feature = geoData.features.find((item) =>
+      item.properties.distrito_norm.localeCompare(districtName, 'es-PE', { sensitivity: 'base' }) === 0
+      && (!provinceName || item.properties.provincia_norm.localeCompare(provinceName, 'es-PE', { sensitivity: 'base' }) === 0),
+    )
+    if (feature) chooseFeature(feature)
+  }, [data, geoData, searchParams])
   const closeDrawer = () => {
     setSelectedKey(null)
     setSelectedStationId(null)
@@ -954,15 +969,15 @@ export default function Mapa() {
   }, [])
 
   if (loading && !data) {
-    return <div className="flex h-full items-center justify-center bg-slate-50 text-sm text-slate-600" aria-busy="true"><Activity className="mr-3 h-5 w-5 animate-pulse text-cyan-700" />Cargando capas y telemetría de Ayacucho…</div>
+    return <div className="flex h-full items-center justify-center bg-[#090D16] text-sm text-slate-300" aria-busy="true"><Activity className="mr-3 h-5 w-5 animate-pulse text-cyan-400" />Cargando capas y telemetría de Ayacucho…</div>
   }
   if (error || !data || !geoData || !bounds) {
     return (
-      <div className="flex h-full items-center justify-center bg-slate-50 p-4 text-slate-900">
+      <div className="flex h-full items-center justify-center bg-[#090D16] p-4 text-slate-100">
         <GlassPanel className="max-w-lg p-6">
           <h1 className="text-lg font-bold">No se pudo cargar el visor</h1>
-          <p className="mt-2 text-sm text-slate-600">{error ?? 'No se recibió la información del mapa.'}</p>
-          <button type="button" className="mt-4 rounded-xl bg-cyan-700 px-4 py-2 text-sm font-bold text-white" onClick={() => { setError(null); setLoading(true); setReloadToken((token) => token + 1) }}>Reintentar</button>
+          <p className="mt-2 text-sm text-slate-400">{error ?? 'No se recibió la información del mapa.'}</p>
+          <button type="button" className="mt-4 rounded-xl bg-cyan-600 px-4 py-2 text-sm font-bold text-slate-950" onClick={() => { setError(null); setLoading(true); setReloadToken((token) => token + 1) }}>Reintentar</button>
         </GlassPanel>
       </div>
     )
@@ -984,19 +999,19 @@ export default function Mapa() {
   ]
 
   return (
-    <section className="relative h-full w-full select-none overflow-hidden bg-slate-100 text-slate-900" aria-label="Laboratorio meteorológico de Ayacucho">
+    <section className="relative h-full w-full select-none overflow-hidden bg-[#090D16] text-slate-100" aria-label="Laboratorio meteorológico de Ayacucho">
       <style>{`
         .weather-station-icon { background: transparent; border: 0; overflow: visible; }
         .station-marker { position: relative; display: grid; width: 30px; height: 30px; place-items: center; border-radius: 9999px; background: color-mix(in srgb, var(--station-color) 28%, transparent); border: 1px solid color-mix(in srgb, var(--station-color) 70%, transparent); }
         .station-marker-alert::before { content: ''; position: absolute; inset: -5px; border: 1px solid var(--station-color); border-radius: 9999px; animation: station-pulse 1.8s ease-out infinite; }
         @keyframes station-pulse { 0% { transform: scale(.65); opacity: .8; } 100% { transform: scale(1.45); opacity: 0; } }
-        .station-marker-label { position: absolute; top: 50%; left: 36px; transform: translateY(-50%); padding: 2px 7px; border: 1px solid #cbd5e1; border-radius: 9999px; background: rgba(255,255,255,.95); color: #334155; font-size: 10px; font-weight: 600; line-height: 1.2; white-space: nowrap; box-shadow: 0 2px 8px rgba(15,23,42,.14); pointer-events: none; }
-        .weather-map-tooltip { background: rgba(255,255,255,.98); border: 1px solid #cbd5e1; border-radius: 10px; color: #1e293b; box-shadow: 0 10px 24px rgba(15,23,42,.18); }
-        .weather-map-tooltip::before { border-top-color: rgba(255,255,255,.98); }
+        .station-marker-label { position: absolute; top: 50%; left: 36px; transform: translateY(-50%); padding: 2px 7px; border: 1px solid rgba(255,255,255,.14); border-radius: 9999px; background: rgba(9,13,22,.92); color: #e2e8f0; font-size: 10px; font-weight: 600; line-height: 1.2; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.4); pointer-events: none; }
+        .weather-map-tooltip { background: rgba(9,13,22,.96); border: 1px solid rgba(255,255,255,.14); border-radius: 10px; color: #e2e8f0; box-shadow: 0 10px 24px rgba(0,0,0,.4); }
+        .weather-map-tooltip::before { border-top-color: rgba(9,13,22,.96); }
         @media (max-height: 700px) { .weather-controls-panel { max-height: calc(100vh - 24rem); } }
-        .map-control-button { display: grid; height: 34px; width: 36px; place-items: center; color: #334155; transition: background .15s ease; }
-        .map-control-button + .map-control-button { border-left: 1px solid #e2e8f0; }
-        .map-control-button:hover { background: #f1f5f9; }
+        .map-control-button { display: grid; height: 34px; width: 36px; place-items: center; color: #cbd5e1; transition: background .15s ease; }
+        .map-control-button + .map-control-button { border-left: 1px solid rgba(255,255,255,.1); }
+        .map-control-button:hover { background: rgba(255,255,255,.1); }
       `}</style>
       <MapContainer
         center={[-13.85, -74.25]}
@@ -1005,9 +1020,14 @@ export default function Mapa() {
         maxZoom={18}
         zoomControl={false}
         scrollWheelZoom
-        className="h-full w-full bg-slate-100"
+        className="h-full w-full bg-[#090D16]"
       >
-        <TileLayer url={basemaps[basemap].url} attribution={basemaps[basemap].attribution} maxZoom={basemaps[basemap].maxZoom} />
+        <TileLayer
+          url={basemaps[basemap].url}
+          attribution={basemaps[basemap].attribution}
+          maxZoom={basemaps[basemap].maxZoom}
+          eventHandlers={{ tileerror: () => { if (basemap !== 'dark') setBasemap('dark') } }}
+        />
         {basemaps[basemap].referenceUrl && (
           <TileLayer
             url={basemaps[basemap].referenceUrl}
@@ -1065,14 +1085,14 @@ export default function Mapa() {
           <GlassPanel className="weather-controls-panel max-h-[calc(100vh-15rem)] overflow-y-auto p-4">
             <div className="mb-3 flex items-center justify-between">
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-cyan-700">Visor agrometeorológico · Ayacucho</p>
+                <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-cyan-300">Visor agrometeorológico · Ayacucho</p>
                 <h1 className="mt-1 text-sm font-bold">Controles del mapa</h1>
               </div>
-              <button type="button" onClick={() => setControlsOpen(false)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900" aria-label="Contraer controles"><ChevronUp className="h-4 w-4" /></button>
+              <button type="button" onClick={() => setControlsOpen(false)} className="rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-white" aria-label="Contraer controles"><ChevronUp className="h-4 w-4" /></button>
             </div>
             <label className="mb-3 block text-[10px] font-semibold uppercase tracking-wider text-slate-500">
               Cartografía base
-              <select value={basemap} onChange={(event) => setBasemap(event.target.value as Basemap)} className="mt-1 block h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium normal-case tracking-normal text-slate-800">
+              <select value={basemap} onChange={(event) => setBasemap(event.target.value as Basemap)} className="mt-1 block h-9 w-full rounded-lg border border-white/10 bg-slate-900 px-2 text-xs font-medium normal-case tracking-normal text-slate-200">
                 {Object.entries(basemaps).map(([key, item]) => <option key={key} value={key}>{item.label}</option>)}
               </select>
             </label>
@@ -1082,7 +1102,7 @@ export default function Mapa() {
             </div>
             <div className="space-y-1">
               {mapVariables.map(({ id, label, icon: Icon }) => (
-                <label key={id} className={`flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs ${variable === id ? 'bg-cyan-50 text-cyan-900' : 'text-slate-700 hover:bg-slate-100'}`}>
+                <label key={id} className={`flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs ${variable === id ? 'bg-cyan-400/10 text-cyan-200' : 'text-slate-300 hover:bg-white/[0.06]'}`}>
                   <input type="radio" name="weather-variable" value={id} checked={variable === id} onChange={() => setVariable(id)} className="accent-cyan-400" />
                   <Icon className="h-3.5 w-3.5" />
                   {label}
@@ -1090,16 +1110,16 @@ export default function Mapa() {
                 </label>
               ))}
             </div>
-            <div className="my-3 border-t border-slate-200" />
-            <h2 className="mb-2 flex items-center gap-2 text-xs font-bold"><Layers3 className="h-3.5 w-3.5 text-cyan-700" /> Capas geoespaciales</h2>
+            <div className="my-3 border-t border-white/10" />
+            <h2 className="mb-2 flex items-center gap-2 text-xs font-bold"><Layers3 className="h-3.5 w-3.5 text-cyan-300" /> Capas geoespaciales</h2>
             <div className="space-y-2">
               <CheckControl checked={districtsVisible} onChange={setDistrictsVisible} label={`Límites distritales (${DISTRICT_COUNT})`} />
               <CheckControl checked={stationsVisible} onChange={setStationsVisible} label={`Estaciones SENAMHI (${data.estaciones.length})`} />
               <CheckControl checked={fogasaVisible} onChange={setFogasaVisible} label="Zonas elegibles FOGASA / SAC" />
             </div>
-            <div className="mt-4 border-t border-slate-200 pt-3">
+            <div className="mt-4 border-t border-white/10 pt-3">
               <div className="mb-2 flex items-center justify-between text-[10px] text-slate-500">
-                <span className="flex items-center gap-1.5 text-slate-700"><VariableIcon className="h-3.5 w-3.5 text-cyan-700" />{variableInfo.shortLabel} · {variableInfo.unit}</span>
+                <span className="flex items-center gap-1.5 text-slate-300"><VariableIcon className="h-3.5 w-3.5 text-cyan-300" />{variableInfo.shortLabel} · {variableInfo.unit}</span>
                 <span>{formatNumber(displayedRange[0])} — {formatNumber(displayedRange[1])}</span>
               </div>
               <div className="h-2 rounded-full" style={{ background: colorGradient(variable) }} />
@@ -1109,46 +1129,46 @@ export default function Mapa() {
             </div>
           </GlassPanel>
         ) : (
-          <button type="button" className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white/95 px-3 py-2 text-xs font-semibold text-slate-800 shadow-xl backdrop-blur-md" onClick={() => setControlsOpen(true)}>
-            <ChevronDown className="h-4 w-4 text-cyan-700" /> Controles
+          <button type="button" className="flex items-center gap-2 rounded-xl border border-white/10 bg-slate-950/90 px-3 py-2 text-xs font-semibold text-slate-200 shadow-xl backdrop-blur-md" onClick={() => setControlsOpen(true)}>
+            <ChevronDown className="h-4 w-4 text-cyan-300" /> Controles
           </button>
         )}
       </div>
 
       <div className="absolute right-3 top-[4.5rem] z-[1000] flex w-[min(31rem,calc(100vw-1.5rem))] flex-col items-end gap-2 sm:top-3">
         <GlassPanel className="flex w-full items-center gap-2 rounded-full px-3 py-2">
-          <Search className="h-4 w-4 shrink-0 text-cyan-700" />
+          <Search className="h-4 w-4 shrink-0 text-cyan-300" />
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Buscar distrito o provincia…"
-            className="min-w-0 flex-1 bg-transparent text-xs text-slate-800 outline-none placeholder:text-slate-500"
+            className="min-w-0 flex-1 bg-transparent text-xs text-slate-100 outline-none placeholder:text-slate-500"
             aria-label="Buscar distrito o provincia"
           />
-          {search && <button type="button" onClick={() => { setSearch(''); setSelectedProvince(null) }} aria-label="Limpiar búsqueda" className="text-slate-500 hover:text-slate-900"><X className="h-4 w-4" /></button>}
+          {search && <button type="button" onClick={() => { setSearch(''); setSelectedProvince(null) }} aria-label="Limpiar búsqueda" className="text-slate-500 hover:text-white"><X className="h-4 w-4" /></button>}
         </GlassPanel>
         {(results.features.length > 0 || results.provinces.length > 0) && search.trim() && (
           <GlassPanel className="max-h-44 w-full overflow-auto p-2">
-            {results.provinces.map((province) => <button key={`p-${province}`} type="button" className="block w-full rounded-lg px-2 py-1.5 text-left text-xs text-cyan-800 hover:bg-slate-100" onClick={() => chooseProvince(province)}>Provincia · {province}</button>)}
-            {results.features.map((feature) => <button key={districtKey(feature.properties.provincia_norm, feature.properties.distrito_norm)} type="button" className="block w-full rounded-lg px-2 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100" onClick={() => chooseFeature(feature)}>{feature.properties.distrito_norm} · {feature.properties.provincia_norm}</button>)}
+            {results.provinces.map((province) => <button key={`p-${province}`} type="button" className="block w-full rounded-lg px-2 py-1.5 text-left text-xs text-cyan-300 hover:bg-white/[0.06]" onClick={() => chooseProvince(province)}>Provincia · {province}</button>)}
+            {results.features.map((feature) => <button key={districtKey(feature.properties.provincia_norm, feature.properties.distrito_norm)} type="button" className="block w-full rounded-lg px-2 py-1.5 text-left text-xs text-slate-300 hover:bg-white/[0.06]" onClick={() => chooseFeature(feature)}>{feature.properties.distrito_norm} · {feature.properties.provincia_norm}</button>)}
           </GlassPanel>
         )}
-        <div className="flex max-w-full gap-1 overflow-x-auto rounded-full border border-slate-200 bg-white/90 p-1 text-[10px] shadow-xl backdrop-blur-md">
+        <div className="flex max-w-full gap-1 overflow-x-auto rounded-full border border-white/10 bg-slate-950/90 p-1 text-[10px] shadow-xl backdrop-blur-md">
           {([
             ['TODOS', `Todos ${data.resumen_regional.total_distritos}`],
             ['ALTO', `Alto ${riskCounts.ALTO}`],
             ['MODERADO', `Moderado ${riskCounts.MODERADO}`],
             ['BAJO', `Bajo ${riskCounts.BAJO}`],
           ] as Array<[RiskLevel, string]>).map(([level, label]) => (
-            <button key={level} type="button" onClick={() => setRiskFilter(level)} className={`whitespace-nowrap rounded-full px-3 py-1.5 font-semibold transition ${riskFilter === level ? 'bg-cyan-700 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>{label}</button>
+            <button key={level} type="button" onClick={() => setRiskFilter(level)} className={`whitespace-nowrap rounded-full px-3 py-1.5 font-semibold transition ${riskFilter === level ? 'bg-cyan-500 text-slate-950' : 'text-slate-400 hover:bg-white/[0.08]'}`}>{label}</button>
           ))}
         </div>
       </div>
 
       <div className="absolute bottom-[9.5rem] left-3 z-[1000] flex flex-col gap-2">
         <GlassPanel className="min-w-48 px-3 py-2">
-          <p className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-[0.18em] text-cyan-700"><Crosshair className="h-3 w-3" /> Telemetría HUD</p>
-          <p className="mt-1 font-mono text-[10px] text-slate-700">{cursor ? `Lat ${cursor.lat.toFixed(4)} · Lon ${cursor.lon.toFixed(4)}` : 'Mueva el cursor sobre el mapa'}</p>
+          <p className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-[0.18em] text-cyan-300"><Crosshair className="h-3 w-3" /> Telemetría HUD</p>
+          <p className="mt-1 font-mono text-[10px] tabular-nums text-slate-200">{cursor ? `Lat ${cursor.lat.toFixed(4)} · Lon ${cursor.lon.toFixed(4)}` : 'Mueva el cursor sobre el mapa'}</p>
           <p className="mt-1 max-w-56 truncate text-[10px] text-slate-500">{hoveredDistrict ? `${hoveredDistrict.distrito_norm} · ${hoveredDistrict.provincia_norm}` : 'Distrito: —'}</p>
         </GlassPanel>
       </div>
@@ -1157,17 +1177,17 @@ export default function Mapa() {
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="text-xs font-bold text-slate-900">{formattedDate}</span>
-              <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold tracking-wide ${activeStep?.es_pronostico ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800'}`}>
+              <span className="font-mono text-xs font-bold tabular-nums text-slate-100">{formattedDate}</span>
+              <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold tracking-wide ${activeStep?.es_pronostico ? 'bg-amber-400/10 text-amber-300' : 'bg-emerald-400/10 text-emerald-300'}`}>
                 {activeStep?.es_pronostico ? 'PRONÓSTICO IA' : 'OBSERVADO OMM'}
               </span>
               {activeStep?.mae_c !== null && activeStep?.mae_c !== undefined && <span className="text-[9px] text-slate-500">±{numberFormat.format(activeStep.mae_c)} °C</span>}
             </div>
-            <p className="mt-0.5 text-[10px] text-slate-600">{activeStep?.etiqueta} · {activeStep?.es_pronostico ? 'Extra Trees + SENAMHI/Open-Meteo' : 'Observación histórica de estación'}</p>
+            <p className="mt-0.5 text-[10px] text-slate-400">{activeStep?.etiqueta} · {activeStep?.es_pronostico ? 'Extra Trees + SENAMHI/Open-Meteo' : 'Observación histórica de estación'}</p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            <button type="button" onClick={() => setTimelineIndex(OBSERVED_INDEX)} className="hidden rounded-lg px-2 py-1.5 text-[10px] font-semibold text-slate-600 hover:bg-slate-100 sm:inline-flex" title="Volver a Hoy"><TimerReset className="mr-1 h-3.5 w-3.5" />Hoy</button>
-            <button type="button" onClick={() => setPlaying((value) => !value)} className="grid h-9 w-9 place-items-center rounded-full bg-cyan-700 text-white transition hover:bg-cyan-800" aria-label={playing ? 'Pausar reproducción' : 'Iniciar reproducción'}>
+            <button type="button" onClick={() => setTimelineIndex(OBSERVED_INDEX)} className="hidden rounded-lg px-2 py-1.5 text-[10px] font-semibold text-slate-400 hover:bg-white/10 sm:inline-flex" title="Volver a Hoy"><TimerReset className="mr-1 h-3.5 w-3.5" />Hoy</button>
+            <button type="button" onClick={() => setPlaying((value) => !value)} className="grid h-9 w-9 place-items-center rounded-full bg-cyan-500 text-slate-950 transition hover:bg-cyan-400" aria-label={playing ? 'Pausar reproducción' : 'Iniciar reproducción'}>
               {playing ? <Pause className="h-4 w-4" /> : <Play className="ml-0.5 h-4 w-4" />}
             </button>
           </div>
@@ -1184,7 +1204,7 @@ export default function Mapa() {
         />
         <div className="mt-1 flex justify-between gap-1">
           {quickSteps.map(({ index, label }) => (
-            <button key={label} type="button" onClick={() => setTimelineIndex(index)} className={`rounded px-1 text-[9px] ${timelineIndex === index ? 'font-bold text-cyan-800' : 'text-slate-500 hover:text-slate-800'}`}>{label}</button>
+            <button key={label} type="button" onClick={() => setTimelineIndex(index)} className={`rounded px-1 text-[9px] ${timelineIndex === index ? 'font-bold text-cyan-300' : 'text-slate-500 hover:text-slate-200'}`}>{label}</button>
           ))}
         </div>
       </GlassPanel>
@@ -1192,13 +1212,13 @@ export default function Mapa() {
       {selectedDistrict && <DistrictDrawer district={selectedDistrict} station={data.estaciones.find((station) => station.estacion_id === selectedDistrict.estacion_id)} timeline={timeline} onClose={closeDrawer} />}
       {selectedStation && <StationDrawer station={selectedStation} onClose={closeDrawer} />}
 
-      <div className="pointer-events-none absolute bottom-[9.5rem] right-3 z-[999] hidden items-center gap-1 rounded-full border border-slate-200 bg-white/90 px-3 py-1.5 text-[9px] text-slate-600 shadow-md backdrop-blur sm:flex">
+      <div className="pointer-events-none absolute bottom-[9.5rem] right-3 z-[999] hidden items-center gap-1 rounded-full border border-white/10 bg-slate-950/85 px-3 py-1.5 text-[9px] text-slate-400 shadow-md backdrop-blur sm:flex">
         <Wind className="h-3 w-3" /> SPI-3 · ASIS / FAO-56
       </div>
-      <div className="pointer-events-none absolute bottom-[12rem] right-3 z-[999] hidden rounded-full border border-slate-200 bg-white/90 px-3 py-1.5 text-[9px] text-slate-600 shadow-md backdrop-blur sm:block">
+      <div className="pointer-events-none absolute bottom-[12rem] right-3 z-[999] hidden rounded-full border border-white/10 bg-slate-950/85 px-3 py-1.5 text-[9px] text-slate-400 shadow-md backdrop-blur sm:block">
         <MapPin className="mr-1 inline h-3 w-3" />IGN / OCHA ROLAC · 114 polígonos + 2 puntos referenciales
       </div>
-      {loading && data && <div className="absolute right-4 top-28 z-[1001] rounded-full border border-slate-200 bg-white/95 px-3 py-2 text-[10px] text-slate-700 shadow-md"><Activity className="mr-2 inline h-3 w-3 animate-pulse text-cyan-700" />Actualizando datos</div>}
+      {loading && data && <div className="absolute right-4 top-28 z-[1001] rounded-full border border-white/10 bg-slate-950/90 px-3 py-2 text-[10px] text-slate-300 shadow-md"><Activity className="mr-2 inline h-3 w-3 animate-pulse text-cyan-300" />Actualizando datos</div>}
     </section>
   )
 }

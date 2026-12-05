@@ -13,8 +13,10 @@ import {
   LayoutDashboard,
   Map,
   Menu,
+  Moon,
   Search,
   Sprout,
+  Sun,
   ThermometerSun,
   Wheat,
   X,
@@ -58,6 +60,9 @@ export default function AppLayout() {
   const [open, setOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [theme, setTheme] = useState<'light' | 'dark'>(() =>
+    document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
+  )
   const [apiStatus, setApiStatus] = useState<'checking' | 'online' | 'offline'>('checking')
   const location = useLocation()
   const pageTitle = location.pathname === '/prediccion'
@@ -83,6 +88,17 @@ export default function AppLayout() {
     setOpen(false)
   }, [location.pathname])
 
+  const toggleTheme = () => {
+    const nextTheme = theme === 'light' ? 'dark' : 'light'
+    document.documentElement.dataset.theme = nextTheme
+    setTheme(nextTheme)
+    try {
+      localStorage.setItem('agroalerta-theme', nextTheme)
+    } catch (cause) {
+      console.warn('No se pudo guardar la preferencia de tema.', cause)
+    }
+  }
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase() === 'k') {
@@ -101,19 +117,19 @@ export default function AppLayout() {
     <div className="min-h-screen bg-app">
       {open && (
         <button
-          className="fixed inset-0 z-30 bg-black/70 backdrop-blur-sm lg:hidden"
+          className="fixed inset-0 z-30 bg-slate-950/30 lg:hidden"
           onClick={() => setOpen(false)}
           aria-label="Cerrar menú de navegación"
         />
       )}
 
       <aside
-        className={`app-sidebar fixed inset-y-0 left-0 z-40 flex w-sidebar flex-col border-r border-white/[0.08] bg-[#0B0F19] text-content shadow-elevated transition-all duration-200 lg:shadow-none ${
+        className={`app-sidebar fixed inset-y-0 left-0 z-40 flex w-sidebar flex-col border-r border-border bg-surface text-content transition-all duration-200 ${
           open ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         } ${collapsed ? 'lg:w-sidebar-collapsed' : 'lg:w-sidebar'}`}
       >
-        <div className="flex h-14 shrink-0 items-center gap-3 border-b border-white/[0.08] px-3.5">
-          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
+        <div className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-3.5">
+          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
             <Sprout className="h-4.5 w-4.5" strokeWidth={1.8} />
           </div>
           <div className={`min-w-0 ${collapsed ? 'lg:hidden' : ''}`}>
@@ -121,14 +137,14 @@ export default function AppLayout() {
             <p className="mt-0.5 text-[10px] text-muted">Ayacucho · Perú</p>
           </div>
           <button
-            className="ml-auto rounded-lg p-2 text-muted transition hover:bg-white/10 hover:text-content lg:hidden"
+          className="ml-auto rounded-lg p-2 text-muted transition hover:bg-elevated hover:text-content lg:hidden"
             onClick={() => setOpen(false)}
             aria-label="Cerrar menú"
           >
             <X className="h-4 w-4" />
           </button>
           <button
-            className="ml-auto hidden rounded-lg p-2 text-muted transition hover:bg-white/10 hover:text-content lg:inline-flex"
+            className="ml-auto hidden rounded-lg p-2 text-muted transition hover:bg-elevated hover:text-content lg:inline-flex"
             onClick={() => setCollapsed((value) => !value)}
             aria-label={collapsed ? 'Expandir menú' : 'Contraer menú'}
             title={collapsed ? 'Expandir menú' : 'Contraer menú'}
@@ -140,7 +156,7 @@ export default function AppLayout() {
         <nav aria-label="Navegación principal" className="flex-1 space-y-6 overflow-y-auto px-2.5 py-5">
           {navigation.map(({ section, links }) => (
             <section key={section}>
-              <h2 className={`mb-2 px-2.5 text-[9px] font-semibold uppercase tracking-[0.17em] text-slate-500 ${collapsed ? 'lg:hidden' : ''}`}>
+              <h2 className={`mb-2 px-2.5 text-[9px] font-semibold uppercase tracking-[0.17em] text-muted ${collapsed ? 'lg:hidden' : ''}`}>
                 {section}
               </h2>
               <div className="space-y-1">
@@ -157,7 +173,7 @@ export default function AppLayout() {
                       } ${
                         isActive
                           ? 'bg-primary/10 font-semibold text-primary before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-primary'
-                          : 'text-slate-400 hover:bg-white/[0.06] hover:text-content'
+                          : 'text-secondary hover:bg-elevated hover:text-content'
                       }`
                     }
                   >
@@ -170,16 +186,16 @@ export default function AppLayout() {
           ))}
         </nav>
 
-        <div className={`border-t border-white/[0.08] px-3.5 py-3.5 ${collapsed ? 'lg:px-2' : ''}`}>
+        <div className={`border-t border-border px-3.5 py-3.5 ${collapsed ? 'lg:px-2' : ''}`}>
           <div className={`flex items-center gap-2 text-[10px] text-muted ${collapsed ? 'lg:justify-center' : ''}`} title={collapsed ? 'Telemetría agrometeorológica' : undefined}>
-            <Activity className="h-3.5 w-3.5 shrink-0 text-emerald-400" strokeWidth={1.8} />
+            <Activity className="h-3.5 w-3.5 shrink-0 text-primary" strokeWidth={1.8} />
             <span className={collapsed ? 'lg:hidden' : ''}>Monitoreo regional activo</span>
           </div>
         </div>
       </aside>
 
       <div className={`min-h-screen transition-[padding] duration-200 ${collapsed ? 'lg:pl-sidebar-collapsed' : 'lg:pl-sidebar'}`}>
-        <header className="app-topbar sticky top-0 z-20 h-14 border-b border-white/[0.08] bg-app/95 backdrop-blur-xl">
+        <header className="app-topbar sticky top-0 z-20 h-14 border-b border-border bg-app/95 backdrop-blur-xl">
           <div className="flex h-full items-center gap-3 px-3.5 sm:px-5 xl:px-6">
             <button
               className="rounded-lg p-2 text-secondary transition hover:bg-elevated lg:hidden"
@@ -191,34 +207,46 @@ export default function AppLayout() {
 
             <p className="min-w-0 truncate text-[11px] font-medium text-muted">
               <span className="text-secondary">AgroAlerta</span>
-              <span className="px-1.5 text-slate-600">/</span>
+              <span className="px-1.5 text-muted">/</span>
               <span className="text-content">{pageTitle}</span>
             </p>
 
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
-              className="ml-auto flex h-9 min-w-0 max-w-[25rem] flex-1 items-center gap-2 rounded-xl border border-white/[0.08] bg-surface px-3 text-left text-xs text-muted transition hover:border-white/15 hover:bg-elevated sm:ml-4"
+              className="ml-auto flex h-9 min-w-0 max-w-[25rem] flex-1 items-center gap-2 rounded-lg border border-border bg-surface px-3 text-left text-xs text-muted transition hover:bg-elevated sm:ml-4"
               aria-label="Buscar distrito o estación (Ctrl+K)"
             >
               <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-primary" />
               <span className="hidden truncate sm:inline">Buscar distrito o estación…</span>
               <span className="truncate sm:hidden">Buscar…</span>
-              <kbd className="ml-auto hidden shrink-0 items-center gap-0.5 rounded border border-white/10 px-1.5 py-0.5 font-mono text-[9px] text-muted md:inline-flex">
+              <kbd className="ml-auto hidden shrink-0 items-center gap-0.5 rounded border border-border px-1.5 py-0.5 font-mono text-[9px] text-muted md:inline-flex">
                 <Command className="h-2.5 w-2.5" /> K
               </kbd>
             </button>
 
-            <div className="flex shrink-0 items-center gap-2 rounded-full border border-white/[0.08] bg-surface px-2.5 py-1.5 text-[9px] text-secondary sm:px-3 sm:text-[10px]" aria-live="polite">
-              <span className={`h-1.5 w-1.5 rounded-full ${apiStatus === 'online' ? 'bg-emerald-400 shadow-[0_0_8px_#34D399]' : apiStatus === 'offline' ? 'bg-red-400' : 'animate-pulse bg-amber-400'}`} />
+            <div className="flex shrink-0 items-center gap-2 rounded-full border border-border bg-surface px-2.5 py-1.5 text-[9px] text-secondary sm:px-3 sm:text-[10px]" aria-live="polite">
+              <span className={`h-1.5 w-1.5 rounded-full ${apiStatus === 'online' ? 'bg-primary' : apiStatus === 'offline' ? 'bg-subtle' : 'animate-pulse bg-primary'}`} />
               <span className="hidden sm:inline">{apiStatus === 'online' ? 'API' : apiStatus === 'offline' ? 'API sin conexión' : 'API verificando'}</span>
-              <span className="hidden text-slate-600 md:inline">·</span>
-              <span className="hidden md:inline">116 distritos · OMM</span>
+              <span className="hidden text-muted md:inline">·</span>
+              <span className="hidden md:inline">Ayacucho</span>
             </div>
 
             <button
               type="button"
-              className="hidden rounded-xl border border-white/[0.08] p-2 text-secondary transition hover:bg-elevated sm:inline-flex"
+              onClick={toggleTheme}
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border bg-surface text-secondary transition hover:bg-elevated hover:text-content"
+              aria-label={theme === 'light' ? 'Activar tema oscuro' : 'Activar tema claro'}
+              title={theme === 'light' ? 'Tema oscuro' : 'Tema claro'}
+            >
+              {theme === 'light'
+                ? <Moon aria-hidden="true" className="h-4 w-4" strokeWidth={1.8} />
+                : <Sun aria-hidden="true" className="h-4 w-4" strokeWidth={1.8} />}
+            </button>
+
+            <button
+              type="button"
+              className="hidden rounded-lg border border-border p-2 text-secondary transition hover:bg-elevated sm:inline-flex"
               aria-label="Notificaciones"
               title="Notificaciones"
             >

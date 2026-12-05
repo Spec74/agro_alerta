@@ -59,6 +59,20 @@ describe('Dashboard', () => {
   it('muestra KPIs respaldados por la respuesta del backend', async () => {
     vi.spyOn(intelligenceApi, 'getDashboard').mockResolvedValueOnce(dashboardResponse)
     vi.spyOn(intelligenceApi, 'getMetricasModelos').mockResolvedValueOnce(modelMetricsResponse)
+    vi.spyOn(intelligenceApi, 'getDatasets').mockResolvedValueOnce([{
+      fuente: 'OPEN_METEO_FALLBACK',
+      fuentes_por_estacion: { SENAMHI_HISTORICO: 10, OPEN_METEO_FALLBACK: 2 },
+      origen_datos: 'DB',
+      estacion_id: '000664',
+      nombre: 'Wayllapampa',
+      altitud_msnm: 2470,
+      fecha_inicio: '2026-01-01',
+      fecha_fin: '2026-11-29',
+      total_dias_calendario: 333,
+      dias_validos_omm: 332,
+      completitud_pct: 99.7,
+      estandar_qc: 'WMO-No. 488',
+    }])
 
     render(
       <MemoryRouter>
@@ -72,23 +86,20 @@ describe('Dashboard', () => {
     expect(screen.getByText('17,925 registros diarios válidos')).toBeInTheDocument()
     expect(screen.getByText('ROC-AUC modelo +24h')).toBeInTheDocument()
     expect(screen.getByText('95.6')).toBeInTheDocument()
+    expect(screen.getByText('Fuente: SENAMHI · histórico · Open-Meteo · respaldo')).toBeInTheDocument()
     expect(screen.getByText('Métricas de validación del modelo')).toBeInTheDocument()
     expect(await screen.findByText('Verificado')).toBeInTheDocument()
     expect(screen.getByText('ROC-AUC LOCO: 0.842 · MAE +24h: ±1.18 °C')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Comportamiento térmico regional (últimos 14 días)' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Vigilancia de heladas (+24h)' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Cobertura de estaciones meteorológicas' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Estado de modelos y canalizaciones' })).toBeInTheDocument()
-    expect(screen.getAllByText('Wayllapampa')).toHaveLength(2)
+    expect(screen.getAllByText('Wayllapampa')).toHaveLength(1)
     expect(screen.getByText('Tmin estimada: 8.7 °C')).toBeInTheDocument()
-    expect(screen.getByText('2,470 m')).toBeInTheDocument()
-    expect(screen.getByText('s. n. m.')).toBeInTheDocument()
-    expect(screen.getAllByText('PACAYCASA · HUAMANGA')).toHaveLength(2)
-    const stationCard = screen.getByText('000664').closest('.station-card')
-    expect(stationCard?.textContent).toContain('Código SENAMHI')
-    expect(stationCard?.textContent).toContain('BAJO')
-    expect(stationCard?.textContent).toContain('8.7 °C')
-    expect(stationCard?.textContent).not.toContain('5%')
+    expect(screen.getAllByText('PACAYCASA · HUAMANGA')).toHaveLength(1)
+    const stationAlert = screen.getByText('Wayllapampa').closest('.alert-station-card')
+    expect(stationAlert?.textContent).toContain('BAJO')
+    expect(stationAlert?.textContent).toContain('8.7 °C')
+    expect(stationAlert?.textContent).toContain('5%')
     expect(screen.queryByRole('img', {
       name: 'Gráfico comparativo de probabilidad de helada a 24 horas por estación',
     })).not.toBeInTheDocument()
@@ -101,6 +112,7 @@ describe('Dashboard', () => {
       .mockRejectedValueOnce(new Error('API unavailable'))
       .mockResolvedValueOnce(dashboardResponse)
     vi.spyOn(intelligenceApi, 'getMetricasModelos').mockResolvedValue(modelMetricsResponse)
+    vi.spyOn(intelligenceApi, 'getDatasets').mockResolvedValue([])
 
     render(
       <MemoryRouter>

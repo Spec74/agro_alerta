@@ -26,6 +26,7 @@ export interface PrediccionIntegralResponse {
     provincia: string;
     distrito: string;
     estacion_referencia: string;
+    estacion_id: string;
     altitud_msnm: number;
     fecha_base: string;
     modo_simulacion?: boolean;
@@ -189,6 +190,30 @@ export interface ModelMetricsResponse {
   };
 }
 
+export interface DatasetSummary {
+  fuente: string
+  fuentes_por_estacion: Record<string, number>
+  origen_datos: string
+  estacion_id: string
+  nombre: string
+  altitud_msnm: number
+  fecha_inicio: string
+  fecha_fin: string
+  total_dias_calendario: number
+  dias_validos_omm: number
+  completitud_pct: number
+  estandar_qc: string
+}
+
+export function formatObservationSource(source: string): string {
+  const labels: Record<string, string> = {
+    SENAMHI_REAL: 'SENAMHI · observado',
+    SENAMHI_HISTORICO: 'SENAMHI · histórico',
+    OPEN_METEO_FALLBACK: 'Open-Meteo · respaldo',
+  }
+  return labels[source] ?? source
+}
+
 export const intelligenceApi = {
   getHealth: () => api.get<HealthResponse>("/health", { timeout: 5000 }).then((r) => r.data),
   getDashboard: () => api.get("/dashboard").then((r) => r.data),
@@ -209,7 +234,7 @@ export const intelligenceApi = {
     api.get<ModelMetricsResponse>("/prediccion/metricas").then((r) => r.data),
   getGestionAgricola: (provincia?: string) =>
     api.get("/gestion-agricola", { params: { provincia } }).then((r) => r.data),
-  getDatasets: () => api.get("/datasets").then((r) => r.data.datasets),
+  getDatasets: () => api.get<{ datasets: DatasetSummary[] }>("/datasets").then((r) => r.data.datasets),
   getUrlExportarCsv: (estacionId: string) =>
     `${api.defaults.baseURL}/reportes/exportar?estacion_id=${estacionId}`,
   getSyncStatus: () => api.get("/sync-status").then((r) => r.data),

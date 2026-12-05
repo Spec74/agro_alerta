@@ -7,9 +7,10 @@ type PageHeaderProps = {
   description?: string
   action?: ReactNode
   updatedAt?: string
+  source?: string
 }
 
-export function PageHeader({ eyebrow, title, description, action, updatedAt }: PageHeaderProps) {
+export function PageHeader({ eyebrow, title, description, action, updatedAt, source }: PageHeaderProps) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
@@ -17,12 +18,13 @@ export function PageHeader({ eyebrow, title, description, action, updatedAt }: P
         <h1 className="mt-1 font-display text-page font-semibold text-content">{title}</h1>
         {description && <p className="mt-1.5 max-w-3xl text-xs leading-5 text-muted">{description}</p>}
       </div>
-      {(action || updatedAt) && (
-        <div className="flex shrink-0 flex-wrap items-center gap-3">
-          {updatedAt && (
-            <span className="inline-flex items-center gap-1.5 text-[10px] text-muted">
-              <Clock3 aria-hidden="true" className="h-3.5 w-3.5" />
-              Actualización: {updatedAt}
+      {(action || updatedAt || source) && (
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          {(updatedAt || source) && (
+            <span className="text-[10px] leading-4 text-muted">
+              {updatedAt && <span className="inline-flex items-center gap-1.5"><Clock3 aria-hidden="true" className="h-3 w-3" />{updatedAt}</span>}
+              {updatedAt && source && <span className="px-1">·</span>}
+              {source && <span>Fuente: {source}</span>}
             </span>
           )}
           {action && <div className="flex items-center gap-2">{action}</div>}
@@ -135,7 +137,7 @@ export function MetricCard({
         <p className={`truncate text-[11px] uppercase tracking-wider ${labelClassName} text-muted`}>{label}</p>
         <Icon aria-hidden="true" className={`h-4 w-4 shrink-0 ${variableStyles[variable].split(' ').at(-1)}`} strokeWidth={1.7} />
       </div>
-      <p className="mt-1.5 flex items-baseline gap-1.5 truncate font-mono text-[28px] font-semibold leading-9 tabular-nums text-slate-50" title={value}>
+      <p className="mt-1.5 flex items-baseline gap-1.5 truncate font-mono text-[28px] font-semibold leading-9 tabular-nums text-content" title={value}>
         {numericValue ?? value}
         {unit && <span className="font-sans text-xs font-medium text-muted">{unit}</span>}
       </p>

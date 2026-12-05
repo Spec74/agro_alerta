@@ -6,7 +6,6 @@ import {
   ArrowRight,
   Database,
   MapPin,
-  Mountain,
   Radio,
   RefreshCw,
   ShieldCheck,
@@ -15,17 +14,22 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import {
-  Area,
-  AreaChart,
   CartesianGrid,
   Legend,
+  Line,
+  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts'
 import { MetricCard, PageHeader, Panel, StatusBadge } from '../components/ui'
-import { intelligenceApi, type ModelMetricsResponse } from '../services/intelligenceApi'
+import {
+  formatObservationSource,
+  intelligenceApi,
+  type DatasetSummary,
+  type ModelMetricsResponse,
+} from '../services/intelligenceApi'
 
 type DashboardData = {
   fecha_actualizacion: string
@@ -57,18 +61,17 @@ type DashboardData = {
   }>
 }
 
-const axisTick = { fontSize: 11, fill: '#94A3B8', fontWeight: 500, fontFamily: 'JetBrains Mono' }
-const numberFormat = new Intl.NumberFormat('en-US')
+const axisTick = { fontSize: 11, fill: 'var(--text-muted)', fontWeight: 500, fontFamily: 'Manrope' }
+const numberFormat = new Intl.NumberFormat('es-PE')
 const percentFormat = new Intl.NumberFormat('en-US', {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 })
 const tooltipStyle = {
-  background: '#0F172A',
-  border: '1px solid rgba(255,255,255,0.1)',
+  background: 'var(--bg-surface)',
+  border: '1px solid var(--border-color)',
   borderRadius: '10px',
-  color: '#E2E8F0',
-  boxShadow: '0 12px 24px -8px rgb(0 0 0 / 0.5)',
+  color: 'var(--text-content)',
   padding: '10px 12px',
 }
 
@@ -105,6 +108,7 @@ export default function Dashboard() {
   const [error, setError] = useState(false)
   const [modelMetrics, setModelMetrics] = useState<ModelMetricsResponse | null>(null)
   const [modelMetricsError, setModelMetricsError] = useState(false)
+  const [datasets, setDatasets] = useState<DatasetSummary[]>([])
 
   const loadDashboard = useCallback(async () => {
     setLoading(true)
@@ -142,12 +146,29 @@ export default function Dashboard() {
     }
   }, [])
 
+  useEffect(() => {
+    let active = true
+    intelligenceApi.getDatasets()
+      .then((response) => {
+        if (active) setDatasets(response)
+      })
+      .catch((cause) => {
+        console.error('No se pudo consultar la procedencia de las observaciones.', cause)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
   const pageHeader = (
     <div className="dashboard-page-header">
       <PageHeader
         eyebrow="Panel general · Ayacucho"
         title="Resumen agroclimático"
         description="Monitoreo regional consolidado, control de calidad de observaciones y alerta temprana de heladas."
+        source={Array.from(new Set(datasets.flatMap((dataset) => Object.keys(dataset.fuentes_por_estacion ?? {}))))
+          .map(formatObservationSource)
+          .join(' · ') || 'Consulta la procedencia por estación en Datasets'}
         updatedAt={
           data
             ? new Intl.DateTimeFormat('es-PE', {
@@ -298,17 +319,7 @@ export default function Dashboard() {
               aria-label="Gráfico regional de temperatura máxima y mínima de los últimos 14 días"
             >
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={serie_regional_14d} margin={{ top: 12, right: 12, left: -16, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="dashboard-tmax" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="var(--chart-temperature)" stopOpacity={0.24} />
-                      <stop offset="95%" stopColor="var(--chart-temperature)" stopOpacity={0.01} />
-                    </linearGradient>
-                    <linearGradient id="dashboard-tmin" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#0284C7" stopOpacity={0.2} />
-                      <stop offset="95%" stopColor="#0284C7" stopOpacity={0.01} />
-                    </linearGradient>
-                  </defs>
+                <LineChart data={serie_regional_14d} margin={{ top: 12, right: 12, left: -16, bottom: 0 }}>
                   <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="2 4" vertical={false} />
                   <XAxis
                     dataKey="fecha"
@@ -320,87 +331,36 @@ export default function Dashboard() {
                   <YAxis unit="°" axisLine={false} tickLine={false} tick={axisTick} domain={['auto', 'auto']} />
                   <Tooltip
                     contentStyle={tooltipStyle}
-                    labelStyle={{ color: '#CBD5E1', fontSize: 11, marginBottom: 4, fontFamily: 'JetBrains Mono' }}
+                    labelStyle={{ color: 'var(--text-secondary)', fontSize: 11, marginBottom: 4, fontFamily: 'Manrope' }}
                     formatter={(value, name) => [`${value ?? ''} °C`, String(name ?? '')]}
                   />
                   <Legend wrapperStyle={{ fontSize: 12 }} />
-                  <Area
+                  <Line
                     type="monotone"
                     dataKey="tmax_c"
-                    name="Tmax Promedio"
+                    name="Tmax (°C)"
                     stroke="var(--chart-temperature)"
                     strokeWidth={2.5}
-                    fill="url(#dashboard-tmax)"
+                    dot={{ r: 2 }}
+                    activeDot={{ r: 4 }}
+                    connectNulls={false}
                   />
-                  <Area
+                  <Line
                     type="monotone"
                     dataKey="tmin_c"
-                    name="Tmin Promedio"
-                    stroke="#0284C7"
+                    name="Tmin (°C)"
+                    stroke="var(--chart-secondary)"
                     strokeWidth={2.5}
-                    fill="url(#dashboard-tmin)"
+                    strokeDasharray="5 3"
+                    dot={{ r: 2 }}
+                    activeDot={{ r: 4 }}
+                    connectNulls={false}
                   />
-                </AreaChart>
+                </LineChart>
               </ResponsiveContainer>
             </div>
           </Panel>
 
-          <Panel
-            title={
-              <DashboardPanelHeading icon={MapPin} tone="coverage">
-                Cobertura de estaciones meteorológicas
-              </DashboardPanelHeading>
-            }
-            subtitle="Red estratégica altitudinal de Ayacucho (2 450 – 3 780 m s. n. m.)"
-            className="data-panel data-panel-map"
-            action={
-              <Link to="/mapa" className="text-xs font-semibold text-primary hover:underline">
-                Explorar distritos
-              </Link>
-            }
-          >
-            <div className="station-cards-grid grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3">
-              {ultimas_alertas.map((est, index) => (
-                <div
-                  key={est.estacion_id}
-                  className={`station-card station-card-${index} rounded-control border border-border bg-surface px-3.5 py-3.5`}
-                >
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="station-id">
-                      <span className="station-id-label">Código SENAMHI</span>
-                      <span className="station-id-value">{est.estacion_id}</span>
-                    </span>
-                    <span className="station-altitude">
-                      <span className="station-altitude-icon">
-                        <Mountain aria-hidden="true" className="h-3.5 w-3.5" />
-                      </span>
-                      <span className="station-altitude-copy">
-                        <span className="station-altitude-value">{numberFormat.format(est.altitud_msnm)} m</span>
-                        {' '}
-                        <span className="station-altitude-unit">s. n. m.</span>
-                      </span>
-                    </span>
-                  </div>
-                  <p className="station-name">{est.estacion_nombre}</p>
-                  <p className="station-location mt-1 flex items-start gap-1.5 text-xs text-muted">
-                    <MapPin aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-                    <span>{est.distrito} · {est.provincia}</span>
-                  </p>
-                  <div className="station-card-status">
-                    <p className="station-card-tmin">
-                      <ThermometerSun aria-hidden="true" className="h-3.5 w-3.5" />
-                      Tmin est. <strong>{est.tmin_pronosticada_24h_c} °C</strong>
-                    </p>
-                    <div className="station-card-risk">
-                      <StatusBadge status={getBadgeStatus(est.nivel_riesgo)}>
-                        {est.nivel_riesgo}
-                      </StatusBadge>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </Panel>
         </div>
 
         <div className="dashboard-panel-column dashboard-panel-column-side">
@@ -410,7 +370,7 @@ export default function Dashboard() {
                 Vigilancia de heladas (+24h)
               </DashboardPanelHeading>
             }
-            subtitle="Probabilidad calibrada por estación meteorológica"
+            subtitle="Riesgo +24 h · red SENAMHI entre 2 470 y 3 490 m s. n. m."
             className="data-panel data-panel-alert"
             action={
               <Link to="/alertas" className="text-xs font-semibold text-primary hover:underline">
@@ -419,7 +379,13 @@ export default function Dashboard() {
             }
           >
             <div className="space-y-2">
-              {ultimas_alertas.map((al) => (
+              {ultimas_alertas.length === 0 ? (
+                <p className="rounded-control border border-border bg-surface p-4 text-sm text-muted">No hay estaciones con pronóstico disponible.</p>
+              ) : [...ultimas_alertas].sort((a, b) => {
+                const riskRank = { ALTO: 0, MODERADO: 1, BAJO: 2 }
+                return riskRank[a.nivel_riesgo] - riskRank[b.nivel_riesgo]
+                  || b.probabilidad_24h_pct - a.probabilidad_24h_pct
+              }).map((al) => (
                 <div
                   key={al.estacion_id}
                   className="alert-station-card flex items-center justify-between gap-3 rounded-control border border-border bg-surface px-3 py-2.5"

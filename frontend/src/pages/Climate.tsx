@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   CloudRain,
   Download,
@@ -14,13 +14,19 @@ import {
   BarChart,
   CartesianGrid,
   Legend,
+  Line,
+  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts'
 import { MetricCard, PageHeader, Panel } from '../components/ui'
-import { intelligenceApi } from '../services/intelligenceApi'
+import {
+  formatObservationSource,
+  intelligenceApi,
+  type DatasetSummary,
+} from '../services/intelligenceApi'
 
 type MonitoreoResponse = {
   estacion: {
@@ -65,13 +71,12 @@ const ESTACIONES_AYACUCHO = [
 ]
 
 const chartMargin = { top: 8, right: 12, left: -20, bottom: 0 }
-const axisTick = { fontSize: 11, fill: '#94A3B8', fontWeight: 500, fontFamily: 'JetBrains Mono' }
+const axisTick = { fontSize: 11, fill: 'var(--text-muted)', fontWeight: 500, fontFamily: 'Manrope' }
 const tooltipStyle = {
-  background: '#0F172A',
-  border: '1px solid rgba(255,255,255,0.1)',
+  background: 'var(--bg-surface)',
+  border: '1px solid var(--border-color)',
   borderRadius: '10px',
-  color: '#E2E8F0',
-  boxShadow: '0 12px 24px -8px rgb(0 0 0 / 0.5)',
+  color: 'var(--text-content)',
   padding: '10px 12px',
 }
 
@@ -94,18 +99,44 @@ export default function Climate() {
   const [dias, setDias] = useState(30)
   const [data, setData] = useState<MonitoreoResponse | null>(null)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(false)
+  const [sources, setSources] = useState<DatasetSummary[]>([])
+  const [activeTab, setActiveTab] = useState<'temperatura' | 'lluvia' | 'humedad' | 'sequía'>('temperatura')
+  const [page, setPage] = useState(0)
+
+  const loadData = useCallback(async () => {
+    setLoading(true)
+    setError(false)
+    try {
+      setData(await intelligenceApi.getMonitoreo(estacionId, dias))
+      setPage(0)
+    } catch (cause) {
+      console.error('No se pudo cargar la serie meteorológica.', cause)
+      setError(true)
+    } finally {
+      setLoading(false)
+    }
+  }, [estacionId, dias])
 
   useEffect(() => {
-    setLoading(true)
-    intelligenceApi
-      .getMonitoreo(estacionId, dias)
-      .then((res) => setData(res))
-      .finally(() => setLoading(false))
-  }, [estacionId, dias])
+    void loadData()
+  }, [loadData])
+
+  useEffect(() => {
+    let active = true
+    intelligenceApi.getDatasets()
+      .then((response) => {
+        if (active) setSources(response)
+      })
+      .catch((cause) => console.error('No se pudo consultar la fuente de la serie.', cause))
+    return () => {
+      active = false
+    }
+  }, [])
 
   const controlesCabecera = (
     <div className="flex flex-wrap items-center gap-2">
-      <div className="flex flex-wrap gap-1 rounded-xl border border-white/[0.08] bg-surface p-1" role="group" aria-label="Seleccionar estación meteorológica">
+      <div className="flex flex-wrap gap-1 rounded-lg border border-border bg-surface p-1" role="group" aria-label="Seleccionar estación meteorológica">
         {ESTACIONES_AYACUCHO.map((est) => (
           <button
             key={est.id}
@@ -120,7 +151,7 @@ export default function Climate() {
         ))}
       </div>
 
-      <div className="flex gap-1 rounded-xl border border-white/[0.08] bg-surface p-1" role="group" aria-label="Seleccionar ventana temporal">
+      <div className="flex gap-1 rounded-lg border border-border bg-surface p-1" role="group" aria-label="Seleccionar ventana temporal">
         {[14, 30, 90].map((period) => (
           <button
             key={period}
@@ -151,15 +182,24 @@ export default function Climate() {
     return (
       <div className="space-y-6">
         <PageHeader
-          eyebrow="Monitoreo · SENAMHI"
+          eyebrow="Monitoreo climático"
           title="Monitoreo climático"
-          description="Series diarias e índices mensuales validados bajo estándares WMO-No. 488."
+          description="Observaciones diarias e indicadores de la estación seleccionada."
+          source="Procedencia por estación en el catálogo de Datasets"
           action={controlesCabecera}
         />
-        <Panel title="Cargando serie meteorológica..." subtitle="Consultando registros validados">
+        <Panel title={error ? 'No se pudo cargar la serie' : 'Cargando serie meteorológica...'} subtitle={error ? 'Revisa la conexión e inténtalo nuevamente.' : 'Consultando registros disponibles'}>
           <div className="flex items-center justify-center py-14 text-secondary">
-            <Loader2 className="mr-2 h-5 w-5 animate-spin text-primary" />
-            Obteniendo observaciones diarias de la estación {estacionId}...
+            {error ? (
+              <button type="button" onClick={() => void loadData()} className="inline-flex min-h-10 items-center gap-2 rounded-control bg-primary px-4 py-2 text-sm font-semibold text-white">
+                Reintentar
+              </button>
+            ) : (
+              <>
+                <Loader2 className="mr-2 h-5 w-5 animate-spin text-primary" />
+                Obteniendo observaciones de la estación {estacionId}...
+              </>
+            )}
           </div>
         </Panel>
       </div>
@@ -205,14 +245,24 @@ export default function Climate() {
     ...idx,
     periodo: `${idx.campana.slice(2)} M${String(idx.mes).padStart(2, '0')}`,
   }))
+  const pageSize = 10
+  const pageCount = Math.max(1, Math.ceil(serie_diaria.length / pageSize))
+  const paginatedRows = [...serie_diaria]
+    .reverse()
+    .slice(page * pageSize, (page + 1) * pageSize)
 
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow={`Estación ${estacion.estacion_id} · ${estacion.provincia}`}
         title={`Monitoreo climático — ${estacion.nombre}`}
-        description={`Ubicación: ${estacion.distrito}, ${estacion.provincia} (${estacion.altitud} m s. n. m.) · Control de calidad WMO-No. 488`}
-        updatedAt={serie_diaria.at(-1)?.fecha ?? 'SENAMHI'}
+        description={`Ubicación: ${estacion.distrito}, ${estacion.provincia} (${estacion.altitud} m s. n. m.)`}
+        updatedAt={serie_diaria.at(-1)?.fecha ?? 'Fecha no disponible'}
+        source={sources.find((dataset) => dataset.estacion_id === estacion.estacion_id)
+          ? Object.keys(sources.find((dataset) => dataset.estacion_id === estacion.estacion_id)?.fuentes_por_estacion ?? {})
+            .map(formatObservationSource)
+            .join(' · ')
+          : 'Procedencia por estación en Datasets'}
         action={controlesCabecera}
       />
 
@@ -222,8 +272,27 @@ export default function Climate() {
         ))}
       </section>
 
-      <section className="grid gap-5 xl:grid-cols-2">
-        <Panel
+      <section aria-label="Gráficos climáticos">
+        <div className="mb-3 flex max-w-full gap-1 overflow-x-auto border-b border-border" role="tablist" aria-label="Variable climática">
+          {([
+            ['temperatura', 'Temperatura'],
+            ['lluvia', 'Lluvia'],
+            ['humedad', 'Humedad'],
+            ['sequía', 'Sequía'],
+          ] as const).map(([tab, label]) => (
+            <button
+              key={tab}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab}
+              onClick={() => setActiveTab(tab)}
+              className={`min-h-10 shrink-0 border-b-2 px-3 text-xs font-semibold transition ${activeTab === tab ? 'border-primary text-primary' : 'border-transparent text-secondary hover:text-content'}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {activeTab === 'temperatura' && <Panel
           title="Temperatura extrema diaria (Tmax y Tmin)"
           subtitle={`Últimos ${serie_diaria.length} días válidos · °C`}
           className="data-panel data-panel-temperature"
@@ -232,17 +301,7 @@ export default function Climate() {
             label="Gráfico de temperatura máxima y mínima diaria"
             tone="border-temperature/30 bg-gradient-to-br from-temperature/[0.06] via-surface to-surface"
           >
-            <AreaChart data={serie_diaria} margin={chartMargin}>
-              <defs>
-                <linearGradient id="climate-tmax" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="var(--chart-temperature)" stopOpacity={0.2} />
-                  <stop offset="95%" stopColor="var(--chart-temperature)" stopOpacity={0.01} />
-                </linearGradient>
-                <linearGradient id="climate-tmin" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#38BDF8" stopOpacity={0.2} />
-                  <stop offset="95%" stopColor="#38BDF8" stopOpacity={0.01} />
-                </linearGradient>
-              </defs>
+            <LineChart data={serie_diaria} margin={chartMargin}>
               <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="2 4" vertical={false} />
               <XAxis
                 dataKey="fecha"
@@ -257,27 +316,30 @@ export default function Climate() {
                 formatter={(value, name) => [`${value ?? ''} °C`, String(name ?? '')]}
               />
               <Legend wrapperStyle={{ fontSize: 12 }} />
-              <Area
+              <Line
                 type="monotone"
                 dataKey="tmax_c"
                 name="Tmax (°C)"
                 stroke="var(--chart-temperature)"
                 strokeWidth={2.2}
-                fill="url(#climate-tmax)"
+                dot={{ r: 2 }}
+                connectNulls={false}
               />
-              <Area
+              <Line
                 type="monotone"
                 dataKey="tmin_c"
                 name="Tmin (°C)"
-                stroke="#38BDF8"
+                stroke="var(--chart-secondary)"
                 strokeWidth={2.2}
-                fill="url(#climate-tmin)"
+                strokeDasharray="5 3"
+                dot={{ r: 2 }}
+                connectNulls={false}
               />
-            </AreaChart>
+            </LineChart>
           </ChartFrame>
-        </Panel>
+        </Panel>}
 
-        <Panel
+        {activeTab === 'lluvia' && <Panel
           title="Precipitación diaria"
           subtitle="Acumulado diario · mm"
           className="data-panel data-panel-precipitation"
@@ -289,7 +351,7 @@ export default function Climate() {
             <BarChart data={serie_diaria} margin={chartMargin}>
               <defs>
                 <linearGradient id="climate-precipitation" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#60A5FA" />
+                  <stop offset="0%" stopColor="var(--chart-secondary)" />
                   <stop offset="100%" stopColor="var(--chart-precipitation)" />
                 </linearGradient>
               </defs>
@@ -315,9 +377,9 @@ export default function Climate() {
               />
             </BarChart>
           </ChartFrame>
-        </Panel>
+        </Panel>}
 
-        <Panel
+        {activeTab === 'humedad' && <Panel
           title="Humedad relativa diaria"
           subtitle="Porcentaje diario observado · %"
           className="data-panel data-panel-humidity"
@@ -329,8 +391,8 @@ export default function Climate() {
             <AreaChart data={serie_diaria} margin={chartMargin}>
               <defs>
                 <linearGradient id="climate-humidity" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="var(--chart-humidity)" stopOpacity={0.18} />
-                  <stop offset="95%" stopColor="var(--chart-humidity)" stopOpacity={0} />
+                  <stop offset="5%" stopColor="var(--chart-secondary)" stopOpacity={0.18} />
+                  <stop offset="95%" stopColor="var(--chart-secondary)" stopOpacity={0} />
                 </linearGradient>
               </defs>
               <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="2 4" vertical={false} />
@@ -347,15 +409,15 @@ export default function Climate() {
                 type="monotone"
                 dataKey="hr_pct"
                 name="Humedad (%)"
-                stroke="var(--chart-humidity)"
+                stroke="var(--chart-secondary)"
                 strokeWidth={2.2}
                 fill="url(#climate-humidity)"
               />
             </AreaChart>
           </ChartFrame>
-        </Panel>
+        </Panel>}
 
-        <Panel
+        {activeTab === 'sequía' && <Panel
           title="Índices mensuales de sequía y heladas (WMO-No. 1203)"
           subtitle="Últimos 12 meses válidos · Días secos consecutivos (CDD) y días de helada"
           className="data-panel"
@@ -376,25 +438,25 @@ export default function Climate() {
               <Bar
                 dataKey="dias_secos_consecutivos"
                 name="Días Secos Consec. (CDD)"
-                fill="#D97706"
+                fill="var(--color-watch)"
                 radius={[4, 4, 0, 0]}
                 maxBarSize={22}
               />
               <Bar
                 dataKey="dias_helada_0c"
                 name="Días Helada (≤0°C)"
-                fill="#38BDF8"
+                fill="var(--chart-secondary)"
                 radius={[4, 4, 0, 0]}
                 maxBarSize={22}
               />
             </BarChart>
           </ChartFrame>
-        </Panel>
+        </Panel>}
       </section>
 
       <Panel
         title={`Registros diarios validados — ${estacion.nombre}`}
-        subtitle="Ordenados del día más reciente al más antiguo (Estándar WMO-No. 488)"
+        subtitle={`Página ${page + 1} de ${pageCount} · ${serie_diaria.length} registros`}
       >
         <div className="max-h-96 overflow-auto">
           <table className="w-full min-w-[560px] text-left text-sm">
@@ -408,7 +470,7 @@ export default function Climate() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {[...serie_diaria].reverse().map((row, index) => (
+              {paginatedRows.map((row, index) => (
                 <tr key={row.fecha} className={index % 2 === 0 ? 'bg-surface' : 'bg-app/60'}>
                   <th scope="row" className="px-3 py-2.5 font-medium tabular-nums text-content">
                     {row.fecha}
@@ -429,6 +491,16 @@ export default function Climate() {
               ))}
             </tbody>
           </table>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <details className="text-xs text-muted">
+            <summary className="cursor-pointer font-semibold text-secondary">Metodología y control de calidad</summary>
+            <p className="mt-1 max-w-2xl leading-5">Las observaciones se presentan según el control de calidad WMO-No. 488. La procedencia por fuente está resumida en el catálogo de Datasets; el servicio de monitoreo no expone la fuente individual de cada día.</p>
+          </details>
+          <div className="flex items-center gap-2">
+            <button type="button" disabled={page === 0} onClick={() => setPage((current) => Math.max(0, current - 1))} className="min-h-9 rounded-control border border-border px-3 text-xs font-semibold text-secondary disabled:opacity-40">Anterior</button>
+            <button type="button" disabled={page + 1 >= pageCount} onClick={() => setPage((current) => Math.min(pageCount - 1, current + 1))} className="min-h-9 rounded-control border border-border px-3 text-xs font-semibold text-secondary disabled:opacity-40">Siguiente</button>
+          </div>
         </div>
       </Panel>
     </div>

@@ -40,7 +40,7 @@ export class RouteErrorBoundary extends Component<Props, State> {
             <button
               type="button"
               onClick={() => this.setState({ error: null })}
-              className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-3.5 py-2 text-sm font-semibold text-slate-950 transition hover:bg-primary-hover"
+              className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-primary-hover"
             >
               <RefreshCw aria-hidden="true" className="h-4 w-4" />
               Reintentar

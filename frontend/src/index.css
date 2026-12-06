@@ -3,36 +3,44 @@
 @tailwind utilities;
 
 :root {
-  --bg-canvas: #f7f9fc;
+  --bg-canvas: #f6f7f4;
   --bg-surface: #ffffff;
-  --bg-elevated: #eef2f7;
-  --border-color: #dce3eb;
-  --border-hairline: #e5eaf0;
-  --text-content: #172033;
-  --text-secondary: #475569;
-  --text-muted: #64748b;
-  --text-subtle: #94a3b8;
-  --color-primary: #2563eb;
-  --color-primary-hover: #1d4ed8;
-  --color-primary-soft: #eaf1ff;
-  --color-success: #15803d;
-  --color-success-soft: #e9f7ee;
-  --color-watch: #b45309;
-  --color-watch-soft: #fff5df;
-  --color-danger: #b91c1c;
-  --color-danger-soft: #feecec;
-  --accent-cyan: #2563eb;
-  --accent-emerald: #15803d;
-  --accent-amber: #b45309;
-  --accent-coral: #2563eb;
-  --chart-temperature: #2563eb;
-  --chart-secondary: #60a5fa;
-  --chart-grid: #e2e8f0;
-  --chart-muted: #64748b;
+  --bg-elevated: #eef0eb;
+  --border-color: #e2e6df;
+  --border-hairline: #eaede7;
+  --text-content: #202820;
+  --text-secondary: #4e584f;
+  --text-muted: #737d73;
+  --text-subtle: #929b91;
+  --color-primary: #557458;
+  --color-primary-hover: #456348;
+  --color-primary-soft: #edf3eb;
+  --color-success: #4f7655;
+  --color-success-soft: #edf4ed;
+  --color-watch: #a87536;
+  --color-watch-soft: #f8f1e6;
+  --color-danger: #b6534c;
+  --color-danger-soft: #f8eeec;
+  --accent-cyan: #557458;
+  --accent-emerald: #557458;
+  --accent-amber: #a87536;
+  --accent-coral: #b6534c;
+  --chart-temperature: #557458;
+  --chart-secondary: #9aa98e;
+  --chart-precipitation: #4e7d68;
+  --chart-humidity: #6f8fa5;
+  --chart-wind: #8b7ba8;
+  --chart-frost: #8ca2b5;
+  --chart-grid: #e6e9e3;
+  --chart-muted: #737d73;
+  --glass-bg: rgb(255 255 255 / 0.72);
+  --glass-border: rgb(255 255 255 / 0.58);
+  --glass-blur: 18px;
+  --glass-shadow: 0 10px 30px rgb(32 40 32 / 0.07);
   --map-panel: rgb(255 255 255 / 0.96);
-  --map-border: #dce3eb;
-  --map-text: #172033;
-  --map-muted: #64748b;
+  --map-border: #e2e6df;
+  --map-text: #202820;
+  --map-muted: #737d73;
   --font-display: 'Manrope', ui-sans-serif, system-ui, sans-serif;
   --font-sans: 'Manrope', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'Manrope', ui-sans-serif, system-ui, sans-serif;
@@ -40,37 +48,49 @@
 }
 
 :root[data-theme='dark'] {
-  --bg-canvas: #101722;
-  --bg-surface: #182230;
-  --bg-elevated: #202d3d;
-  --border-color: #344255;
-  --border-hairline: #2a3748;
-  --text-content: #edf3fa;
-  --text-secondary: #c1ccda;
-  --text-muted: #9aa9bb;
-  --text-subtle: #718198;
-  --color-primary: #60a5fa;
-  --color-primary-hover: #93c5fd;
-  --color-primary-soft: #1c3554;
-  --color-success: #4ade80;
-  --color-success-soft: #183728;
-  --color-watch: #fbbf24;
-  --color-watch-soft: #3b3018;
-  --color-danger: #f87171;
-  --color-danger-soft: #402327;
-  --accent-cyan: #60a5fa;
-  --accent-emerald: #4ade80;
-  --accent-amber: #fbbf24;
-  --accent-coral: #60a5fa;
-  --chart-temperature: #60a5fa;
-  --chart-secondary: #93c5fd;
-  --chart-grid: #344255;
-  --chart-muted: #9aa9bb;
-  --map-panel: rgb(24 34 48 / 0.96);
-  --map-border: #344255;
-  --map-text: #edf3fa;
-  --map-muted: #9aa9bb;
+  --bg-canvas: #141914;
+  --bg-surface: #1b211b;
+  --bg-elevated: #252d25;
+  --border-color: #303a30;
+  --border-hairline: #293229;
+  --text-content: #e8ece6;
+  --text-secondary: #bdc6bb;
+  --text-muted: #929d90;
+  --text-subtle: #6f7c6d;
+  --color-primary: #a1b99d;
+  --color-primary-hover: #b7cbb2;
+  --color-primary-soft: #29372a;
+  --color-success: #9db99b;
+  --color-success-soft: #263528;
+  --color-watch: #d4ae72;
+  --color-watch-soft: #3a3225;
+  --color-danger: #df8c81;
+  --color-danger-soft: #3b2927;
+  --accent-cyan: #a1b99d;
+  --accent-emerald: #9db99b;
+  --accent-amber: #d4ae72;
+  --accent-coral: #df8c81;
+  --chart-temperature: #a1b99d;
+  --chart-secondary: #71896d;
+  --chart-precipitation: #89b39f;
+  --chart-humidity: #91aabd;
+  --chart-wind: #b1a2c8;
+  --chart-frost: #adc1d1;
+  --chart-grid: #303a30;
+  --chart-muted: #929d90;
+  --glass-bg: rgb(27 33 27 / 0.72);
+  --glass-border: rgb(255 255 255 / 0.08);
+  --glass-blur: 18px;
+  --glass-shadow: 0 12px 32px rgb(0 0 0 / 0.18);
+  --map-panel: rgb(27 33 27 / 0.96);
+  --map-border: #303a30;
+  --map-text: #e8ece6;
+  --map-muted: #929d90;
   color-scheme: dark;
+}
+
+:root[data-theme='dark'] .app-topbar {
+  background: rgb(20 25 20 / 0.72);
 }
 
 * {
@@ -86,6 +106,10 @@ html {
 body {
   @apply m-0 min-h-screen bg-app font-sans text-content antialiased;
   font-variant-numeric: tabular-nums;
+  background-image:
+    radial-gradient(circle at 12% 8%, rgb(85 116 88 / 0.08), transparent 18rem),
+    radial-gradient(circle at 92% 24%, rgb(168 117 54 / 0.055), transparent 16rem);
+  background-attachment: fixed;
 }
 
 body,
@@ -130,10 +154,11 @@ select:focus-visible {
 }
 
 .data-panel {
-  border-color: var(--border-hairline);
-  border-radius: 0.5rem;
-  background: var(--bg-surface);
-  box-shadow: none;
+  border: 1px solid var(--glass-border);
+  border-radius: 0.875rem;
+  background: var(--glass-bg);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(var(--glass-blur));
 }
 
 .data-panel > div:first-child {
@@ -152,23 +177,7 @@ select:focus-visible {
 .data-panel-alert,
 .data-panel-map,
 .data-panel-activity {
-  border-top: 1px solid var(--border-hairline);
-}
-
-.data-panel-temperature {
-  border-top-color: var(--accent-coral);
-}
-
-.data-panel-alert {
-  border-top-color: var(--accent-amber);
-}
-
-.data-panel-map {
-  border-top-color: var(--accent-emerald);
-}
-
-.data-panel-activity {
-  border-top-color: var(--accent-cyan);
+  border-top: 0;
 }
 
 .data-panel-precipitation,
@@ -250,14 +259,37 @@ select:focus-visible {
 }
 
 .metric-card {
-  min-height: 7rem;
-  border-color: var(--border-hairline);
-  background: var(--bg-surface);
-  box-shadow: none;
+  min-height: 7.25rem;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(var(--glass-blur));
+}
+
+.metric-card::before {
+  display: none;
+}
+
+.app-sidebar {
+  border-right: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  box-shadow: 10px 0 30px rgb(32 40 32 / 0.04);
+  backdrop-filter: blur(24px);
+}
+
+.app-topbar {
+  border: 0;
+  background: rgb(246 247 244 / 0.72);
+  box-shadow: 0 10px 24px rgb(32 40 32 / 0.035);
+  backdrop-filter: blur(24px);
+}
+
+.dashboard-page-header {
+  padding-bottom: 0.25rem;
 }
 
 .metric-card > div > div > p:first-child {
-  color: #94a3b8;
+  color: var(--text-subtle);
   font-size: 0.6875rem;
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -280,7 +312,7 @@ select:focus-visible {
 }
 
 .metric-card > p:last-child {
-  color: #94a3b8;
+  color: var(--text-subtle);
   font-size: 0.6875rem;
   line-height: 1rem;
 }
@@ -359,7 +391,7 @@ select:focus-visible {
 
 .station-id-label,
 .station-altitude-unit {
-  color: #94a3b8;
+  color: var(--text-subtle);
   font-size: 0.5625rem;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -419,7 +451,7 @@ select:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  color: #94a3b8;
+  color: var(--text-subtle);
   font-size: 0.625rem;
   white-space: nowrap;
 }
@@ -524,6 +556,16 @@ select:focus-visible {
   color: var(--color-primary);
 }
 
+.pipeline-state-0 {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.pipeline-state-1 {
+  background: var(--color-watch-soft);
+  color: var(--color-watch);
+}
+
 .pipeline-state {
   flex-shrink: 0;
   border-radius: 9999px;
@@ -579,30 +621,6 @@ select:focus-visible {
 .report-sheet h4,
 .report-sheet strong {
   color: #172033;
-}
-
-html[data-theme='light'] .weather-map-root .text-slate-100,
-html[data-theme='light'] .weather-map-root .text-slate-200,
-html[data-theme='light'] .weather-map-root .text-slate-300 {
-  color: var(--text-content);
-}
-
-html[data-theme='light'] .weather-map-root .text-slate-400,
-html[data-theme='light'] .weather-map-root .text-slate-500 {
-  color: var(--text-muted);
-}
-
-html[data-theme='light'] .weather-map-root .text-cyan-200,
-html[data-theme='light'] .weather-map-root .text-cyan-300 {
-  color: var(--color-primary);
-}
-
-html[data-theme='light'] .weather-map-root .text-emerald-300 {
-  color: var(--color-success);
-}
-
-html[data-theme='light'] .weather-map-root .text-amber-300 {
-  color: #92400e;
 }
 
 @media (min-width: 1280px) {

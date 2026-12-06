@@ -117,14 +117,14 @@ export default function AppLayout() {
     <div className="min-h-screen bg-app">
       {open && (
         <button
-          className="fixed inset-0 z-30 bg-slate-950/30 lg:hidden"
+          className="fixed inset-0 z-30 bg-content/20 backdrop-blur-sm lg:hidden"
           onClick={() => setOpen(false)}
           aria-label="Cerrar menú de navegación"
         />
       )}
 
       <aside
-        className={`app-sidebar fixed inset-y-0 left-0 z-40 flex w-sidebar flex-col border-r border-border bg-surface text-content transition-all duration-200 ${
+        className={`app-sidebar fixed inset-y-0 left-0 z-40 flex w-sidebar flex-col border-r border-border bg-surface/70 text-content transition-all duration-200 backdrop-blur-2xl ${
           open ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         } ${collapsed ? 'lg:w-sidebar-collapsed' : 'lg:w-sidebar'}`}
       >
@@ -195,7 +195,7 @@ export default function AppLayout() {
       </aside>
 
       <div className={`min-h-screen transition-[padding] duration-200 ${collapsed ? 'lg:pl-sidebar-collapsed' : 'lg:pl-sidebar'}`}>
-        <header className="app-topbar sticky top-0 z-20 h-14 border-b border-border bg-app/95 backdrop-blur-xl">
+        <header className="app-topbar sticky top-0 z-20 h-14 border-b-0 bg-app/60 backdrop-blur-2xl">
           <div className="flex h-full items-center gap-3 px-3.5 sm:px-5 xl:px-6">
             <button
               className="rounded-lg p-2 text-secondary transition hover:bg-elevated lg:hidden"

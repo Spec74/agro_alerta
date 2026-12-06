@@ -25,6 +25,7 @@ export default {
       boxShadow: {
         panel: '0 1px 3px rgb(15 23 42 / 0.06)',
         elevated: '0 8px 24px rgb(15 23 42 / 0.12)',
+        glass: 'var(--glass-shadow)',
       },
       colors: {
         primary: 'var(--color-primary)',
@@ -48,10 +49,10 @@ export default {
         danger: 'var(--color-danger)',
         'danger-soft': 'var(--color-danger-soft)',
         temperature: 'var(--chart-temperature)',
-        precipitation: 'var(--chart-secondary)',
-        humidity: 'var(--chart-secondary)',
-        wind: 'var(--chart-secondary)',
-        frost: 'var(--chart-secondary)',
+        precipitation: 'var(--chart-precipitation)',
+        humidity: 'var(--chart-humidity)',
+        wind: 'var(--chart-wind)',
+        frost: 'var(--chart-frost)',
         'chart-grid': 'var(--chart-grid)',
       },
     },

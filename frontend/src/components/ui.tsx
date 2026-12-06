@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ButtonHTMLAttributes, ReactNode } from 'react'
 import { Clock3, Download, Info, type LucideIcon } from 'lucide-react'
 
 type PageHeaderProps = {
@@ -53,7 +53,7 @@ type PanelProps = {
 
 export function SurfacePanel({ title, subtitle, action, children, className = '' }: PanelProps) {
   return (
-    <section className={`min-w-0 rounded-xl border border-white/[0.08] bg-surface p-4 shadow-panel sm:p-5 ${className}`}>
+    <section className={`min-w-0 rounded-panel border border-white/40 bg-surface/70 p-4 shadow-glass backdrop-blur-xl sm:p-5 ${className}`}>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="font-display text-sm font-semibold text-content">{title}</h2>
@@ -111,16 +111,6 @@ const variableStyles = {
   watch: 'bg-watch-soft text-watch',
 }
 
-const metricAccentStyles = {
-  temperature: 'before:bg-temperature',
-  precipitation: 'before:bg-precipitation',
-  humidity: 'before:bg-humidity',
-  wind: 'before:bg-wind',
-  frost: 'before:bg-frost',
-  primary: 'before:bg-primary',
-  watch: 'before:bg-watch',
-}
-
 export function MetricCard({
   label,
   labelClassName = 'font-medium',
@@ -132,7 +122,7 @@ export function MetricCard({
   const [, numericValue, unit] = value.match(/^(-?[\d.,]+)\s*(.*)$/) ?? []
 
   return (
-    <article className={`metric-card relative min-w-0 overflow-hidden rounded-xl border border-white/[0.08] bg-surface p-3.5 ${metricAccentStyles[variable]}`}>
+    <article className="metric-card relative min-w-0 overflow-hidden rounded-panel border border-white/40 bg-surface/70 p-3.5 shadow-glass backdrop-blur-xl">
       <div className="flex min-w-0 items-center justify-between gap-2">
         <p className={`truncate text-[11px] uppercase tracking-wider ${labelClassName} text-muted`}>{label}</p>
         <Icon aria-hidden="true" className={`h-4 w-4 shrink-0 ${variableStyles[variable].split(' ').at(-1)}`} strokeWidth={1.7} />
@@ -188,3 +178,26 @@ export function StatusPill({ children, status }: StatusBadgeProps) {
 }
 
 export const StatusBadge = StatusPill
+
+export const Badge = StatusPill
+
+type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: 'primary' | 'secondary' | 'ghost' | 'danger'
+}
+
+export function Button({ variant = 'primary', className = '', type = 'button', ...props }: ButtonProps) {
+  const variants = {
+    primary: 'bg-primary text-white hover:bg-primary-hover',
+    secondary: 'border border-border bg-surface text-content hover:bg-elevated',
+    ghost: 'text-secondary hover:bg-elevated hover:text-content',
+    danger: 'bg-danger text-white hover:opacity-90',
+  }
+
+  return (
+    <button
+      type={type}
+      className={`inline-flex min-h-9 items-center justify-center gap-2 rounded-control px-3.5 text-sm font-semibold transition duration-150 disabled:pointer-events-none disabled:opacity-50 ${variants[variant]} ${className}`}
+      {...props}
+    />
+  )
+}

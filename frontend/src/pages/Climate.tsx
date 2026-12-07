@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
+  CalendarDays,
   CloudRain,
   Download,
   Droplets,
   Loader2,
+  MapPin,
   Snowflake,
+  Sun,
   Thermometer,
 } from 'lucide-react'
 import {
@@ -136,29 +139,32 @@ export default function Climate() {
 
   const controlesCabecera = (
     <div className="flex flex-wrap items-center gap-2">
-      <div className="flex flex-wrap gap-1 rounded-lg border border-border bg-surface p-1" role="group" aria-label="Seleccionar estación meteorológica">
-        {ESTACIONES_AYACUCHO.map((est) => (
+      <div className="climate-station-selector flex flex-wrap gap-1.5 rounded-xl border border-border bg-surface p-1.5" role="group" aria-label="Seleccionar estación meteorológica">
+        {ESTACIONES_AYACUCHO.map((est, index) => (
           <button
             key={est.id}
             type="button"
             title={est.label}
             aria-pressed={estacionId === est.id}
+            data-active={estacionId === est.id}
+            className={`climate-station-option climate-station-option-${index}`}
             onClick={() => setEstacionId(est.id)}
-            className={`rounded-lg px-2.5 py-1.5 text-[10px] font-semibold transition ${estacionId === est.id ? 'bg-primary/15 text-primary' : 'text-secondary hover:bg-elevated hover:text-content'}`}
           >
+            <MapPin aria-hidden="true" className="h-3 w-3" />
             {est.label.split(' (')[0]}
           </button>
         ))}
       </div>
 
-      <div className="flex gap-1 rounded-lg border border-border bg-surface p-1" role="group" aria-label="Seleccionar ventana temporal">
+      <div className="climate-period-selector flex gap-1 rounded-xl border border-border bg-surface p-1" role="group" aria-label="Seleccionar ventana temporal">
         {[14, 30, 90].map((period) => (
           <button
             key={period}
             type="button"
             aria-pressed={dias === period}
+            data-active={dias === period}
             onClick={() => setDias(period)}
-            className={`rounded-lg px-2.5 py-1.5 text-[10px] font-semibold transition ${dias === period ? 'bg-primary/15 text-primary' : 'text-secondary hover:bg-elevated hover:text-content'}`}
+            className="climate-period-option"
           >
             {period}d
           </button>
@@ -170,7 +176,7 @@ export default function Climate() {
         download
         aria-label="Descargar serie CSV"
         title="Descargar registros validados en formato CSV"
-        className="inline-flex h-10 items-center gap-1.5 rounded-control border border-border bg-surface px-3 text-sm font-semibold text-primary shadow-sm transition hover:bg-app"
+        className="climate-download inline-flex h-10 items-center gap-1.5 rounded-control border border-border bg-surface px-3 text-sm font-semibold text-primary shadow-sm transition hover:bg-app"
       >
         <Download aria-hidden="true" className="h-4 w-4" />
         CSV
@@ -184,6 +190,7 @@ export default function Climate() {
         <PageHeader
           eyebrow="Monitoreo climático"
           title="Monitoreo climático"
+          icon={CloudRain}
           description="Observaciones diarias e indicadores de la estación seleccionada."
           source="Procedencia por estación en el catálogo de Datasets"
           action={controlesCabecera}
@@ -250,12 +257,14 @@ export default function Climate() {
   const paginatedRows = [...serie_diaria]
     .reverse()
     .slice(page * pageSize, (page + 1) * pageSize)
+  const maxPrecipitation = Math.max(1, ...serie_diaria.map((row) => row.pp_mm))
 
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow={`Estación ${estacion.estacion_id} · ${estacion.provincia}`}
         title={`Monitoreo climático — ${estacion.nombre}`}
+        icon={CloudRain}
         description={`Ubicación: ${estacion.distrito}, ${estacion.provincia} (${estacion.altitud} m s. n. m.)`}
         updatedAt={serie_diaria.at(-1)?.fecha ?? 'Fecha no disponible'}
         source={sources.find((dataset) => dataset.estacion_id === estacion.estacion_id)
@@ -266,34 +275,44 @@ export default function Climate() {
         action={controlesCabecera}
       />
 
-      <section aria-label="Indicadores climáticos" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section aria-label="Indicadores climáticos" className="climate-indicators-grid grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {indicators.map(({ label, value, detail, icon, variable }) => (
           <MetricCard key={label} label={label} value={value} detail={detail} icon={icon} variable={variable} />
         ))}
       </section>
 
       <section aria-label="Gráficos climáticos">
-        <div className="mb-3 flex max-w-full gap-1 overflow-x-auto border-b border-border" role="tablist" aria-label="Variable climática">
+        <div className="climate-variable-tabs mb-3 flex max-w-full gap-1 overflow-x-auto rounded-xl border border-border bg-surface p-1.5" role="tablist" aria-label="Variable climática">
           {([
-            ['temperatura', 'Temperatura'],
-            ['lluvia', 'Lluvia'],
-            ['humedad', 'Humedad'],
-            ['sequía', 'Sequía'],
-          ] as const).map(([tab, label]) => (
+            ['temperatura', 'Temperatura', Thermometer],
+            ['lluvia', 'Lluvia', CloudRain],
+            ['humedad', 'Humedad', Droplets],
+            ['sequía', 'Sequía', Sun],
+          ] as const).map(([tab, label, Icon]) => (
             <button
               key={tab}
               type="button"
               role="tab"
               aria-selected={activeTab === tab}
+              data-active={activeTab === tab}
+              data-variable={tab}
               onClick={() => setActiveTab(tab)}
-              className={`min-h-10 shrink-0 border-b-2 px-3 text-xs font-semibold transition ${activeTab === tab ? 'border-primary text-primary' : 'border-transparent text-secondary hover:text-content'}`}
+              className="climate-variable-tab"
             >
+              <span className="climate-variable-tab-icon" aria-hidden="true">
+                <Icon />
+              </span>
               {label}
             </button>
           ))}
         </div>
         {activeTab === 'temperatura' && <Panel
-          title="Temperatura extrema diaria (Tmax y Tmin)"
+          title={
+            <span className="climate-chart-title" data-variable="temperatura">
+              <span className="climate-chart-title-icon"><Thermometer aria-hidden="true" /></span>
+              <span>Temperatura extrema diaria (Tmax y Tmin)</span>
+            </span>
+          }
           subtitle={`Últimos ${serie_diaria.length} días válidos · °C`}
           className="data-panel data-panel-temperature"
         >
@@ -340,7 +359,12 @@ export default function Climate() {
         </Panel>}
 
         {activeTab === 'lluvia' && <Panel
-          title="Precipitación diaria"
+          title={
+            <span className="climate-chart-title" data-variable="lluvia">
+              <span className="climate-chart-title-icon"><CloudRain aria-hidden="true" /></span>
+              <span>Precipitación diaria</span>
+            </span>
+          }
           subtitle="Acumulado diario · mm"
           className="data-panel data-panel-precipitation"
         >
@@ -380,7 +404,12 @@ export default function Climate() {
         </Panel>}
 
         {activeTab === 'humedad' && <Panel
-          title="Humedad relativa diaria"
+          title={
+            <span className="climate-chart-title" data-variable="humedad">
+              <span className="climate-chart-title-icon"><Droplets aria-hidden="true" /></span>
+              <span>Humedad relativa diaria</span>
+            </span>
+          }
           subtitle="Porcentaje diario observado · %"
           className="data-panel data-panel-humidity"
         >
@@ -418,7 +447,12 @@ export default function Climate() {
         </Panel>}
 
         {activeTab === 'sequía' && <Panel
-          title="Índices mensuales de sequía y heladas (WMO-No. 1203)"
+          title={
+            <span className="climate-chart-title" data-variable="sequía">
+              <span className="climate-chart-title-icon"><Sun aria-hidden="true" /></span>
+              <span>Índices mensuales de sequía y heladas (WMO-No. 1203)</span>
+            </span>
+          }
           subtitle="Últimos 12 meses válidos · Días secos consecutivos (CDD) y días de helada"
           className="data-panel"
         >
@@ -458,34 +492,68 @@ export default function Climate() {
         title={`Registros diarios validados — ${estacion.nombre}`}
         subtitle={`Página ${page + 1} de ${pageCount} · ${serie_diaria.length} registros`}
       >
-        <div className="max-h-96 overflow-auto">
-          <table className="w-full min-w-[560px] text-left text-sm">
+        <div className="climate-records-table-wrap max-h-96 overflow-auto">
+          <table className="climate-records-table w-full min-w-[720px] text-left text-sm">
             <thead className="sticky top-0 border-b border-border bg-app text-xs uppercase tracking-wide text-secondary">
               <tr>
-                <th scope="col" className="px-3 py-3 font-semibold">Fecha</th>
-                <th scope="col" className="px-3 py-3 font-semibold">Tmin (°C)</th>
-                <th scope="col" className="px-3 py-3 font-semibold">Tmax (°C)</th>
-                <th scope="col" className="px-3 py-3 font-semibold">Precipitación</th>
-                <th scope="col" className="px-3 py-3 font-semibold">Humedad Relativa</th>
+                <th scope="col" className="px-3 py-3 font-semibold"><span className="climate-table-heading"><CalendarDays aria-hidden="true" />Fecha</span></th>
+                <th scope="col" className="px-3 py-3 font-semibold"><span className="climate-table-heading climate-table-heading-temperature"><Thermometer aria-hidden="true" />Tmin <small>°C</small></span></th>
+                <th scope="col" className="px-3 py-3 font-semibold"><span className="climate-table-heading climate-table-heading-temperature"><Thermometer aria-hidden="true" />Tmax <small>°C</small></span></th>
+                <th scope="col" className="px-3 py-3 font-semibold"><span className="climate-table-heading climate-table-heading-precipitation"><CloudRain aria-hidden="true" />Precipitación</span></th>
+                <th scope="col" className="px-3 py-3 font-semibold"><span className="climate-table-heading climate-table-heading-humidity"><Droplets aria-hidden="true" />Humedad relativa</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {paginatedRows.map((row, index) => (
-                <tr key={row.fecha} className={index % 2 === 0 ? 'bg-surface' : 'bg-app/60'}>
+                <tr key={row.fecha} className={`climate-record-row ${index % 2 === 0 ? 'bg-surface' : 'bg-app/60'}`}>
                   <th scope="row" className="px-3 py-2.5 font-medium tabular-nums text-content">
-                    {row.fecha}
+                    <span className="climate-table-date"><CalendarDays aria-hidden="true" />{row.fecha}</span>
                   </th>
-                  <td
-                    className={`px-3 py-2.5 tabular-nums font-semibold ${
-                      row.tmin_c <= 0 ? 'text-danger' : 'text-secondary'
-                    }`}
-                  >
-                    {row.tmin_c} °C
+                  <td className="px-3 py-2.5">
+                    <span className={`climate-table-value climate-table-temperature ${row.tmin_c <= 2 ? 'is-frost' : ''}`}>
+                      <Thermometer aria-hidden="true" />{row.tmin_c} <small>°C</small>
+                    </span>
                   </td>
-                  <td className="px-3 py-2.5 tabular-nums text-secondary">{row.tmax_c} °C</td>
-                  <td className="px-3 py-2.5 tabular-nums text-secondary">{row.pp_mm} mm</td>
-                  <td className="px-3 py-2.5 tabular-nums text-secondary">
-                    {row.hr_pct !== null ? `${row.hr_pct} %` : '—'}
+                  <td className="px-3 py-2.5">
+                    <span className="climate-table-value climate-table-temperature-max">
+                      <Thermometer aria-hidden="true" />{row.tmax_c} <small>°C</small>
+                    </span>
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <div className="climate-table-precipitation">
+                      <span className="climate-table-value climate-table-precipitation-value">
+                        <CloudRain aria-hidden="true" />{row.pp_mm} <small>mm</small>
+                      </span>
+                      <div
+                        className="climate-table-precipitation-meter"
+                        role="meter"
+                        aria-label={`Precipitación diaria ${row.fecha}`}
+                        aria-valuemin={0}
+                        aria-valuemax={maxPrecipitation}
+                        aria-valuenow={row.pp_mm}
+                      >
+                        <div style={{ width: `${(row.pp_mm / maxPrecipitation) * 100}%` }} />
+                      </div>
+                    </div>
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <div className="climate-table-humidity">
+                      <span className="climate-table-value climate-table-humidity-value">
+                        <Droplets aria-hidden="true" />{row.hr_pct !== null ? `${row.hr_pct}%` : '—'}
+                      </span>
+                      {row.hr_pct !== null && (
+                        <div
+                          className="climate-table-humidity-meter"
+                          role="meter"
+                          aria-label={`Humedad relativa ${row.fecha}`}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-valuenow={row.hr_pct}
+                        >
+                          <div style={{ width: `${Math.min(100, Math.max(0, row.hr_pct))}%` }} />
+                        </div>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

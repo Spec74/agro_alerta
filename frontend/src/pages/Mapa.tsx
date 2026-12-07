@@ -747,31 +747,31 @@ function DistrictDrawer({
 
 function StationDrawer({ station, onClose }: { station: MapStation; onClose: () => void }) {
   return (
-    <aside className="map-drawer absolute inset-y-0 right-0 z-[1002] w-full overflow-y-auto border-l border-white/10 bg-slate-950/95 p-4 text-slate-100 sm:w-[390px]">
+    <aside className="map-drawer absolute inset-y-0 right-0 z-[1002] w-full overflow-y-auto border-l p-4 sm:w-[390px]">
       <div className="mb-5 flex items-start justify-between gap-3">
         <div>
-          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-cyan-700">Estación SENAMHI</p>
-          <h2 className="mt-1 text-xl font-bold">{station.nombre}</h2>
-          <p className="mt-1 text-xs text-slate-500">{station.distrito}, {station.provincia} · {station.altitud_msnm} m s. n. m.</p>
+          <p className="map-drawer-eyebrow">Estación SENAMHI</p>
+          <h2 className="map-drawer-title">{station.nombre}</h2>
+          <p className="map-drawer-location">{station.distrito}, {station.provincia} · {station.altitud_msnm} m s. n. m.</p>
         </div>
-        <button type="button" className="rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-white" onClick={onClose} aria-label="Cerrar estación"><X className="h-5 w-5" /></button>
+        <button type="button" className="map-drawer-close" onClick={onClose} aria-label="Cerrar estación"><X className="h-5 w-5" /></button>
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <Metric label="Tmin observada" value={station.tmin_actual_c} unit="°C" />
-        <Metric label="Tmax observada" value={station.tmax_actual_c} unit="°C" />
-        <Metric label="Precipitación 24h" value={station.pp_24h_mm} unit="mm" />
-        <Metric label="Humedad relativa" value={station.hr_actual_pct} unit="%" />
-        <Metric label="SPI-3" value={station.spi3} unit="" />
-        <Metric label="Días secos" value={station.dias_secos_consecutivos} unit="d" />
+        <Metric label="Tmin observada" value={station.tmin_actual_c} unit="°C" tone="temperature" />
+        <Metric label="Tmax observada" value={station.tmax_actual_c} unit="°C" tone="temperature" />
+        <Metric label="Precipitación 24h" value={station.pp_24h_mm} unit="mm" tone="precipitation" />
+        <Metric label="Humedad relativa" value={station.hr_actual_pct} unit="%" tone="humidity" />
+        <Metric label="SPI-3" value={station.spi3} unit="" tone="drought" />
+        <Metric label="Días secos" value={station.dias_secos_consecutivos} unit="d" tone="risk" />
       </div>
-      <p className="mt-3 rounded-xl border border-white/10 bg-white/[0.04] p-3 text-xs text-slate-400">Última observación válida: {station.fecha_obs ?? 'Sin observaciones'}</p>
-      <h3 className="mb-2 mt-5 text-sm font-semibold">Pronóstico de heladas</h3>
+      <p className="map-drawer-note">Última observación válida: {station.fecha_obs ?? 'Sin observaciones'}</p>
+      <h3 className="map-drawer-section-title"><Snowflake aria-hidden="true" /> Pronóstico de heladas</h3>
       <div className="space-y-2">
         {(['+1d', '+2d', '+3d'] as const).map((horizon) => (
-          <div key={horizon} className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.04] p-3 text-xs">
-            <span className="font-semibold">{horizon}</span>
-            <span className="text-slate-300">{formatNumber(station.pronostico[horizon].tmin_estimada_c, '°C')} · {formatNumber(station.pronostico[horizon].probabilidad_helada_pct, '%')}</span>
-            <span className="text-slate-400">{station.pronostico[horizon].nivel_riesgo}</span>
+          <div key={horizon} className="map-forecast-row">
+            <span className="map-forecast-day">{horizon}</span>
+            <span className="map-forecast-values">{formatNumber(station.pronostico[horizon].tmin_estimada_c, '°C')} · {formatNumber(station.pronostico[horizon].probabilidad_helada_pct, '%')}</span>
+            <span className={`map-risk-chip map-risk-chip-${station.pronostico[horizon].nivel_riesgo.toLowerCase()}`}>{station.pronostico[horizon].nivel_riesgo}</span>
           </div>
         ))}
       </div>
@@ -779,11 +779,21 @@ function StationDrawer({ station, onClose }: { station: MapStation; onClose: () 
   )
 }
 
-function Metric({ label, value, unit }: { label: string; value: number | null; unit: string }) {
+function Metric({
+  label,
+  value,
+  unit,
+  tone = 'temperature',
+}: {
+  label: string
+  value: number | null
+  unit: string
+  tone?: 'temperature' | 'precipitation' | 'humidity' | 'drought' | 'risk'
+}) {
   return (
-    <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2">
-      <p className="text-[10px] text-slate-500">{label}</p>
-      <p className="mt-1 font-mono text-sm font-semibold tabular-nums text-slate-100">{formatNumber(value, unit)}</p>
+    <div className={`map-drawer-metric map-drawer-metric-${tone}`}>
+      <p className="map-drawer-metric-label">{label}</p>
+      <p className="map-drawer-metric-value">{formatNumber(value, unit)}</p>
     </div>
   )
 }
@@ -1129,14 +1139,19 @@ export default function Mapa() {
               </select>
             </label>
             <div className="mb-2 flex items-center justify-between">
-              <h2 className="text-xs font-bold">Campo meteorológico</h2>
+              <h2 className="weather-field-title text-xs font-extrabold">Campo meteorológico</h2>
               <CheckControl checked={fieldEnabled} onChange={setFieldEnabled} label="Activar" />
             </div>
             <div className="space-y-1">
               {mapVariables.map(({ id, label, icon: Icon }) => (
-                <label key={id} className={`flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs ${variable === id ? 'bg-cyan-400/10 text-cyan-200' : 'text-slate-300 hover:bg-white/[0.06]'}`}>
-                  <input type="radio" name="weather-variable" value={id} checked={variable === id} onChange={() => setVariable(id)} className="accent-cyan-400" />
-                  <Icon className="h-3.5 w-3.5" />
+                <label
+                  key={id}
+                  data-variable={id}
+                  data-active={variable === id}
+                  className="weather-variable-option flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs"
+                >
+                  <input type="radio" name="weather-variable" value={id} checked={variable === id} onChange={() => setVariable(id)} />
+                  <Icon className="h-4 w-4" />
                   {label}
                   {id === 'drought' && <span className="ml-auto text-[9px] text-slate-500">último SPI-3</span>}
                 </label>

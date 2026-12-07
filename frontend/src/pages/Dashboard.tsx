@@ -264,14 +264,14 @@ export default function Dashboard() {
           ? 'Estaciones con riesgo moderado o alto'
           : 'Sin estaciones con riesgo moderado o alto',
       icon: TriangleAlert,
-      variable: alertasActivas > 0 ? ('watch' as const) : ('primary' as const),
+      variable: 'watch' as const,
     },
     {
       label: 'ROC-AUC modelo +24h',
       value: `${(precisionAuc * 100).toFixed(1)} %`,
       detail: 'Extra Trees calibrado · pronóstico de heladas',
       icon: ShieldCheck,
-      variable: 'temperature' as const,
+      variable: 'wind' as const,
     },
   ]
 
@@ -314,7 +314,7 @@ export default function Dashboard() {
             }
           >
             <div
-              className="data-plot-frame h-64 min-w-0 overflow-hidden rounded-panel border border-border/70 bg-surface p-3 sm:h-72 sm:p-4"
+              className="data-plot-frame data-plot-frame-temperature h-64 min-w-0 overflow-hidden rounded-panel border border-border/70 bg-surface p-3 sm:h-72 sm:p-4"
               role="img"
               aria-label="Gráfico regional de temperatura máxima y mínima de los últimos 14 días"
             >
@@ -388,7 +388,7 @@ export default function Dashboard() {
               }).map((al) => (
                 <div
                   key={al.estacion_id}
-                  className="alert-station-card flex items-center justify-between gap-3 rounded-control border border-border bg-surface px-3 py-2.5"
+                  className={`alert-station-card alert-station-card-${getBadgeStatus(al.nivel_riesgo)} flex items-center justify-between gap-3 rounded-control border border-border bg-surface px-3 py-2.5`}
                 >
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold text-content">{al.estacion_nombre}</p>

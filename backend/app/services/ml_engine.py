@@ -82,6 +82,22 @@ def _vpd_kpa(tmin: Any, tmax: Any, humidity: Any) -> Optional[float]:
     return max(0.0, saturation_pressure * (1.0 - humidity_value / 100.0))
 
 
+def _dewpoint_c(tmin: Any, tmax: Any, humidity: Any) -> Optional[float]:
+    tmin_value = _safe_float(tmin, default=None)
+    tmax_value = _safe_float(tmax, default=None)
+    humidity_value = _safe_float(humidity, default=None)
+    if tmin_value is None or tmax_value is None or humidity_value is None:
+        return None
+    if not 0.0 < humidity_value <= 100.0:
+        return None
+
+    mean_temperature = (tmin_value + tmax_value) / 2.0
+    gamma = math.log(humidity_value / 100.0) + (
+        17.625 * mean_temperature / (243.04 + mean_temperature)
+    )
+    return 243.04 * gamma / (17.625 - gamma)
+
+
 def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     radius_km = 6371.0088
     phi1, phi2 = math.radians(lat1), math.radians(lat2)
@@ -233,6 +249,7 @@ class AgroIntelligenceEngine:
         tmin_override: Optional[float] = None,
         hr_override: Optional[float] = None,
     ) -> tuple[pd.DataFrame, pd.Series]:
+        estacion_id = str(estacion_id).zfill(6)
         est_row = self._get_station_row(estacion_id)
 
         df_st = (
@@ -280,7 +297,35 @@ class AgroIntelligenceEngine:
             df_st[f"{col}_roll7_mean"] = df_st[col].rolling(7, min_periods=1).mean()
             df_st[f"{col}_roll7_std"] = df_st[col].rolling(7, min_periods=1).std().fillna(0.0)
 
-        last_row = df_st.iloc[[-1]].bfill(axis=1).fillna(0.0)
+        df_st["dtr_c"] = df_st["rango_termico"]
+        df_st["punto_rocio_c"] = df_st["dewpoint_c"]
+        df_st["margen_rocio_tmin"] = df_st["tmin_c"] - df_st["punto_rocio_c"]
+        df_st["delta_tmin_1d"] = df_st["tmin_c"].diff()
+        df_st["delta_rocio_1d"] = df_st["punto_rocio_c"].diff()
+        df_st["tmin_min_3d"] = df_st["tmin_c"].rolling(3, min_periods=1).min()
+        df_st["pp_acum_5d"] = df_st["pp_mm"].rolling(5, min_periods=1).sum()
+        df_st["api_suelo"] = sum(
+            df_st["pp_mm"].shift(lag).fillna(0.0) * (0.85**lag)
+            for lag in range(7)
+        )
+        df_st["sin_doy"] = df_st["doy_sin"]
+        df_st["cos_doy"] = df_st["doy_cos"]
+        df_st["tmin_lag1"] = df_st["tmin_c"].shift(1)
+        df_st["tmin_lag2"] = df_st["tmin_c"].shift(2)
+        df_st["tmin_lag3"] = df_st["tmin_c"].shift(3)
+        df_st["tmax_lag1"] = df_st["tmax_c"].shift(1)
+        df_st["tmax_lag2"] = df_st["tmax_c"].shift(2)
+        df_st["rocio_lag1"] = df_st["punto_rocio_c"].shift(1)
+        df_st["rocio_lag2"] = df_st["punto_rocio_c"].shift(2)
+        df_st["hr_lag1"] = df_st["hr_pct"].shift(1)
+        df_st["dtr_lag1"] = df_st["dtr_c"].shift(1)
+        model_artifact = getattr(self, "modelo_heladas", {})
+        model_features = model_artifact.get("features", []) if isinstance(model_artifact, dict) else []
+        for column in model_features:
+            if column.startswith("est_"):
+                df_st[column] = float(column == f"est_{estacion_id}")
+
+        last_row = df_st.ffill().iloc[[-1]].fillna(0.0)
         return last_row, df_st.iloc[-1]
 
     def _predict_horizons(
@@ -295,15 +340,38 @@ class AgroIntelligenceEngine:
             if isinstance(self.modelo_heladas, dict)
             else {}
         )
+        model_features = (
+            self.modelo_heladas.get("features", [])
+            if isinstance(self.modelo_heladas, dict)
+            else []
+        )
         out: Dict[str, Any] = {}
 
         for key_in, key_out in [("h1", "+1d"), ("h2", "+2d"), ("h3", "+3d")]:
             h_obj = horizontes_art.get(key_in, {}) if isinstance(horizontes_art, dict) else {}
-            clf = h_obj.get("clasificador") or h_obj.get("classifier")
-            reg = h_obj.get("regresor") or h_obj.get("regressor")
-            feat_cols = h_obj.get("features") or (
-                list(clf.feature_names_in_) if hasattr(clf, "feature_names_in_") else list(X_last.columns)
+            clf = next(
+                (
+                    h_obj.get(name)
+                    for name in ("clasificador_calibrado", "clasificador", "classifier")
+                    if h_obj.get(name) is not None
+                ),
+                None,
             )
+            reg = next(
+                (
+                    h_obj.get(name)
+                    for name in ("regresor_tmin", "regresor", "regressor")
+                    if h_obj.get(name) is not None
+                ),
+                None,
+            )
+            feat_cols = h_obj.get("features") or model_features
+            if not feat_cols:
+                feat_cols = (
+                    list(clf.feature_names_in_)
+                    if clf is not None and hasattr(clf, "feature_names_in_")
+                    else list(X_last.columns)
+                )
 
             X_aligned = X_last.reindex(columns=feat_cols, fill_value=0.0)
             fallback_tmin = _safe_float(raw_last["tmin_c"], 4.0)
@@ -537,7 +605,17 @@ class AgroIntelligenceEngine:
             else datetime.now().date()
         )
         observed_dates = [latest_date - timedelta(days=6 - index) for index in range(7)]
-        mae_by_horizon = {7: 1.18, 8: 1.42, 9: 1.61}
+        model_artifact = getattr(self, "modelo_heladas", {})
+        model_horizons = (
+            model_artifact.get("horizontes", {})
+            if isinstance(model_artifact, dict)
+            else {}
+        )
+        mae_by_horizon = {
+            7: _safe_round(model_horizons.get("h1", {}).get("mae_tmin"), 2, None),
+            8: _safe_round(model_horizons.get("h2", {}).get("mae_tmin"), 2, None),
+            9: _safe_round(model_horizons.get("h3", {}).get("mae_tmin"), 2, None),
+        }
         timeline_steps = [
             {
                 "index": index,
@@ -597,6 +675,8 @@ class AgroIntelligenceEngine:
                     ),
                     "tmin_estimada_c": _safe_round(prediction.get("tmin_estimada_c"), 1, None),
                     "nivel_riesgo": prediction.get("nivel_riesgo", "BAJO"),
+                    "tmin_p10_c": None,
+                    "tmin_p90_c": None,
                 }
 
             station_observations = observations_by_station.get(station_id, {})
@@ -675,6 +755,21 @@ class AgroIntelligenceEngine:
                 )
                 if observation is not None
                 else None,
+                "punto_rocio_c": _safe_round(
+                    _dewpoint_c(
+                        observation.get("tmin_c"),
+                        observation.get("tmax_c"),
+                        observation.get("hr_pct"),
+                    ),
+                    1,
+                    None,
+                )
+                if observation is not None
+                else None,
+                "indice_radiativo": _radiative_frost_risk(amplitude, humidity, _safe_round(
+                    observation.get("pp_mm"), 1, None
+                ) if observation is not None else None)[0],
+                "modelo_version": "Legacy-ExtraTrees-Calibrado-1.3d",
                 "pronostico": normalized_horizons,
                 "spi3": spi3,
                 "dias_secos_consecutivos": dry_days,
@@ -1047,6 +1142,8 @@ class AgroIntelligenceEngine:
             for level in ("ALTO", "MODERADO", "BAJO")
         }
         return {
+            "modelo_version": "Legacy-ExtraTrees-Calibrado-1.3d",
+            "intervalos_conformales_disponibles": False,
             "estaciones": estaciones_out,
             "distritos_riesgo": distritos_out,
             "timeline_steps": timeline_steps,
@@ -1360,13 +1457,29 @@ class AgroIntelligenceEngine:
         }
 
     def get_metricas_modelos(self) -> Dict[str, Any]:
+        model_artifact = getattr(self, "modelo_heladas", {})
+        horizontes = (
+            model_artifact.get("horizontes", {})
+            if isinstance(model_artifact, dict)
+            else {}
+        )
         return {
             "modelo_heladas": {
-                "estandar_verificacion": "Validación temporal ciega (2024-2026)",
+                "modelo_version": "Legacy-ExtraTrees-Calibrado-1.3d",
+                "estandar_verificacion": "No documentado en el artefacto disponible",
                 "horizontes": {
-                    "h1": {"ganador": "Extra Trees Calibrado", "mae_tmin_c": 1.18, "rmse_tmin_c": 1.54},
-                    "h2": {"ganador": "Extra Trees Calibrado", "mae_tmin_c": 1.42, "rmse_tmin_c": 1.85},
-                    "h3": {"ganador": "Extra Trees Calibrado", "mae_tmin_c": 1.61, "rmse_tmin_c": 2.09},
+                    f"h{horizon}": {
+                        "ganador": horizontes.get(f"h{horizon}", {}).get(
+                            "nombre_modelo", "Desconocido"
+                        ),
+                        "mae_tmin_c": _safe_round(
+                            horizontes.get(f"h{horizon}", {}).get("mae_tmin"), 3, None
+                        ),
+                        "rmse_tmin_c": _safe_round(
+                            horizontes.get(f"h{horizon}", {}).get("rmse_tmin"), 3, None
+                        ),
+                    }
+                    for horizon in range(1, 4)
                 },
             },
             "modelo_riesgo_campana": {

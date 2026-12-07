@@ -5,6 +5,7 @@ import os
 import re
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional
+import unicodedata
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -58,6 +59,18 @@ _INSERT_HISTORY = text(
     ON CONFLICT (estacion_id, fecha) DO NOTHING
     """
 )
+_UPSERT_SENAMHI_DIAGNOSTIC = text(
+    """
+    INSERT INTO senamhi_diagnostico
+        (estacion_id, periodo, estado, http_status, diagnostico, consultado_en)
+    VALUES
+        (:estacion_id, :periodo, :estado, :http_status, :diagnostico, :consultado_en)
+    ON CONFLICT (estacion_id, periodo, estado) DO UPDATE SET
+        http_status = EXCLUDED.http_status,
+        diagnostico = EXCLUDED.diagnostico,
+        consultado_en = EXCLUDED.consultado_en
+    """
+)
 
 
 def _as_optional_float(value: Any) -> Optional[float]:
@@ -77,6 +90,75 @@ def _upsert_observation(conn: Any, record: Dict[str, Any], updated_at: datetime)
     )
     inserted = result.scalar_one_or_none()
     return bool(inserted) if inserted is not None else None
+
+
+def ingest_senamhi_batch(records: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Valida y persiste observaciones SENAMHI recientes recibidas por el endpoint protegido."""
+    if not records:
+        raise ValueError("El lote de observaciones está vacío")
+
+    today = datetime.now(LIMA_TZ).date()
+    earliest_date = today - timedelta(days=29)
+    normalized_records = []
+    seen_keys = set()
+    for record in records:
+        estacion_id = str(record.get("estacion_id", "")).strip().zfill(6)
+        fecha = record.get("fecha")
+        if isinstance(fecha, datetime):
+            fecha = fecha.date()
+        if not isinstance(fecha, date):
+            raise ValueError(f"Fecha no válida para la estación {estacion_id}")
+        if fecha < earliest_date or fecha > today:
+            raise ValueError(f"Fecha fuera de la ventana permitida de 30 días: {fecha.isoformat()}")
+        if record.get("fuente") != "SENAMHI_REAL":
+            raise ValueError("El endpoint de lote solo admite registros SENAMHI_REAL")
+
+        key = (estacion_id, fecha)
+        if key in seen_keys:
+            raise ValueError(f"Registro duplicado en el lote: estación {estacion_id}, fecha {fecha.isoformat()}")
+        seen_keys.add(key)
+
+        normalized = {
+            "estacion_id": estacion_id,
+            "fecha": fecha,
+            "tmin_c": _as_optional_float(record.get("tmin_c")),
+            "tmax_c": _as_optional_float(record.get("tmax_c")),
+            "pp_mm": _as_optional_float(record.get("pp_mm")),
+            "hr_pct": _as_optional_float(record.get("hr_pct")),
+            "fuente": "SENAMHI_REAL",
+        }
+        if not validar_registro_wmo488(
+            normalized["tmin_c"],
+            normalized["tmax_c"],
+            normalized["pp_mm"],
+            normalized["hr_pct"],
+        ):
+            raise ValueError(f"Registro rechazado por control WMO-No. 488: {estacion_id} {fecha.isoformat()}")
+        normalized_records.append(normalized)
+
+    now = datetime.now(LIMA_TZ).replace(tzinfo=None)
+    inserted_count = 0
+    updated_count = 0
+    with engine.begin() as conn:
+        for record in normalized_records:
+            inserted = _upsert_observation(conn, record, now)
+            if inserted is True:
+                inserted_count += 1
+            elif inserted is False:
+                updated_count += 1
+
+    from app.services.ml_engine import ml_engine
+
+    ml_engine.reload_observations()
+    return {
+        "estado": "OK",
+        "fuente": "SENAMHI_REAL",
+        "registros_procesados": len(normalized_records),
+        "registros_insertados": inserted_count,
+        "registros_actualizados": updated_count,
+        "fecha_minima": min(record["fecha"] for record in normalized_records).isoformat(),
+        "fecha_maxima": max(record["fecha"] for record in normalized_records).isoformat(),
+    }
 
 
 def init_db_and_seed() -> Dict[str, Any]:
@@ -137,6 +219,21 @@ def init_db_and_seed() -> Dict[str, Any]:
                 """
                 ALTER TABLE agro_ingesta_logs
                     ADD COLUMN IF NOT EXISTS estado VARCHAR(16) NOT NULL DEFAULT 'OK';
+                """
+            )
+        )
+        conn.execute(
+            text(
+                """
+                CREATE TABLE IF NOT EXISTS senamhi_diagnostico (
+                    estacion_id VARCHAR(16) NOT NULL,
+                    periodo VARCHAR(6) NOT NULL,
+                    estado VARCHAR(24) NOT NULL,
+                    http_status INTEGER,
+                    diagnostico TEXT NOT NULL,
+                    consultado_en TIMESTAMP NOT NULL,
+                    PRIMARY KEY (estacion_id, periodo, estado)
+                );
                 """
             )
         )
@@ -232,17 +329,215 @@ def validar_registro_wmo488(tmin: Optional[float], tmax: Optional[float], pp: Op
     return True
 
 
-def _parse_float_senamhi(val: str) -> Optional[float]:
-    clean = val.strip().upper()
-    if clean in ("", "S/D", "SD", "-", "NONE", "NULL"):
+def _parse_float_senamhi(val: Any) -> Optional[float]:
+    if val is None:
+        return None
+    clean = str(val).strip().upper()
+    if clean in ("", "S/D", "SD", "-", "--", "---", "—", "–", "NONE", "NULL", "N/A", "ND"):
         return None
     if clean == "T":
-        return 0.0
+        return 0.05
+    clean = clean.replace(",", ".")
     clean = re.sub(r"[^0-9.\-]", "", clean)
     try:
-        return float(clean)
+        parsed = float(clean)
     except ValueError:
         return None
+    return parsed if math.isfinite(parsed) else None
+
+
+def _parse_senamhi_timestamp(value: str) -> Optional[datetime]:
+    clean = re.sub(r"\s+", " ", value.strip())
+    if not clean:
+        return None
+    try:
+        parsed = datetime.fromisoformat(clean.replace("Z", "+00:00"))
+    except ValueError:
+        parsed = None
+        for date_format in (
+            "%d/%m/%Y %H:%M:%S",
+            "%d-%m-%Y %H:%M:%S",
+            "%d/%m/%Y %H:%M",
+            "%d-%m-%Y %H:%M",
+            "%Y-%m-%d",
+            "%d/%m/%Y",
+            "%d-%m-%Y",
+            "%d/%m/%y",
+        ):
+            try:
+                parsed = datetime.strptime(clean, date_format)
+                break
+            except ValueError:
+                continue
+    if parsed is None:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=LIMA_TZ)
+    return parsed.astimezone(LIMA_TZ)
+
+
+def _normalize_senamhi_header(value: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", value)
+    ascii_text = "".join(char for char in decomposed if not unicodedata.combining(char))
+    return re.sub(r"[^a-z0-9]+", "", ascii_text.lower())
+
+
+def _parse_senamhi_html(estacion_id: str, html: str) -> List[Dict[str, Any]]:
+    soup = BeautifulSoup(html, "html.parser")
+    daily_records: List[Dict[str, Any]] = []
+    hourly_records: Dict[date, Dict[datetime, Dict[str, Optional[float]]]] = {}
+
+    for table in soup.find_all("table"):
+        column_indexes: Dict[str, int] = {"fecha": 0, "tmax": 1, "tmin": 2, "hr": 3, "pp": 4}
+        hourly_temperature_index: Optional[int] = None
+        has_header = False
+        has_daily_temperature_columns = False
+        for row in table.find_all("tr"):
+            cells = row.find_all(["td", "th"], recursive=False)
+            if not cells:
+                continue
+            values = [cell.get_text(" ", strip=True) for cell in cells]
+            if row.find("th", recursive=False):
+                has_header = True
+                found_tmax = False
+                found_tmin = False
+                normalized = [_normalize_senamhi_header(value) for value in values]
+                for index, header in enumerate(normalized):
+                    if header in ("fecha", "date", "datetime", "fechahora", "dia"):
+                        column_indexes["fecha"] = index
+                    elif any(token in header for token in ("tmax", "tempmax", "temperaturamax", "maxima")):
+                        column_indexes["tmax"] = index
+                        found_tmax = True
+                    elif any(token in header for token in ("tmin", "tempmin", "temperaturamin", "minima")):
+                        column_indexes["tmin"] = index
+                        found_tmin = True
+                    elif header.startswith("hr") or header in (
+                        "humedad",
+                        "humedadrelativa",
+                        "hrmedia",
+                    ) or "humedadrelativa" in header:
+                        column_indexes["hr"] = index
+                    elif header in ("pp", "ppmm", "pp24h", "ppdiaria") or "precipit" in header or "lluvia" in header:
+                        column_indexes["pp"] = index
+                    elif header in ("t", "temperatura", "temp", "temperaturac", "t2m", "t2mc"):
+                        hourly_temperature_index = index
+                has_daily_temperature_columns = found_tmax and found_tmin
+                continue
+
+            if not row.find("td", recursive=False):
+                continue
+            timestamp_index = column_indexes["fecha"]
+            if timestamp_index >= len(values):
+                continue
+            timestamp = _parse_senamhi_timestamp(values[timestamp_index])
+            if timestamp is None:
+                continue
+
+            tmax_index = column_indexes["tmax"]
+            tmin_index = column_indexes["tmin"]
+            pp_index = column_indexes["pp"]
+            hr_index = column_indexes["hr"]
+            pp = _parse_float_senamhi(values[pp_index]) if pp_index < len(values) else None
+            hr = _parse_float_senamhi(values[hr_index]) if hr_index < len(values) else None
+
+            if has_daily_temperature_columns or not has_header:
+                if tmax_index >= len(values) or tmin_index >= len(values):
+                    continue
+                tmax = _parse_float_senamhi(values[tmax_index])
+                tmin = _parse_float_senamhi(values[tmin_index])
+                if tmin is None or tmax is None or pp is None:
+                    continue
+                if not validar_registro_wmo488(tmin, tmax, pp, hr):
+                    continue
+                daily_records.append(
+                    {
+                        "estacion_id": estacion_id,
+                        "fecha": timestamp.date(),
+                        "tmin_c": round(tmin, 2),
+                        "tmax_c": round(tmax, 2),
+                        "pp_mm": round(pp, 2),
+                        "hr_pct": round(hr, 1) if hr is not None else None,
+                        "fuente": "SENAMHI_REAL",
+                    }
+                )
+                continue
+
+            if hourly_temperature_index is None or hourly_temperature_index >= len(values):
+                continue
+            temperature = _parse_float_senamhi(values[hourly_temperature_index])
+            if temperature is None:
+                continue
+            hourly_records.setdefault(timestamp.date(), {})[timestamp] = {
+                "temperature": temperature,
+                "pp": pp,
+                "hr": hr,
+            }
+
+    for observed_date, hourly_by_time in hourly_records.items():
+        valid_temperatures = [
+            values["temperature"]
+            for values in hourly_by_time.values()
+            if values["temperature"] is not None
+        ]
+        if len(valid_temperatures) < 18:
+            continue
+        precipitation_values = [values["pp"] for values in hourly_by_time.values() if values["pp"] is not None]
+        humidity_values = [values["hr"] for values in hourly_by_time.values() if values["hr"] is not None]
+        if not precipitation_values:
+            continue
+        record = {
+            "estacion_id": estacion_id,
+            "fecha": observed_date,
+            "tmin_c": min(valid_temperatures),
+            "tmax_c": max(valid_temperatures),
+            "pp_mm": round(sum(precipitation_values), 2),
+            "hr_pct": round(sum(humidity_values) / len(humidity_values), 1) if humidity_values else None,
+            "fuente": "SENAMHI_REAL",
+        }
+        if validar_registro_wmo488(record["tmin_c"], record["tmax_c"], record["pp_mm"], record["hr_pct"]):
+            daily_records.append(record)
+
+    return daily_records
+
+
+def _senamhi_response_diagnostic(http_status: int, body: str) -> Optional[str]:
+    lowered = body.lower()
+    challenge_detected = any(
+        marker in lowered
+        for marker in ("cf-turnstile", "cloudflare turnstile", "cf-chl-", "challenge-platform")
+    )
+    if http_status != 200:
+        if challenge_detected:
+            return f"HTTP {http_status}; desafío Cloudflare Turnstile detectado"
+        return f"HTTP {http_status}"
+    if not body.strip():
+        return "HTTP 200; HTML vacío"
+    if challenge_detected:
+        return "HTTP 200; desafío Cloudflare Turnstile detectado"
+    return None
+
+
+def _append_senamhi_diagnostic(
+    errors: Optional[List[str]],
+    diagnostics: Optional[List[Dict[str, Any]]],
+    estacion_id: str,
+    periodo: str,
+    estado: str,
+    http_status: Optional[int],
+    message: str,
+) -> None:
+    if errors is not None:
+        errors.append(f"SENAMHI {estado} {periodo}: {message}")
+    if diagnostics is not None:
+        diagnostics.append(
+            {
+                "estacion_id": estacion_id,
+                "periodo": periodo,
+                "estado": estado,
+                "http_status": http_status,
+                "diagnostico": message,
+            }
+        )
 
 
 async def fetch_senamhi_station(
@@ -250,6 +545,7 @@ async def fetch_senamhi_station(
     estacion_id: str,
     year_month: str,
     errors: Optional[List[str]] = None,
+    diagnostics: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
     """Consulta la tabla hidrometeorológica pública de SENAMHI para una estación y mes (YYYYMM)."""
     url = "https://www.senamhi.gob.pe/mapas/mapa-estaciones-2/_dato_esta_tipo02.php"
@@ -267,54 +563,56 @@ async def fetch_senamhi_station(
                 headers=headers,
                 timeout=10.0,
             )
-            if resp.status_code != 200 or len(resp.text) < 200:
-                message = f"SENAMHI {estado} {year_month}: HTTP {resp.status_code} o respuesta vacía"
-                if errors is not None:
-                    errors.append(message)
-                logger.warning("Estación %s: %s", estacion_id, message)
+            html = resp.content.decode("latin-1", errors="replace")
+            response_diagnostic = _senamhi_response_diagnostic(resp.status_code, html)
+            if response_diagnostic is not None:
+                _append_senamhi_diagnostic(
+                    errors,
+                    diagnostics,
+                    estacion_id,
+                    year_month,
+                    estado,
+                    resp.status_code,
+                    response_diagnostic,
+                )
+                logger.warning("Estación %s: %s", estacion_id, response_diagnostic)
                 continue
 
-            soup = BeautifulSoup(resp.text, "html.parser")
-            rows = soup.find_all("tr")
-            for tr in rows:
-                cells = [td.get_text(strip=True) for td in tr.find_all(["td", "th"])]
-                if len(cells) < 3:
-                    continue
-                fecha_match = re.match(r"^(\d{4}-\d{2}-\d{2})$", cells[0])
-                if not fecha_match:
-                    continue
-
-                fecha_obs = datetime.strptime(fecha_match.group(1), "%Y-%m-%d").date()
-                tmax = _parse_float_senamhi(cells[1])
-                tmin = _parse_float_senamhi(cells[2])
-                hr = _parse_float_senamhi(cells[3]) if len(cells) > 3 else None
-                pp = _parse_float_senamhi(cells[4]) if len(cells) > 4 else None
-
-                if tmin is not None and tmax is not None and pp is not None and validar_registro_wmo488(
-                    tmin, tmax, pp, hr
-                ):
-                    records.append(
-                        {
-                            "estacion_id": estacion_id,
-                            "fecha": fecha_obs,
-                            "tmin_c": round(float(tmin), 2),
-                            "tmax_c": round(float(tmax), 2),
-                            "pp_mm": round(float(pp), 2),
-                            "hr_pct": round(float(hr), 1) if hr is not None else None,
-                            "fuente": "SENAMHI_REAL",
-                        }
-                    )
-                else:
-                    logger.warning(
-                        "Observación SENAMHI rechazada por QC: estación=%s fecha=%s",
-                        estacion_id,
-                        fecha_obs,
-                    )
+            parsed_records = _parse_senamhi_html(estacion_id, html)
+            if not parsed_records:
+                _append_senamhi_diagnostic(
+                    errors,
+                    diagnostics,
+                    estacion_id,
+                    year_month,
+                    estado,
+                    resp.status_code,
+                    "HTTP 200; HTML sin observaciones diarias válidas parseables",
+                )
+                continue
+            records.extend(parsed_records)
+            if diagnostics is not None:
+                diagnostics.append(
+                    {
+                        "estacion_id": estacion_id,
+                        "periodo": year_month,
+                        "estado": estado,
+                        "http_status": resp.status_code,
+                        "diagnostico": f"HTTP 200; {len(parsed_records)} observaciones diarias válidas",
+                    }
+                )
         except Exception as exc:
-            message = f"SENAMHI {estado} {year_month}: {type(exc).__name__}: {exc}"
-            if errors is not None:
-                errors.append(message)
-            logger.warning("Estación %s: %s", estacion_id, message)
+            message = f"{type(exc).__name__}: {exc}"
+            _append_senamhi_diagnostic(
+                errors,
+                diagnostics,
+                estacion_id,
+                year_month,
+                estado,
+                None,
+                message,
+            )
+            logger.warning("Estación %s: SENAMHI %s", estacion_id, message)
 
     return records
 
@@ -340,7 +638,7 @@ async def fetch_open_meteo_station(
         "elevation": elevation,
         "daily": "temperature_2m_max,temperature_2m_min,precipitation_sum,relative_humidity_2m_mean",
         "timezone": "America/Lima",
-        "past_days": 14,
+        "past_days": 30,
     }
     records: List[Dict[str, Any]] = []
     try:
@@ -417,7 +715,7 @@ async def sync_all_stations(motivo: str = "SCHEDULER_0730") -> Dict[str, Any]:
 
         ahora_lima = datetime.now(LIMA_TZ)
         fecha_objetivo = ahora_lima.date()
-        inicio_minimo = fecha_objetivo - timedelta(days=14)
+        inicio_minimo = fecha_objetivo - timedelta(days=29)
         total_insertados = 0
         total_actualizados = 0
         total_rechazados = 0
@@ -448,9 +746,16 @@ async def sync_all_stations(motivo: str = "SCHEDULER_0730") -> Dict[str, Any]:
 
                 inicio_busqueda = min(ultima_fecha + timedelta(days=1), inicio_minimo) if ultima_fecha else inicio_minimo
                 registros_senamhi: List[Dict[str, Any]] = []
+                diagnosticos_estacion: List[Dict[str, Any]] = []
                 for year_month in _months_between(inicio_busqueda, fecha_objetivo):
                     registros_senamhi.extend(
-                        await fetch_senamhi_station(client, est_id, year_month, errores_estacion)
+                        await fetch_senamhi_station(
+                            client,
+                            est_id,
+                            year_month,
+                            errores_estacion,
+                            diagnosticos_estacion,
+                        )
                     )
 
                 mapa_registros: Dict[date, Dict[str, Any]] = {
@@ -466,7 +771,7 @@ async def sync_all_stations(motivo: str = "SCHEDULER_0730") -> Dict[str, Any]:
 
                 if fechas_faltantes:
                     if lat is not None and lon is not None and altitud is not None:
-                        fecha_inicio_fallback = max(inicio_busqueda, fecha_objetivo - timedelta(days=14))
+                        fecha_inicio_fallback = max(inicio_busqueda, fecha_objetivo - timedelta(days=29))
                         registros_open_meteo = await fetch_open_meteo_station(
                             client,
                             est_id,
@@ -497,6 +802,14 @@ async def sync_all_stations(motivo: str = "SCHEDULER_0730") -> Dict[str, Any]:
                 actualizados_estacion = 0
                 try:
                     with engine.begin() as conn:
+                        for diagnostic in diagnosticos_estacion:
+                            conn.execute(
+                                _UPSERT_SENAMHI_DIAGNOSTIC,
+                                {
+                                    **diagnostic,
+                                    "consultado_en": ahora_naive,
+                                },
+                            )
                         for record in sorted(mapa_registros.values(), key=lambda item: item["fecha"]):
                             if not validar_registro_wmo488(
                                 record.get("tmin_c"),
@@ -605,6 +918,7 @@ def get_sync_status() -> Dict[str, Any]:
     total_registros = None
     fecha_maxima = None
     conteo_por_fuente: Dict[str, int] = {}
+    diagnosticos_senamhi: List[Dict[str, Any]] = []
     ultima_sincronizacion_exitosa = None
     error_bd = None
     try:
@@ -623,6 +937,27 @@ def get_sync_status() -> Dict[str, Any]:
                 )
             ).fetchall()
             conteo_por_fuente = {str(row[0]): int(row[1]) for row in source_rows}
+            diagnostic_rows = conn.execute(
+                text(
+                    """
+                    SELECT estacion_id, periodo, estado, http_status, diagnostico, consultado_en
+                    FROM senamhi_diagnostico
+                    ORDER BY consultado_en DESC
+                    LIMIT 20
+                    """
+                )
+            ).fetchall()
+            diagnosticos_senamhi = [
+                {
+                    "estacion_id": str(row[0]),
+                    "periodo": str(row[1]),
+                    "estado": str(row[2]),
+                    "http_status": int(row[3]) if row[3] is not None else None,
+                    "diagnostico": str(row[4]),
+                    "consultado_en": row[5].strftime("%Y-%m-%d %H:%M:%S") if row[5] else None,
+                }
+                for row in diagnostic_rows
+            ]
             rows = conn.execute(
                 text(
                     """
@@ -666,11 +1001,39 @@ def get_sync_status() -> Dict[str, Any]:
         "origen_observaciones": origen_observaciones,
         "total_registros_bd": total_registros,
         "conteo_por_fuente": conteo_por_fuente,
+        "senamhi_diagnostico": diagnosticos_senamhi,
         "fecha_maxima_bd": fecha_maxima.isoformat() if fecha_maxima else None,
         "ultima_sincronizacion_exitosa": ultima_sincronizacion_exitosa,
         "error_bd": error_bd,
         "ultimas_ejecuciones": logs,
     }
+
+
+def get_senamhi_diagnostics(limit: int = 20) -> List[Dict[str, Any]]:
+    bounded_limit = min(max(int(limit), 1), 100)
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT estacion_id, periodo, estado, http_status, diagnostico, consultado_en
+                FROM senamhi_diagnostico
+                ORDER BY consultado_en DESC
+                LIMIT :limit
+                """
+            ),
+            {"limit": bounded_limit},
+        ).fetchall()
+    return [
+        {
+            "estacion_id": str(row[0]),
+            "periodo": str(row[1]),
+            "estado": str(row[2]),
+            "http_status": int(row[3]) if row[3] is not None else None,
+            "diagnostico": str(row[4]),
+            "consultado_en": row[5].strftime("%Y-%m-%d %H:%M:%S") if row[5] else None,
+        }
+        for row in rows
+    ]
 
 
 async def sync_if_stale() -> Optional[Dict[str, Any]]:

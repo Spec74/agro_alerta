@@ -1,12 +1,50 @@
-from typing import Optional
+import hmac
+from datetime import date
+from typing import Literal, Optional
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.core.config import settings
 from app.services.ml_engine import ml_engine
-from app.services.weather_ingestion import get_sync_status, sync_all_stations
+from app.services.weather_ingestion import (
+    get_senamhi_diagnostics,
+    get_sync_status,
+    ingest_senamhi_batch,
+    sync_all_stations,
+)
 
 router = APIRouter(tags=["Inteligencia Agroclimática"])
+
+
+class SenamhiBatchRecord(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    estacion_id: str = Field(pattern=r"^\d{1,16}$")
+    fecha: date
+    tmin_c: float
+    tmax_c: float
+    pp_mm: float
+    hr_pct: Optional[float] = None
+    fuente: Literal["SENAMHI_REAL"] = "SENAMHI_REAL"
+
+    @field_validator("estacion_id")
+    @classmethod
+    def normalize_station_id(cls, value: str) -> str:
+        return value.zfill(6)
+
+
+class SenamhiBatchPayload(BaseModel):
+    records: list[SenamhiBatchRecord] = Field(min_length=1, max_length=5000)
+
+
+def require_sync_key(sync_key: Optional[str] = Header(default=None, alias="X-Sync-Key")) -> None:
+    expected_key = settings.sync_api_key
+    if not expected_key:
+        raise HTTPException(status_code=503, detail="SYNC_API_KEY no está configurada en el backend")
+    if sync_key is None or not hmac.compare_digest(sync_key, expected_key):
+        raise HTTPException(status_code=401, detail="Clave de sincronización inválida")
 
 
 @router.get("/dashboard")
@@ -46,6 +84,11 @@ def get_prediccion(
     )
 
 
+@router.get("/prediccion/heladas")
+def get_prediccion_heladas():
+    return ml_engine.get_datos_mapa()
+
+
 @router.get("/prediccion/metricas")
 def get_metricas_modelos():
     return ml_engine.get_metricas_modelos()
@@ -60,11 +103,24 @@ def get_gestion_agricola(provincia: Optional[str] = Query(None)):
 def get_datasets():
     observations = ml_engine.obs_diaria
     fecha_maxima = observations["fecha"].max() if not observations.empty else None
+    conteo_por_fuente = (
+        {
+            str(source): int(count)
+            for source, count in observations["fuente"]
+            .fillna("DESCONOCIDO")
+            .value_counts()
+            .items()
+        }
+        if "fuente" in observations
+        else {}
+    )
     return {
         "datasets": ml_engine.get_catalogo_datasets(),
         "origen_observaciones": ml_engine.observations_source,
         "total_registros": len(observations),
         "fecha_maxima": fecha_maxima.strftime("%Y-%m-%d") if fecha_maxima is not None else None,
+        "conteo_por_fuente": conteo_por_fuente,
+        "senamhi_diagnostico": get_senamhi_diagnostics(),
     }
 
 
@@ -84,5 +140,16 @@ def sync_status():
 
 
 @router.post("/sync")
-async def trigger_sync():
+async def trigger_sync(_: None = Depends(require_sync_key)):
     return await sync_all_stations(motivo="MANUAL_USUARIO")
+
+
+@router.post("/ingest/batch")
+def ingest_senamhi_batch_route(
+    payload: SenamhiBatchPayload,
+    _: None = Depends(require_sync_key),
+):
+    try:
+        return ingest_senamhi_batch([record.model_dump() for record in payload.records])
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

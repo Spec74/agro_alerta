@@ -12,7 +12,11 @@ from app.services import weather_ingestion as ingestion_module
 from app.services.ml_engine import AgroIntelligenceEngine
 from app.services.weather_ingestion import (
     LIMA_TZ,
+    _parse_float_senamhi,
+    _parse_senamhi_html,
+    fetch_senamhi_station,
     fetch_open_meteo_station,
+    ingest_senamhi_batch,
     sync_all_stations,
     validar_registro_wmo488,
 )
@@ -54,7 +58,136 @@ def test_wmo_qc_rejects_invalid_physical_values(
     assert not validar_registro_wmo488(tmin, tmax, precipitation, humidity)
 
 
-def test_open_meteo_uses_georeferenced_fourteen_day_fallback() -> None:
+@pytest.mark.parametrize(("raw", "expected"), [("S/D", None), ("---", None), ("", None), ("T", 0.05), ("1,25", 1.25)])
+def test_senamhi_parser_normalizes_missing_values_and_trace_precipitation(
+    raw: str,
+    expected: float | None,
+) -> None:
+    assert _parse_float_senamhi(raw) == expected
+
+
+def test_senamhi_daily_html_parser_uses_named_columns_and_trace_rain() -> None:
+    html = """
+    <table>
+      <tr><th>Fecha</th><th>T. Máx. (°C)</th><th>T. Mín. (°C)</th><th>Humedad relativa</th><th>Precipitación (mm)</th></tr>
+      <tr><td>2026-12-01</td><td>12.4</td><td>2.1</td><td>S/D</td><td>T</td></tr>
+    </table>
+    """
+
+    records = _parse_senamhi_html("000664", html)
+
+    assert records == [
+        {
+            "estacion_id": "000664",
+            "fecha": date(2026, 12, 1),
+            "tmin_c": 2.1,
+            "tmax_c": 12.4,
+            "pp_mm": 0.05,
+            "hr_pct": None,
+            "fuente": "SENAMHI_REAL",
+        }
+    ]
+
+
+@pytest.mark.parametrize(("valid_hours", "expected_records"), [(17, 0), (18, 1)])
+def test_senamhi_hourly_html_aggregation_requires_eighteen_valid_hours(
+    valid_hours: int,
+    expected_records: int,
+) -> None:
+    rows = "".join(
+        f"<tr><td>2026-12-01T{hour:02d}:00:00</td><td>{hour - 1}</td><td>60</td><td>0.1</td></tr>"
+        for hour in range(valid_hours)
+    )
+    html = (
+        "<table><tr><th>Fecha y hora</th><th>Temperatura</th>"
+        "<th>Humedad relativa</th><th>Precipitación</th></tr>"
+        f"{rows}</table>"
+    )
+
+    records = _parse_senamhi_html("000664", html)
+
+    assert len(records) == expected_records
+    if records:
+        assert records[0]["tmin_c"] == -1.0
+        assert records[0]["tmax_c"] == 16.0
+        assert records[0]["pp_mm"] == 1.8
+        assert records[0]["hr_pct"] == 60.0
+
+
+def test_senamhi_http_failure_records_cloudflare_diagnostic_without_browser_retry() -> None:
+    requests = []
+    errors = []
+    diagnostics = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            403,
+            content=b'<html><div class="cf-turnstile"></div></html>',
+        )
+
+    async def fetch_records():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            return await fetch_senamhi_station(
+                client,
+                "000664",
+                "202612",
+                errors,
+                diagnostics,
+            )
+
+    records = asyncio.run(fetch_records())
+
+    assert records == []
+    assert len(requests) == 3
+    assert len(diagnostics) == 3
+    assert {item["http_status"] for item in diagnostics} == {403}
+    assert all("Cloudflare Turnstile" in item["diagnostico"] for item in diagnostics)
+    assert all("HTTP 403" in error for error in errors)
+
+
+def test_senamhi_batch_accepts_only_valid_recent_real_observations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Database:
+        def begin(self):
+            return self
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            return False
+
+    persisted = []
+    monkeypatch.setattr(ingestion_module, "engine", Database())
+    monkeypatch.setattr(
+        ingestion_module,
+        "_upsert_observation",
+        lambda conn, record, updated_at: persisted.append(record) or True,
+    )
+    monkeypatch.setattr(ml_engine_module.ml_engine, "reload_observations", lambda: None)
+    observed_date = datetime.now(LIMA_TZ).date()
+    payload = {
+        "estacion_id": "664",
+        "fecha": observed_date,
+        "tmin_c": 1.0,
+        "tmax_c": 12.0,
+        "pp_mm": 0.05,
+        "hr_pct": None,
+        "fuente": "SENAMHI_REAL",
+    }
+
+    result = ingest_senamhi_batch([payload])
+
+    assert result["registros_insertados"] == 1
+    assert persisted[0]["estacion_id"] == "000664"
+    assert persisted[0]["fuente"] == "SENAMHI_REAL"
+    with pytest.raises(ValueError, match="ventana permitida"):
+        ingest_senamhi_batch([{**payload, "fecha": observed_date - timedelta(days=30)}])
+
+
+def test_open_meteo_uses_georeferenced_thirty_day_fallback() -> None:
     requests = []
 
     def respond(request: httpx.Request) -> httpx.Response:
@@ -92,7 +225,7 @@ def test_open_meteo_uses_georeferenced_fourteen_day_fallback() -> None:
     assert records[0]["hr_pct"] == 70.0
     params = requests[0].url.params
     assert params["elevation"] == "2470.0"
-    assert params["past_days"] == "14"
+    assert params["past_days"] == "30"
     assert params["timezone"] == "America/Lima"
 
 
@@ -267,7 +400,7 @@ def test_sync_upserts_recent_observations_and_preserves_senamhi_over_fallback(
         ]
     )
 
-    async def senamhi(client, station_id, year_month, errors):
+    async def senamhi(client, station_id, year_month, errors, diagnostics=None):
         if primary_enabled["value"] and year_month == today.strftime("%Y%m"):
             return [
                 {
@@ -315,9 +448,9 @@ def test_sync_upserts_recent_observations_and_preserves_senamhi_over_fallback(
     initial, fallback_only = asyncio.run(run_syncs())
 
     assert initial["estado"] == "OK"
-    assert initial["registros_insertados"] == 15
+    assert initial["registros_insertados"] == 30
     assert initial["registros_actualizados"] == 0
     assert fallback_only["registros_insertados"] == 0
-    assert fallback_only["registros_actualizados"] == 14
-    assert len(database.rows) == 15
+    assert fallback_only["registros_actualizados"] == 29
+    assert len(database.rows) == 30
     assert database.rows[("000664", today)]["fuente"] == "SENAMHI_REAL"

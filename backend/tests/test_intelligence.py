@@ -3,6 +3,7 @@ import json
 import pandas as pd
 from fastapi.testclient import TestClient
 
+from app.api.v1 import intelligence as intelligence_api
 from app.main import app
 from app.services import ml_engine as ml_engine_module
 from app.services.ml_engine import AgroIntelligenceEngine
@@ -174,6 +175,13 @@ def test_dashboard_counts_unique_province_district_pairs() -> None:
 def test_gestion_agricola_averages_campaigns_per_district_before_province_totals() -> None:
     engine = AgroIntelligenceEngine.__new__(AgroIntelligenceEngine)
     engine.reglas = {}
+    engine.modelo_heladas = {
+        "horizontes": {
+            "h1": {"mae_tmin": 1.335},
+            "h2": {"mae_tmin": 1.574},
+            "h3": {"mae_tmin": 1.664},
+        }
+    }
     engine.riesgo_distrital = pd.DataFrame(
         [
             {
@@ -294,6 +302,13 @@ def test_map_keeps_official_districts_without_dra_metrics(tmp_path, monkeypatch)
         ]
     )
     engine.reglas = {}
+    engine.modelo_heladas = {
+        "horizontes": {
+            "h1": {"mae_tmin": 1.335},
+            "h2": {"mae_tmin": 1.574},
+            "h3": {"mae_tmin": 1.664},
+        }
+    }
     engine._predict_horizons = lambda estacion_id: {
         horizon: {
             "probabilidad_helada_pct": 10.0,
@@ -312,7 +327,12 @@ def test_map_keeps_official_districts_without_dra_metrics(tmp_path, monkeypatch)
     assert response["timeline_steps"][6]["etiqueta"] == "Hoy"
     assert [
         step["mae_c"] for step in response["timeline_steps"][7:]
-    ] == [1.18, 1.42, 1.61]
+    ] == [1.33, 1.57, 1.66]
+    assert response["modelo_version"] == "Legacy-ExtraTrees-Calibrado-1.3d"
+    assert response["intervalos_conformales_disponibles"] is False
+    assert response["estaciones"][0]["punto_rocio_c"] is not None
+    assert response["estaciones"][0]["indice_radiativo"] == "ALTO"
+    assert response["estaciones"][0]["pronostico"]["+1d"]["tmin_p10_c"] is None
     assert len(response["estaciones"][0]["serie_10d"]) == 10
     assert response["estaciones"][0]["serie_10d"][6]["tmin_c"] == 1.0
     assert response["estaciones"][0]["serie_10d"][6]["prob_helada_pct"] == 0.0
@@ -381,6 +401,187 @@ def test_get_map_route_returns_200(monkeypatch) -> None:
 
     assert response.status_code == 200
     assert response.json() == payload
+
+
+def test_get_frost_forecast_route_returns_200_without_frontend_changes(monkeypatch) -> None:
+    payload = {
+        "modelo_version": "Legacy-ExtraTrees-Calibrado-1.3d",
+        "intervalos_conformales_disponibles": False,
+        "estaciones": [],
+    }
+    monkeypatch.setattr(ml_engine_module.ml_engine, "get_datos_mapa", lambda: payload)
+
+    response = TestClient(app).get("/api/v1/prediccion/heladas")
+
+    assert response.status_code == 200
+    assert response.json() == payload
+
+
+def test_sync_and_batch_ingest_require_the_sync_key(monkeypatch) -> None:
+    monkeypatch.setattr(intelligence_api.settings, "sync_api_key", "test-sync-secret")
+    monkeypatch.setattr(
+        intelligence_api,
+        "ingest_senamhi_batch",
+        lambda records: {"estado": "OK", "registros_procesados": len(records)},
+    )
+
+    async def sync_stations(motivo: str):
+        return {"estado": "OK", "motivo": motivo}
+
+    monkeypatch.setattr(intelligence_api, "sync_all_stations", sync_stations)
+    client = TestClient(app)
+    payload = {
+        "records": [
+            {
+                "estacion_id": "664",
+                "fecha": "2026-12-07",
+                "tmin_c": 1.0,
+                "tmax_c": 12.0,
+                "pp_mm": 0.0,
+                "hr_pct": 60.0,
+            }
+        ]
+    }
+
+    assert client.post("/api/v1/sync").status_code == 401
+    assert client.post("/api/v1/ingest/batch", json=payload).status_code == 401
+    sync_response = client.post(
+        "/api/v1/sync",
+        headers={"X-Sync-Key": "test-sync-secret"},
+    )
+    assert sync_response.status_code == 200
+    assert sync_response.json() == {"estado": "OK", "motivo": "MANUAL_USUARIO"}
+    response = client.post(
+        "/api/v1/ingest/batch",
+        headers={"X-Sync-Key": "test-sync-secret"},
+        json=payload,
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"estado": "OK", "registros_procesados": 1}
+
+
+def test_datasets_reports_counts_by_source_and_senamhi_diagnostic(monkeypatch) -> None:
+    observations = pd.DataFrame(
+        [
+            {"fecha": pd.Timestamp("2026-12-06"), "fuente": "SENAMHI_REAL"},
+            {"fecha": pd.Timestamp("2026-12-07"), "fuente": "OPEN_METEO_FALLBACK"},
+            {"fecha": pd.Timestamp("2026-12-07"), "fuente": "SENAMHI_REAL"},
+        ]
+    )
+    diagnostic = {
+        "estacion_id": "000664",
+        "http_status": 403,
+        "diagnostico": "HTTP 403; desafío Cloudflare Turnstile detectado",
+    }
+    monkeypatch.setattr(ml_engine_module.ml_engine, "obs_diaria", observations)
+    monkeypatch.setattr(ml_engine_module.ml_engine, "observations_source", "POSTGRESQL")
+    monkeypatch.setattr(ml_engine_module.ml_engine, "get_catalogo_datasets", lambda: [])
+    monkeypatch.setattr(intelligence_api, "get_senamhi_diagnostics", lambda: [diagnostic])
+
+    response = TestClient(app).get("/api/v1/datasets")
+
+    assert response.status_code == 200
+    assert response.json()["conteo_por_fuente"] == {
+        "SENAMHI_REAL": 2,
+        "OPEN_METEO_FALLBACK": 1,
+    }
+    assert response.json()["senamhi_diagnostico"] == [diagnostic]
+    assert response.json()["fecha_maxima"] == "2026-12-07"
+
+
+def test_model_features_match_the_saved_estimator_schema() -> None:
+    engine = AgroIntelligenceEngine.__new__(AgroIntelligenceEngine)
+    engine.obs_diaria = pd.DataFrame(
+        [
+            {
+                "estacion_id": "000664",
+                "fecha": pd.Timestamp("2026-12-01") + pd.Timedelta(days=day),
+                "tmin_c": float(day),
+                "tmax_c": float(day + 10),
+                "pp_mm": float(day + 1),
+                "hr_pct": 60.0,
+            }
+            for day in range(5)
+        ]
+    )
+    model_features = [
+        "altitud", "tmin_c", "tmax_c", "tmean_c", "hr_pct", "pp_mm", "dtr_c",
+        "punto_rocio_c", "margen_rocio_tmin", "vpd_kpa", "api_suelo", "delta_tmin_1d",
+        "delta_rocio_1d", "tmin_min_3d", "pp_acum_5d", "tmin_lag1", "tmin_lag2",
+        "tmin_lag3", "tmax_lag1", "tmax_lag2", "rocio_lag1", "rocio_lag2", "hr_lag1",
+        "dtr_lag1", "sin_doy", "cos_doy", "est_000664", "est_000665", "est_000666",
+        "est_000742", "est_000743",
+    ]
+    engine.modelo_heladas = {"features": model_features}
+    engine._get_station_row = lambda station_id: pd.Series(
+        {"altitud": 3500.0, "lat": -13.0, "lon": -74.0}
+    )
+
+    features, _ = engine._build_features_for_station("664")
+
+    assert set(model_features).issubset(features.columns)
+    assert features.iloc[0]["tmin_lag1"] == 3.0
+    assert features.iloc[0]["tmin_min_3d"] == 2.0
+    assert features.iloc[0]["pp_acum_5d"] == 15.0
+    assert features.iloc[0]["est_000664"] == 1.0
+    assert features.iloc[0]["est_000665"] == 0.0
+
+
+def test_predict_horizons_reads_saved_classifier_and_regressor_keys() -> None:
+    class Classifier:
+        def __init__(self, probability: float):
+            self.probability = probability
+
+        def predict_proba(self, features):
+            return [[1.0 - self.probability, self.probability]]
+
+    class Regressor:
+        def __init__(self, prediction: float):
+            self.prediction = prediction
+
+        def predict(self, features):
+            return [self.prediction]
+
+    engine = AgroIntelligenceEngine.__new__(AgroIntelligenceEngine)
+    engine.modelo_heladas = {
+        "features": ["feature"],
+        "horizontes": {
+            f"h{horizon}": {
+                "clasificador_calibrado": Classifier(horizon / 10),
+                "regresor_tmin": Regressor(float(horizon)),
+            }
+            for horizon in range(1, 4)
+        },
+    }
+    engine._build_features_for_station = lambda *args: (
+        pd.DataFrame({"feature": [0.0]}),
+        pd.Series({"tmin_c": 4.0}),
+    )
+
+    forecasts = engine._predict_horizons("000664")
+
+    assert [forecasts[f"+{horizon}d"]["tmin_estimada_c"] for horizon in range(1, 4)] == [
+        1.0,
+        2.0,
+        3.0,
+    ]
+    assert [forecasts[f"+{horizon}d"]["probabilidad_helada_pct"] for horizon in range(1, 4)] == [
+        10.0,
+        20.0,
+        30.0,
+    ]
+
+
+def test_model_metrics_match_saved_artifact_values() -> None:
+    engine = ml_engine_module.ml_engine
+
+    reported = engine.get_metricas_modelos()["modelo_heladas"]["horizontes"]
+
+    for horizon in range(1, 4):
+        stored = engine.modelo_heladas["horizontes"][f"h{horizon}"]
+        assert reported[f"h{horizon}"]["mae_tmin_c"] == stored["mae_tmin"]
+        assert reported[f"h{horizon}"]["rmse_tmin_c"] == stored["rmse_tmin"]
 
 
 def test_cached_dashboard_is_copied_and_invalidated_after_observation_reload() -> None:

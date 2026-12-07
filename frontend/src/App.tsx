@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import AppLayout from './layouts/AppLayout'
 
 const Dashboard = lazy(() => import('./pages/Dashboard'))
+const Welcome = lazy(() => import('./pages/Welcome'))
 const Climate = lazy(() => import('./pages/Climate'))
 const ModulePlaceholder = lazy(() => import('./pages/ModulePlaceholder'))
 const Mapa = lazy(() => import('./pages/Mapa'))
@@ -45,7 +46,7 @@ export default function App() {
     <BrowserRouter>
       <Routes>
         <Route element={<AppLayout />}>
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
+          <Route path="/" element={lazyElement(Welcome)} />
           <Route path="/dashboard" element={lazyElement(Dashboard)} />
           <Route path="/clima" element={lazyElement(Climate)} />
           <Route path="/mapa" element={lazyElement(Mapa)} />

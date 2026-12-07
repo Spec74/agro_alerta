@@ -11,4 +11,4 @@ def test_health_endpoint() -> None:
 
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
-    assert response.json()["service"] == "AGROALERTA API"
+    assert response.json()["service"] == "AgroAlerta API"

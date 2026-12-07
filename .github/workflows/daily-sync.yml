@@ -13,12 +13,18 @@ jobs:
       - name: Trigger Railway backend sync
         env:
           RAILWAY_BACKEND_URL: ${{ secrets.RAILWAY_BACKEND_URL }}
+          SYNC_API_KEY: ${{ secrets.SYNC_API_KEY }}
         run: |
           if [ -z "$RAILWAY_BACKEND_URL" ]; then
             echo "Missing GitHub secret RAILWAY_BACKEND_URL" >&2
             exit 1
           fi
+          if [ -z "$SYNC_API_KEY" ]; then
+            echo "Missing GitHub secret SYNC_API_KEY" >&2
+            exit 1
+          fi
           response="$(curl --fail --show-error --silent --max-time 540 \
+            -H "X-Sync-Key: $SYNC_API_KEY" \
             -X POST "${RAILWAY_BACKEND_URL%/}/api/v1/sync")"
           printf '%s\n' "$response"
           printf '%s\n' "$response" | jq -e '.estado == "OK"' >/dev/null

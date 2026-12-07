@@ -23,6 +23,7 @@ services:
       DATABASE_URL: postgresql+psycopg://agroalerta:agroalerta@db:5432/agroalerta
       CORS_ORIGINS: '["http://localhost", "http://localhost:5173"]'
       ARTIFACTS_DIR: /intelligence/artifacts
+      SYNC_API_KEY: ${SYNC_API_KEY:-}
     ports:
       - "8000:8000"
     volumes:

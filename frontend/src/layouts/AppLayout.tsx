@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   Activity,
   AlertTriangle,
@@ -129,13 +129,19 @@ export default function AppLayout() {
         } ${collapsed ? 'lg:w-sidebar-collapsed' : 'lg:w-sidebar'}`}
       >
         <div className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-3.5">
-          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
-            <Sprout className="h-4.5 w-4.5" strokeWidth={1.8} />
-          </div>
-          <div className={`min-w-0 ${collapsed ? 'lg:hidden' : ''}`}>
-            <p className="truncate font-display text-xs font-bold tracking-[0.14em]">AGROALERTA</p>
-            <p className="mt-0.5 text-[10px] text-muted">Ayacucho · Perú</p>
-          </div>
+          <Link
+            to="/"
+            aria-label="Ir a la página principal de AgroAlerta"
+            className="flex min-w-0 items-center gap-3 text-content transition-opacity hover:opacity-80"
+          >
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
+              <Sprout className="h-4.5 w-4.5" strokeWidth={1.8} />
+            </span>
+            <span className={`min-w-0 ${collapsed ? 'lg:hidden' : ''}`}>
+              <span className="block truncate font-display text-xs font-bold tracking-[0.14em]">AGROALERTA</span>
+              <span className="mt-0.5 block text-[10px] text-muted">Ayacucho · Perú</span>
+            </span>
+          </Link>
           <button
           className="ml-auto rounded-lg p-2 text-muted transition hover:bg-elevated hover:text-content lg:hidden"
             onClick={() => setOpen(false)}

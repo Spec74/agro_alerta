@@ -2,11 +2,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Dashboard from './pages/Dashboard'
+import Welcome from './pages/Welcome'
 import Climate from './pages/Climate'
 import ModulePlaceholder from './pages/ModulePlaceholder'
 import { intelligenceApi } from './services/intelligenceApi'
 
 afterEach(() => {
+  cleanup()
   vi.restoreAllMocks()
 })
 
@@ -54,6 +56,23 @@ const modelMetricsResponse = {
     brier_score: 0.148,
   },
 }
+
+describe('Bienvenida', () => {
+  it('presenta el proyecto y enlaza al dashboard', () => {
+    render(
+      <MemoryRouter>
+        <Welcome />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByRole('heading', { name: /El clima cambia/ })).toBeInTheDocument()
+    expect(screen.getByText(/monitoreo agroclimático, alertas de heladas y modelos predictivos/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Explorar el dashboard' })).toHaveAttribute('href', '/dashboard')
+    expect(screen.getByText('Clima en campo')).toBeInTheDocument()
+    expect(screen.getByText('Alertas tempranas')).toBeInTheDocument()
+    expect(screen.getByText('Decisiones agrícolas')).toBeInTheDocument()
+  })
+})
 
 describe('Dashboard', () => {
   it('muestra KPIs respaldados por la respuesta del backend', async () => {
@@ -158,11 +177,40 @@ describe('Climate', () => {
     )
 
     expect(await screen.findByText('Tmin Mínima del Periodo')).toBeInTheDocument()
-    expect(screen.getByText('4.2 °C')).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /2026-11-29/ })).toHaveTextContent('4.2')
+    expect(screen.getByRole('meter', { name: 'Humedad relativa 2026-11-29' })).toHaveAttribute('aria-valuenow', '55')
+    expect(screen.getByRole('meter', { name: 'Precipitación diaria 2026-11-29' })).toHaveAttribute('aria-valuenow', '0')
   })
 })
 
 describe('Módulos', () => {
+  it('permite identificar y activar un nivel de riesgo de alertas', async () => {
+    vi.spyOn(intelligenceApi, 'getAlertas').mockResolvedValueOnce([{
+      estacion_id: '000665',
+      estacion_nombre: 'Los Morochucos',
+      provincia: 'CANGALLO',
+      distrito: 'LOS MOROCHUCOS',
+      altitud_msnm: 3330,
+      fecha_emision: '2026-11-29',
+      fenomeno: 'HELADA',
+      probabilidad_24h_pct: 68,
+      tmin_pronosticada_24h_c: 0.8,
+      nivel_riesgo: 'ALTO',
+    }])
+
+    render(
+      <MemoryRouter>
+        <ModulePlaceholder title="Alertas agroclimáticas" />
+      </MemoryRouter>,
+    )
+
+    const dangerFilter = await screen.findByRole('button', { name: 'Peligro / Alto (1)' })
+    expect(dangerFilter).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(dangerFilter)
+    expect(dangerFilter).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('Estación Los Morochucos (000665)')).toBeInTheDocument()
+  })
+
   it('renderiza una vista para cada módulo configurado', () => {
     const pending = () => new Promise<never>(() => {})
     vi.spyOn(intelligenceApi, 'getGestionAgricola').mockImplementation(pending)
@@ -216,5 +264,37 @@ describe('Módulos', () => {
         expect.objectContaining({ distrito: 'QUINUA' }),
       )
     })
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Cultivo evaluado' }), {
+      target: { value: 'QUINUA' },
+    })
+
+    expect(screen.getByRole('region', { name: 'Ficha del cultivo Quinua' })).toBeInTheDocument()
+    expect(screen.getByText('Grano andino · Ayacucho')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(predictionRequest).toHaveBeenLastCalledWith(
+        expect.objectContaining({ distrito: 'QUINUA', cultivo: 'QUINUA' }),
+      )
+    })
+  })
+
+  it('actualiza la ficha del cultivo seleccionado en Prescripción', () => {
+    const pending = () => new Promise<never>(() => {})
+    vi.spyOn(intelligenceApi, 'getGestionAgricola').mockResolvedValue({
+      catalogo_distritos: [{ provincia_norm: 'HUAMANGA', distrito_norm: 'CHIARA' }],
+    })
+    vi.spyOn(intelligenceApi, 'getPrediccionIntegral').mockImplementation(pending)
+
+    const { getByRole, getByText } = render(
+      <MemoryRouter>
+        <ModulePlaceholder title="Modelo prescriptivo" />
+      </MemoryRouter>,
+    )
+
+    expect(getByRole('heading', { name: 'Define tu escenario' })).toBeInTheDocument()
+    fireEvent.change(getByRole('combobox', { name: 'Cultivo evaluado' }), {
+      target: { value: 'HABA' },
+    })
+    expect(getByText('Leguminosa · CHIARA')).toBeInTheDocument()
   })
 })

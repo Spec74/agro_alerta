@@ -85,8 +85,31 @@ def get_prediccion(
 
 
 @router.get("/prediccion/heladas")
-def get_prediccion_heladas():
-    return ml_engine.get_datos_mapa()
+def get_prediccion_heladas(
+    cultivo: Literal["papa", "maiz", "quinua", "cebada", "haba"] = Query("papa"),
+    fecha_siembra: Optional[date] = Query(None),
+    estacion_id: Optional[str] = Query(None, pattern=r"^\d{1,16}$"),
+):
+    response = ml_engine.get_datos_mapa(cultivo=cultivo, fecha_siembra=fecha_siembra)
+    if estacion_id is None:
+        return response
+
+    normalized_id = estacion_id.zfill(6)
+    stations = [
+        station
+        for station in response.get("estaciones", [])
+        if station.get("estacion_id") == normalized_id
+    ]
+    if not stations:
+        raise HTTPException(status_code=404, detail=f"Estación {normalized_id} no encontrada")
+
+    response["estaciones"] = stations
+    response["distritos_riesgo"] = [
+        district
+        for district in response.get("distritos_riesgo", [])
+        if district.get("estacion_id") == normalized_id
+    ]
+    return response
 
 
 @router.get("/prediccion/metricas")

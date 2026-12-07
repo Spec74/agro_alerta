@@ -370,8 +370,17 @@ def test_sync_upserts_recent_observations_and_preserves_senamhi_over_fallback(
             if "INSERT INTO agro_obs_diaria" in query:
                 key = (params["estacion_id"], params["fecha"])
                 previous = self.rows.get(key)
-                if previous and previous["fuente"] == "SENAMHI_REAL" and params["fuente"] != "SENAMHI_REAL":
-                    return Result(None)
+                if previous:
+                    can_update = (
+                        params["fuente"] == "SENAMHI_REAL"
+                        or previous["fuente"] == params["fuente"]
+                        or (
+                            previous["fuente"] == "OPEN_METEO_FALLBACK"
+                            and params["fuente"] == "OPEN_METEO_CALIBRATED"
+                        )
+                    )
+                    if not can_update:
+                        return Result(None)
                 self.rows[key] = dict(params)
                 return Result(previous is None)
             return Result()
@@ -385,6 +394,15 @@ def test_sync_upserts_recent_observations_and_preserves_senamhi_over_fallback(
 
     today = datetime.now(LIMA_TZ).date()
     database = InMemoryDatabase()
+    database.rows[("000664", today - timedelta(days=1))] = {
+        "estacion_id": "000664",
+        "fecha": today - timedelta(days=1),
+        "tmin_c": 0.0,
+        "tmax_c": 8.0,
+        "pp_mm": 1.0,
+        "hr_pct": 70.0,
+        "fuente": "SENAMHI_HISTORICO",
+    }
     primary_enabled = {"value": True}
     stations = pd.DataFrame(
         [
@@ -448,9 +466,10 @@ def test_sync_upserts_recent_observations_and_preserves_senamhi_over_fallback(
     initial, fallback_only = asyncio.run(run_syncs())
 
     assert initial["estado"] == "OK"
-    assert initial["registros_insertados"] == 30
+    assert initial["registros_insertados"] == 29
     assert initial["registros_actualizados"] == 0
     assert fallback_only["registros_insertados"] == 0
-    assert fallback_only["registros_actualizados"] == 29
+    assert fallback_only["registros_actualizados"] == 28
     assert len(database.rows) == 30
+    assert database.rows[("000664", today - timedelta(days=1))]["fuente"] == "SENAMHI_HISTORICO"
     assert database.rows[("000664", today)]["fuente"] == "SENAMHI_REAL"

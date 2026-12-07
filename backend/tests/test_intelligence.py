@@ -1,5 +1,7 @@
 
 import json
+from datetime import date
+
 import pandas as pd
 from fastapi.testclient import TestClient
 
@@ -244,6 +246,17 @@ def test_map_keeps_official_districts_without_dra_metrics(tmp_path, monkeypatch)
         encoding="utf-8",
     )
     engine = AgroIntelligenceEngine.__new__(AgroIntelligenceEngine)
+    forecast_weather = {
+        horizon: {
+            "nwp_tmin_c": 1.0,
+            "humidity_pct": 50.0,
+            "cloud_cover_pct": 0.0,
+            "wind_speed_ms": 0.0,
+            "forecast_time": "2026-12-08T05:00",
+        }
+        for horizon in ("+1d", "+2d", "+3d")
+    }
+    engine._get_nwp_forecasts = lambda: ({"000001": forecast_weather}, None)
     engine.obs_diaria = pd.DataFrame(
         [
             {
@@ -267,6 +280,50 @@ def test_map_keeps_official_districts_without_dra_metrics(tmp_path, monkeypatch)
                 "lat": -13.1,
                 "lon": -74.2,
             }
+        ]
+    )
+    engine.topografia = pd.DataFrame(
+        [
+            {
+                "estacion_id": "000001",
+                "ubigeo": None,
+                "tipo_entidad": "ESTACION",
+                "tpi_500_m": 2.0,
+                "tpi_2500_m": 10.0,
+                "cad_index": 0.5,
+            },
+            {
+                "estacion_id": None,
+                "ubigeo": "050101",
+                "nombre": "Distrito A",
+                "tipo_entidad": "DISTRITO",
+                "lat": -13.1,
+                "lon": -74.2,
+                "altitud_dem_m": 3100.0,
+                "altitud_valle_p10_m": 2900.0,
+                "altitud_ladera_p85_m": 3300.0,
+                "tpi_500_m": 1.0,
+                "tpi_2500_m": 20.0,
+                "tpi_valle_p10_m": -20.0,
+                "cad_index": 1.0,
+                "cad_valle_p90": 1.5,
+            },
+            {
+                "estacion_id": None,
+                "ubigeo": "050103",
+                "nombre": "Acos Vinchos",
+                "tipo_entidad": "DISTRITO",
+                "lat": -13.0,
+                "lon": -74.0,
+                "altitud_dem_m": 3200.0,
+                "altitud_valle_p10_m": 3100.0,
+                "altitud_ladera_p85_m": 3300.0,
+                "tpi_500_m": 1.0,
+                "tpi_2500_m": 5.0,
+                "tpi_valle_p10_m": -10.0,
+                "cad_index": 0.8,
+                "cad_valle_p90": 1.2,
+            },
         ]
     )
     engine.indices = pd.DataFrame(
@@ -318,7 +375,7 @@ def test_map_keeps_official_districts_without_dra_metrics(tmp_path, monkeypatch)
         for horizon in ("+1d", "+2d", "+3d")
     }
 
-    response = engine.get_datos_mapa()
+    response = engine.get_datos_mapa(cultivo="papa")
 
     districts = response["distritos_riesgo"]
     assert response["estaciones"][0]["amplitud_termica_c"] == 17.0
@@ -333,6 +390,9 @@ def test_map_keeps_official_districts_without_dra_metrics(tmp_path, monkeypatch)
     assert response["estaciones"][0]["punto_rocio_c"] is not None
     assert response["estaciones"][0]["indice_radiativo"] == "ALTO"
     assert response["estaciones"][0]["pronostico"]["+1d"]["tmin_p10_c"] is None
+    assert response["topografia_disponible"] is True
+    assert response["estaciones"][0]["pronostico"]["+1d"]["temp_bulbo_humedo_c"] is not None
+    assert response["estaciones"][0]["pronostico"]["+1d"]["fenologia"]["cultivo"].startswith("Papa")
     assert len(response["estaciones"][0]["serie_10d"]) == 10
     assert response["estaciones"][0]["serie_10d"][6]["tmin_c"] == 1.0
     assert response["estaciones"][0]["serie_10d"][6]["prob_helada_pct"] == 0.0
@@ -340,16 +400,35 @@ def test_map_keeps_official_districts_without_dra_metrics(tmp_path, monkeypatch)
     assert response["estaciones"][0]["serie_10d"][7]["tmax_c"] is None
     assert response["estaciones"][0]["serie_10d"][7]["pp_mm"] is None
     assert response["estaciones"][0]["serie_10d"][7]["hr_pct"] is None
-    assert len(districts) == 2
-    assert len({(row["provincia_norm"], row["distrito_norm"]) for row in districts}) == 2
+    assert len(districts) == 3
+    assert len({(row["provincia_norm"], row["distrito_norm"]) for row in districts}) == 3
     district_a = next(row for row in districts if row["distrito_norm"] == "DISTRITO A")
     district_b = next(row for row in districts if row["distrito_norm"] == "DISTRITO B")
+    district_c = next(row for row in districts if row["distrito_norm"] == "ACOSVINCHOS")
     assert district_a["estacion_id"] == "000001"
     assert district_a["delta_termico_c"] == -0.65
     assert district_a["temperatura_ajustada_por_altitud"] is True
     assert district_a["tmin_actual_c"] == 0.3
+    assert district_a["pronostico_topografico"]["+1d"]["tmin_idw_altitudinal_c"] == 1.4
+    assert district_a["pronostico_topografico"]["+1d"]["anomalia_topografica_cad_c"] == (
+        ml_engine_module._topographic_anomaly(
+            20.0,
+            1.0,
+            forecast_weather["+1d"],
+            10.0,
+            0.5,
+        )
+    )
+    assert district_a["fondo_valle"]["altitud_valle_p10_m"] == 2900.0
+    assert district_a["fondo_valle"]["tpi_valle_p10_m"] == -20.0
+    assert district_a["fondo_valle"]["cad_valle_p90"] == 1.5
+    assert district_a["ladera_media"]["altitud_ladera_p85_m"] == 3300.0
+    assert district_a["ladera_media"]["tpi_2500_m"] == 20.0
+    assert district_a["ladera_media"]["cad_index"] == 1.0
     assert district_b["estacion_id"] == "000001"
     assert district_b["delta_termico_c"] == 0.0
+    assert district_c["ubigeo"] == "050103"
+    assert district_c["datos_dra_disponibles"] is False
     assert district_a["datos_dra_disponibles"] is True
     assert district_a["sup_sembrada_prom_ha"] == 150.0
     assert district_a["prob_riesgo_campana"] == 0.2
@@ -375,7 +454,7 @@ def test_map_keeps_official_districts_without_dra_metrics(tmp_path, monkeypatch)
     assert crop_thresholds["QUINUA"] == -2.0
     assert district_b["datos_dra_disponibles"] is False
     assert district_b["sup_sembrada_prom_ha"] == 0.0
-    assert response["resumen_regional"]["distritos_sin_datos_dra"] == 1
+    assert response["resumen_regional"]["distritos_sin_datos_dra"] == 2
     assert response["resumen_regional"]["sup_sembrada_total_ha"] == 150.0
     assert response["resumen_regional"]["sup_en_riesgo_total_ha"] == 30.0
     json.dumps(response, allow_nan=False)
@@ -409,12 +488,112 @@ def test_get_frost_forecast_route_returns_200_without_frontend_changes(monkeypat
         "intervalos_conformales_disponibles": False,
         "estaciones": [],
     }
-    monkeypatch.setattr(ml_engine_module.ml_engine, "get_datos_mapa", lambda: payload)
+    received = {}
+    monkeypatch.setattr(
+        ml_engine_module.ml_engine,
+        "get_datos_mapa",
+        lambda **kwargs: received.update(kwargs) or payload,
+    )
 
     response = TestClient(app).get("/api/v1/prediccion/heladas")
 
     assert response.status_code == 200
     assert response.json() == payload
+    assert received == {"cultivo": "papa", "fecha_siembra": None}
+
+
+def test_frost_forecast_route_passes_phenology_parameters_and_rejects_unknown_crop(monkeypatch) -> None:
+    received = {}
+    payload = {
+        "estaciones": [
+            {"estacion_id": "000664"},
+            {"estacion_id": "000665"},
+        ],
+        "distritos_riesgo": [
+            {"estacion_id": "000664"},
+            {"estacion_id": "000665"},
+        ],
+    }
+    monkeypatch.setattr(
+        ml_engine_module.ml_engine,
+        "get_datos_mapa",
+        lambda **kwargs: received.update(kwargs) or payload,
+    )
+    client = TestClient(app)
+
+    response = client.get(
+        "/api/v1/prediccion/heladas",
+        params={
+            "estacion_id": "664",
+            "cultivo": "maiz",
+            "fecha_siembra": "2026-10-15",
+        },
+    )
+
+    assert response.status_code == 200
+    assert received == {"cultivo": "maiz", "fecha_siembra": date(2026, 10, 15)}
+    assert response.json()["estaciones"] == [{"estacion_id": "000664"}]
+    assert response.json()["distritos_riesgo"] == [{"estacion_id": "000664"}]
+    assert client.get(
+        "/api/v1/prediccion/heladas",
+        params={"cultivo": "cebolla"},
+    ).status_code == 422
+
+
+def test_topography_loader_normalizes_station_and_ubigeo_identifiers(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(ml_engine_module, "DATA_DIR", tmp_path)
+    pd.DataFrame(
+        [
+            {
+                "estacion_id": "664",
+                "ubigeo": None,
+                "tipo_entidad": "ESTACION",
+                "tpi_500_m": 1.0,
+                "tpi_2500_m": 2.0,
+                "cad_index": 0.5,
+            },
+            {
+                "estacion_id": None,
+                "ubigeo": "50101",
+                "tipo_entidad": "DISTRITO",
+                "tpi_500_m": 1.0,
+                "tpi_2500_m": 2.0,
+                "cad_index": 0.5,
+            },
+        ]
+    ).to_parquet(tmp_path / "ayacucho_topography_30m.parquet", index=False)
+    engine = AgroIntelligenceEngine.__new__(AgroIntelligenceEngine)
+
+    topography = engine._load_topography()
+
+    assert topography.iloc[0]["estacion_id"] == "000664"
+    assert topography.iloc[1]["ubigeo"] == "050101"
+
+
+def test_frost_type_is_calculated_without_a_selected_crop() -> None:
+    engine = AgroIntelligenceEngine.__new__(AgroIntelligenceEngine)
+
+    physics = engine._forecast_physics(
+        tmin=0.0,
+        weather={
+            "humidity_pct": 75.0,
+            "cloud_cover_pct": 80.0,
+            "wind_speed_ms": 1.0,
+        },
+        altitude_m=3000.0,
+        observations=pd.DataFrame(),
+        cultivo=None,
+        fecha_siembra=None,
+        tpi_2500_m=None,
+        cad_index=None,
+        tpi_ref_m=None,
+        cad_ref=None,
+    )
+
+    assert physics["temp_bulbo_humedo_c"] is not None
+    assert physics["tipo_helada"] == "HELADA_BLANCA"
+    assert physics["fenologia"] is None
+    assert physics["anomalia_topografica_cad_c"] is None
 
 
 def test_sync_and_batch_ingest_require_the_sync_key(monkeypatch) -> None:

@@ -45,8 +45,12 @@ _UPSERT_OBSERVATION = text(
         fuente = EXCLUDED.fuente,
         qc_valido = TRUE,
         actualizado_en = EXCLUDED.actualizado_en
-    WHERE COALESCE(agro_obs_diaria.fuente, '') <> 'SENAMHI_REAL'
-       OR EXCLUDED.fuente = 'SENAMHI_REAL'
+    WHERE EXCLUDED.fuente = 'SENAMHI_REAL'
+       OR agro_obs_diaria.fuente = EXCLUDED.fuente
+       OR (
+           agro_obs_diaria.fuente = 'OPEN_METEO_FALLBACK'
+           AND EXCLUDED.fuente = 'OPEN_METEO_CALIBRATED'
+       )
     RETURNING (xmax = 0) AS insertado
     """
 )

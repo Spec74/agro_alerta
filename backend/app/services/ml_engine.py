@@ -5,7 +5,9 @@ import math
 import re
 import threading
 import unicodedata
-from datetime import datetime, timedelta, timezone
+import time
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import joblib
@@ -14,10 +16,19 @@ import pandas as pd
 from sqlalchemy import text
 
 from app.core.config import get_artifacts_dir
+from app.services.agro_physics import (
+    CROP_CONFIG,
+    classify_frost_type,
+    compute_topographic_thermal_offset,
+    compute_wet_bulb_temperature,
+    evaluate_phenological_risk,
+)
+from app.services.open_meteo_forecast import fetch_open_meteo_conditions
 from app.services.weather_ingestion import engine as db_engine
 
 logger = logging.getLogger("agroalerta.ml_engine")
 ARTIFACTS_DIR = get_artifacts_dir()
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 _RESPONSE_CACHE_LOCK = threading.RLock()
 
 
@@ -110,6 +121,71 @@ def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2.0 * radius_km * math.asin(min(1.0, math.sqrt(hav)))
 
 
+def _idw_altitude_forecast(
+    stations: List[Dict[str, Any]],
+    latitude: Optional[float],
+    longitude: Optional[float],
+    altitude_m: Optional[float],
+    horizon: str,
+) -> tuple[Optional[float], int]:
+    if latitude is None or longitude is None:
+        return None, 0
+
+    weighted_temperatures = []
+    total_weight = 0.0
+    for station in stations:
+        forecast = station.get("pronostico", {}).get(horizon, {})
+        tmin = _safe_float(forecast.get("tmin_estimada_c"), None)
+        station_lat = _safe_float(station.get("lat"), None)
+        station_lon = _safe_float(station.get("lon"), None)
+        station_altitude = _safe_float(station.get("altitud_msnm"), None)
+        if tmin is None or station_lat is None or station_lon is None:
+            continue
+
+        if altitude_m is not None and station_altitude is not None:
+            tmin -= 0.0065 * (altitude_m - station_altitude)
+        distance_km = _haversine_km(latitude, longitude, station_lat, station_lon)
+        if distance_km < 0.01:
+            return round(tmin, 1), 1
+        weight = 1.0 / (distance_km**2)
+        weighted_temperatures.append((tmin, weight))
+        total_weight += weight
+
+    if not weighted_temperatures or total_weight <= 0.0:
+        return None, 0
+    interpolated = sum(value * weight for value, weight in weighted_temperatures) / total_weight
+    return round(interpolated, 1), len(weighted_temperatures)
+
+
+def _topographic_anomaly(
+    tpi_2500_m: Any,
+    cad_index: Any,
+    weather: Dict[str, Any],
+    tpi_ref_m: Any,
+    cad_ref: Any,
+) -> Optional[float]:
+    tpi = _safe_float(tpi_2500_m, None)
+    cad = _safe_float(cad_index, None)
+    tpi_reference = _safe_float(tpi_ref_m, None)
+    cad_reference = _safe_float(cad_ref, None)
+    cloud_cover = _safe_float(weather.get("cloud_cover_pct"), None)
+    wind_speed = _safe_float(weather.get("wind_speed_ms"), None)
+    if any(value is None for value in (tpi, cad, tpi_reference, cad_reference, cloud_cover, wind_speed)):
+        return None
+    return _safe_round(
+        compute_topographic_thermal_offset(
+            tpi,
+            cad,
+            cloud_cover,
+            wind_speed,
+            tpi_ref_m=tpi_reference,
+            cad_ref=cad_reference,
+        ),
+        2,
+        None,
+    )
+
+
 def _fenological_stage_for_month(month: int) -> str:
     if month in (8, 9, 10):
         return "Preparación y Siembra"
@@ -174,6 +250,116 @@ class AgroIntelligenceEngine:
 
         self.observations_source = "DESCONOCIDO"
         self.obs_diaria = self._load_observations_df()
+        self.topografia = self._load_topography()
+        self._nwp_forecast_cache: Dict[str, Any] = {}
+        self._nwp_diagnostic: Optional[str] = None
+        self._nwp_cache_expires_at = 0.0
+
+    def _load_topography(self) -> pd.DataFrame:
+        path = DATA_DIR / "ayacucho_topography_30m.parquet"
+        if not path.exists():
+            logger.warning(
+                "No está disponible el DEM topográfico %s; los ajustes TPI/CAD quedarán no disponibles.",
+                path,
+            )
+            return pd.DataFrame()
+
+        topography = pd.read_parquet(path)
+        required = {"tipo_entidad", "estacion_id", "ubigeo", "tpi_500_m", "tpi_2500_m", "cad_index"}
+        missing = sorted(required - set(topography.columns))
+        if missing:
+            raise ValueError(f"El parquet topográfico no contiene columnas requeridas: {missing}")
+
+        topography = topography.copy()
+        topography["estacion_id"] = topography["estacion_id"].astype("string").str.zfill(6)
+        topography["ubigeo"] = topography["ubigeo"].astype("string").str.zfill(6)
+        return topography
+
+    def _topography_for_station(self, estacion_id: str) -> Dict[str, Any]:
+        topography = getattr(self, "topografia", pd.DataFrame())
+        if topography.empty:
+            return {}
+        rows = topography[
+            (topography["tipo_entidad"] == "ESTACION")
+            & (topography["estacion_id"] == str(estacion_id).zfill(6))
+        ]
+        return rows.iloc[0].to_dict() if not rows.empty else {}
+
+    def _topography_for_district(self, ubigeo: Any) -> Dict[str, Any]:
+        topography = getattr(self, "topografia", pd.DataFrame())
+        if topography.empty or ubigeo is None or pd.isna(ubigeo):
+            return {}
+        rows = topography[
+            (topography["tipo_entidad"] == "DISTRITO")
+            & (topography["ubigeo"] == str(ubigeo).zfill(6))
+        ]
+        return rows.iloc[0].to_dict() if not rows.empty else {}
+
+    def _get_nwp_forecasts(self) -> tuple[Dict[str, Any], Optional[str]]:
+        now = time.monotonic()
+        if now < getattr(self, "_nwp_cache_expires_at", 0.0):
+            return (
+                getattr(self, "_nwp_forecast_cache", {}),
+                getattr(self, "_nwp_diagnostic", None),
+            )
+
+        forecasts, diagnostic = fetch_open_meteo_conditions(self.estaciones)
+        self._nwp_forecast_cache = forecasts
+        self._nwp_diagnostic = diagnostic
+        self._nwp_cache_expires_at = now + (3600.0 if diagnostic is None else 300.0)
+        return forecasts, diagnostic
+
+    def _forecast_physics(
+        self,
+        tmin: Any,
+        weather: Dict[str, Any],
+        altitude_m: Any,
+        observations: pd.DataFrame,
+        cultivo: Optional[str],
+        fecha_siembra: Optional[date],
+        tpi_2500_m: Any,
+        cad_index: Any,
+        tpi_ref_m: Any,
+        cad_ref: Any,
+    ) -> Dict[str, Any]:
+        tmin_value = _safe_float(tmin, None)
+        humidity = _safe_float(weather.get("humidity_pct"), None)
+        altitude = _safe_float(altitude_m, None)
+        wet_bulb = None
+        frost_type = None
+        phenology = None
+        anomaly = None
+
+        if tmin_value is not None and humidity is not None and altitude is not None:
+            wet_bulb = _safe_float(
+                compute_wet_bulb_temperature(tmin_value, humidity, altitude),
+                None,
+            )
+        if tmin_value is not None and wet_bulb is not None and humidity is not None:
+            frost_type = classify_frost_type(tmin_value, wet_bulb, humidity)
+            if cultivo is not None:
+                phenology = evaluate_phenological_risk(
+                    obs_df=observations,
+                    cultivo=cultivo,
+                    fecha_siembra=fecha_siembra,
+                    tmin_pronosticada=tmin_value,
+                    tw_pronosticada=wet_bulb,
+                    rh_pronosticada=humidity,
+                )
+        anomaly = _topographic_anomaly(
+            tpi_2500_m,
+            cad_index,
+            weather,
+            tpi_ref_m,
+            cad_ref,
+        )
+
+        return {
+            "temp_bulbo_humedo_c": _safe_round(wet_bulb, 2, None),
+            "tipo_helada": frost_type,
+            "anomalia_topografica_cad_c": _safe_round(anomaly, 2, None),
+            "fenologia": phenology,
+        }
 
     def _clean_obs_df(self, df: pd.DataFrame) -> pd.DataFrame:
         df = df.copy()
@@ -581,10 +767,22 @@ class AgroIntelligenceEngine:
             )
         return sorted(alertas, key=lambda x: x["probabilidad_24h_pct"], reverse=True)
 
-    def get_datos_mapa(self) -> Dict[str, Any]:
-        return self._cached_response("mapa", self._build_datos_mapa)
+    def get_datos_mapa(
+        self,
+        cultivo: Optional[str] = None,
+        fecha_siembra: Optional[date] = None,
+    ) -> Dict[str, Any]:
+        cultivo_key = str(cultivo).strip().lower() if cultivo is not None else None
+        if cultivo_key is not None and cultivo_key not in CROP_CONFIG:
+            raise ValueError(f"Cultivo no soportado: {cultivo!r}. Opciones: {sorted(CROP_CONFIG)}")
+        return self._build_datos_mapa(cultivo_key, fecha_siembra)
 
-    def _build_datos_mapa(self) -> Dict[str, Any]:
+    def _build_datos_mapa(
+        self,
+        cultivo: Optional[str] = None,
+        fecha_siembra: Optional[date] = None,
+    ) -> Dict[str, Any]:
+        nwp_by_station, nwp_diagnostic = self._get_nwp_forecasts()
         observations = getattr(self, "obs_diaria", pd.DataFrame()).copy()
         if not observations.empty:
             observations["fecha"] = pd.to_datetime(observations["fecha"], errors="coerce")
@@ -638,8 +836,10 @@ class AgroIntelligenceEngine:
         )
 
         observations_by_station: Dict[str, Dict[Any, pd.Series]] = {}
+        station_histories: Dict[str, pd.DataFrame] = {}
         if not valid_observations.empty:
             for station_id, rows in valid_observations.groupby("estacion_id"):
+                station_histories[str(station_id)] = rows.copy()
                 observations_by_station[str(station_id)] = {
                     row["fecha"].date(): row for _, row in rows.iterrows()
                 }
@@ -666,9 +866,24 @@ class AgroIntelligenceEngine:
             observation = latest_observations.get(station_id)
             index = latest_indices.get(station_id)
             horizons = self._predict_horizons(station_id)
+            station_topography = self._topography_for_station(station_id)
+            station_nwp = nwp_by_station.get(station_id, {})
             normalized_horizons = {}
             for horizon in ("+1d", "+2d", "+3d"):
                 prediction = horizons.get(horizon, {})
+                weather = station_nwp.get(horizon, {})
+                physics = self._forecast_physics(
+                    tmin=prediction.get("tmin_estimada_c"),
+                    weather=weather,
+                    altitude_m=station.get("altitud"),
+                    observations=station_histories.get(station_id, pd.DataFrame()),
+                    cultivo=cultivo,
+                    fecha_siembra=fecha_siembra,
+                    tpi_2500_m=station_topography.get("tpi_2500_m"),
+                    cad_index=station_topography.get("cad_index"),
+                    tpi_ref_m=station_topography.get("tpi_2500_m"),
+                    cad_ref=station_topography.get("cad_index"),
+                )
                 normalized_horizons[horizon] = {
                     "probabilidad_helada_pct": _safe_round(
                         prediction.get("probabilidad_helada_pct"), 1, 0.0
@@ -677,6 +892,24 @@ class AgroIntelligenceEngine:
                     "nivel_riesgo": prediction.get("nivel_riesgo", "BAJO"),
                     "tmin_p10_c": None,
                     "tmin_p90_c": None,
+                    **physics,
+                    "humedad_relativa_pronosticada_pct": _safe_round(
+                        weather.get("humidity_pct"), 1, None
+                    ),
+                    "nubosidad_pronosticada_pct": _safe_round(
+                        weather.get("cloud_cover_pct"), 1, None
+                    ),
+                    "viento_pronosticado_ms": _safe_round(
+                        weather.get("wind_speed_ms"), 2, None
+                    ),
+                    "fuente_variables_fisicas": (
+                        "OPEN_METEO_FORECAST"
+                        if any(
+                            _safe_float(weather.get(name), None) is not None
+                            for name in ("humidity_pct", "cloud_cover_pct", "wind_speed_ms")
+                        )
+                        else None
+                    ),
                 }
 
             station_observations = observations_by_station.get(station_id, {})
@@ -766,6 +999,9 @@ class AgroIntelligenceEngine:
                 )
                 if observation is not None
                 else None,
+                "tpi_500_m": _safe_round(station_topography.get("tpi_500_m"), 2, None),
+                "tpi_2500_m": _safe_round(station_topography.get("tpi_2500_m"), 2, None),
+                "cad_index": _safe_round(station_topography.get("cad_index"), 4, None),
                 "indice_radiativo": _radiative_frost_risk(amplitude, humidity, _safe_round(
                     observation.get("pp_mm"), 1, None
                 ) if observation is not None else None)[0],
@@ -853,6 +1089,44 @@ class AgroIntelligenceEngine:
         else:
             logger.warning("No está disponible el índice de centroides distritales: %s", centroids_path)
 
+        topography = getattr(self, "topografia", pd.DataFrame())
+        if not topography.empty:
+            province_by_code = {}
+            for centroid in centroids.values():
+                ubigeo = str(centroid.get("ubigeo") or "")
+                province = str(centroid.get("provincia_norm") or "")
+                if len(ubigeo) == 6 and province:
+                    province_by_code[ubigeo[:4]] = province
+
+            district_topography = topography[topography["tipo_entidad"] == "DISTRITO"]
+            for _, row in district_topography.iterrows():
+                ubigeo = str(row.get("ubigeo") or "").zfill(6)
+                name = row.get("nombre")
+                if len(ubigeo) != 6 or not isinstance(name, str) or not name.strip():
+                    continue
+                province = province_by_code.get(ubigeo[:4])
+                if province is None:
+                    logger.warning(
+                        "No se puede asociar el distrito %s (%s) a una provincia conocida.",
+                        name,
+                        ubigeo,
+                    )
+                    continue
+
+                district = _normalize_admin_name(name)
+                key = (province, district)
+                existing = centroids.get(key, {})
+                if not existing.get("ubigeo"):
+                    centroids[key] = {
+                        **existing,
+                        "ubigeo": ubigeo,
+                        "provincia_norm": province,
+                        "distrito_norm": district,
+                        "centroide_lat": _safe_float(row.get("lat"), None),
+                        "centroide_lon": _safe_float(row.get("lon"), None),
+                        "altitud_distrito_msnm": _safe_float(row.get("altitud_dem_m"), None),
+                    }
+
         district_keys = set(centroids) | risk_keys
         distritos_out = []
         for province, district in sorted(district_keys):
@@ -879,6 +1153,10 @@ class AgroIntelligenceEngine:
             station_data = station_by_id.get(station_id, {})
             station_altitude = _safe_float(station_data.get("altitud_msnm"), None)
             district_altitude = _safe_float(centroid.get("altitud_distrito_msnm"), None)
+            district_topography = self._topography_for_district(centroid.get("ubigeo"))
+            if district_altitude is None:
+                district_altitude = _safe_float(district_topography.get("altitud_dem_m"), None)
+            station_topography = self._topography_for_station(station_id) if station_id else {}
             altitude_delta = (
                 district_altitude - station_altitude
                 if district_altitude is not None and station_altitude is not None
@@ -910,10 +1188,161 @@ class AgroIntelligenceEngine:
                 _safe_float(forecast.get(horizon, {}).get("probabilidad_helada_pct"), 0.0) or 0.0
                 for horizon in ("+1d", "+2d", "+3d")
             ]
+            district_forecasts = {}
+            for horizon in ("+1d", "+2d", "+3d"):
+                base_tmin, stations_used = _idw_altitude_forecast(
+                    estaciones_out,
+                    district_lat,
+                    district_lon,
+                    district_altitude,
+                    horizon,
+                )
+                weather = nwp_by_station.get(station_id, {}).get(horizon, {})
+                anomaly = _topographic_anomaly(
+                    district_topography.get("tpi_2500_m"),
+                    district_topography.get("cad_index"),
+                    weather,
+                    station_topography.get("tpi_2500_m"),
+                    station_topography.get("cad_index"),
+                )
+                adjusted_tmin = (
+                    _safe_round(base_tmin + anomaly, 1, None)
+                    if base_tmin is not None and anomaly is not None
+                    else base_tmin
+                )
+                district_forecasts[horizon] = {
+                    "tmin_estimada_c": adjusted_tmin,
+                    "tmin_idw_altitudinal_c": base_tmin,
+                    "anomalia_topografica_cad_c": anomaly,
+                    "estaciones_idw_utilizadas": stations_used,
+                    **self._forecast_physics(
+                        tmin=adjusted_tmin,
+                        weather=weather,
+                        altitude_m=district_altitude,
+                        observations=station_histories.get(station_id, pd.DataFrame()),
+                        cultivo=cultivo,
+                        fecha_siembra=fecha_siembra,
+                        tpi_2500_m=district_topography.get("tpi_2500_m"),
+                        cad_index=district_topography.get("cad_index"),
+                        tpi_ref_m=station_topography.get("tpi_2500_m"),
+                        cad_ref=station_topography.get("cad_index"),
+                    ),
+                    "humedad_relativa_pronosticada_pct": _safe_round(
+                        weather.get("humidity_pct"), 1, None
+                    ),
+                    "nubosidad_pronosticada_pct": _safe_round(
+                        weather.get("cloud_cover_pct"), 1, None
+                    ),
+                    "viento_pronosticado_ms": _safe_round(
+                        weather.get("wind_speed_ms"), 2, None
+                    ),
+                    "fuente_variables_fisicas": (
+                        "OPEN_METEO_FORECAST"
+                        if any(
+                            _safe_float(weather.get(name), None) is not None
+                            for name in ("humidity_pct", "cloud_cover_pct", "wind_speed_ms")
+                        )
+                        else None
+                    ),
+                }
             minimum_forecasts = [
-                at_district_elevation(forecast.get(horizon, {}).get("tmin_estimada_c"))
+                district_forecasts[horizon]["tmin_estimada_c"]
                 for horizon in ("+1d", "+2d", "+3d")
             ]
+            valley_tpi = district_topography.get("tpi_valle_p10_m")
+            valley_cad = district_topography.get("cad_valle_p90")
+            slope_tpi_raw = _safe_float(district_topography.get("tpi_2500_m"), None)
+            slope_tpi = max(slope_tpi_raw, 0.0) if slope_tpi_raw is not None else None
+            profile_specs = {
+                "fondo_valle": {
+                    "altitude": district_topography.get("altitud_valle_p10_m"),
+                    "tpi": valley_tpi,
+                    "cad": valley_cad,
+                },
+                "ladera_media": {
+                    "altitude": district_topography.get("altitud_ladera_p85_m"),
+                    "tpi": slope_tpi,
+                    "cad": district_topography.get("cad_index"),
+                },
+            }
+            topographic_profiles = {}
+            for profile_name, profile in profile_specs.items():
+                profile_altitude = _safe_float(profile["altitude"], None)
+                profile_forecasts = {}
+                for horizon in ("+1d", "+2d", "+3d"):
+                    base_tmin, stations_used = _idw_altitude_forecast(
+                        estaciones_out,
+                        district_lat,
+                        district_lon,
+                        profile_altitude,
+                        horizon,
+                    )
+                    weather = nwp_by_station.get(station_id, {}).get(horizon, {})
+                    anomaly = _topographic_anomaly(
+                        profile["tpi"],
+                        profile["cad"],
+                        weather,
+                        station_topography.get("tpi_2500_m"),
+                        station_topography.get("cad_index"),
+                    )
+                    adjusted_tmin = (
+                        _safe_round(base_tmin + anomaly, 1, None)
+                        if base_tmin is not None and anomaly is not None
+                        else base_tmin
+                    )
+                    profile_forecasts[horizon] = {
+                        "tmin_estimada_c": adjusted_tmin,
+                        "tmin_idw_altitudinal_c": base_tmin,
+                        "anomalia_topografica_cad_c": anomaly,
+                        "estaciones_idw_utilizadas": stations_used,
+                        **self._forecast_physics(
+                            tmin=adjusted_tmin,
+                            weather=weather,
+                            altitude_m=profile_altitude,
+                            observations=station_histories.get(station_id, pd.DataFrame()),
+                            cultivo=cultivo,
+                            fecha_siembra=fecha_siembra,
+                            tpi_2500_m=profile["tpi"],
+                            cad_index=profile["cad"],
+                            tpi_ref_m=station_topography.get("tpi_2500_m"),
+                            cad_ref=station_topography.get("cad_index"),
+                        ),
+                        "humedad_relativa_pronosticada_pct": _safe_round(
+                            weather.get("humidity_pct"), 1, None
+                        ),
+                        "nubosidad_pronosticada_pct": _safe_round(
+                            weather.get("cloud_cover_pct"), 1, None
+                        ),
+                        "viento_pronosticado_ms": _safe_round(
+                            weather.get("wind_speed_ms"), 2, None
+                        ),
+                        "fuente_variables_fisicas": (
+                            "OPEN_METEO_FORECAST"
+                            if any(
+                                _safe_float(weather.get(name), None) is not None
+                                for name in ("humidity_pct", "cloud_cover_pct", "wind_speed_ms")
+                            )
+                            else None
+                        ),
+                    }
+                topographic_profiles[profile_name] = {
+                    (
+                        "altitud_valle_p10_m"
+                        if profile_name == "fondo_valle"
+                        else "altitud_ladera_p85_m"
+                    ): _safe_round(profile_altitude, 1, None),
+                    (
+                        "tpi_valle_p10_m"
+                        if profile_name == "fondo_valle"
+                        else "tpi_2500_m"
+                    ): _safe_round(profile["tpi"], 2, None),
+                    (
+                        "cad_valle_p90"
+                        if profile_name == "fondo_valle"
+                        else "cad_index"
+                    ): _safe_round(profile["cad"], 4, None),
+                    "pronostico": profile_forecasts,
+                }
             cold_probabilities = [probability for probability in probabilities if probability is not None]
             max_probability = max(cold_probabilities, default=0.0)
             minimum_temperature = min(
@@ -1097,6 +1526,16 @@ class AgroIntelligenceEngine:
                     "altitud_referencia_msnm": _safe_round(reference_altitude, 0, None),
                     "distancia_estacion_km": _safe_round(distance, 1, None),
                     "temperatura_ajustada_por_altitud": altitude_delta is not None,
+                    "temperatura_ajustada_por_topografia": any(
+                        forecast_row["anomalia_topografica_cad_c"] is not None
+                        for forecast_row in district_forecasts.values()
+                    ),
+                    "metodo_interpolacion_temperatura": "IDW_p2_con_gradiente_0.0065_C_m",
+                    "tpi_2500_m": _safe_round(district_topography.get("tpi_2500_m"), 2, None),
+                    "cad_index": _safe_round(district_topography.get("cad_index"), 4, None),
+                    "pronostico_topografico": district_forecasts,
+                    "fondo_valle": topographic_profiles["fondo_valle"],
+                    "ladera_media": topographic_profiles["ladera_media"],
                     "fecha_obs": station_data.get("fecha_obs"),
                     "tmin_actual_c": _safe_round(actual_tmin, 1, None),
                     "tmax_actual_c": _safe_round(actual_tmax, 1, None),
@@ -1144,6 +1583,8 @@ class AgroIntelligenceEngine:
         return {
             "modelo_version": "Legacy-ExtraTrees-Calibrado-1.3d",
             "intervalos_conformales_disponibles": False,
+            "topografia_disponible": not getattr(self, "topografia", pd.DataFrame()).empty,
+            "nwp_diagnostico": nwp_diagnostic,
             "estaciones": estaciones_out,
             "distritos_riesgo": distritos_out,
             "timeline_steps": timeline_steps,

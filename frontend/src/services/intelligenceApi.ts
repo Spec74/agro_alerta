@@ -220,7 +220,7 @@ export const intelligenceApi = {
   getMonitoreo: (estacionId: string, dias = 30) =>
     api.get(`/monitoreo/${estacionId}`, { params: { dias } }).then((r) => r.data),
   getAlertas: () => api.get("/alertas").then((r) => r.data.alertas),
-  getMapa: () => api.get<MapResponse>("/mapa").then((r) => r.data),
+  getMapa: () => api.get<MapResponse>("/mapa", { timeout: 60000 }).then((r) => r.data),
   getPrediccionIntegral: (params: {
     distrito: string;
     cultivo: string;

@@ -1,0 +1,33 @@
+{
+  "generado_utc": "2026-12-08T05:25:36+00:00",
+  "fuente_dem": "Copernicus DEM GLO-30 (AWS Open Data)",
+  "tiles": [
+    "Copernicus_DSM_COG_10_S16_00_W076_00_DEM.tif",
+    "Copernicus_DSM_COG_10_S16_00_W075_00_DEM.tif",
+    "Copernicus_DSM_COG_10_S16_00_W074_00_DEM.tif",
+    "Copernicus_DSM_COG_10_S16_00_W073_00_DEM.tif",
+    "Copernicus_DSM_COG_10_S15_00_W076_00_DEM.tif",
+    "Copernicus_DSM_COG_10_S15_00_W075_00_DEM.tif",
+    "Copernicus_DSM_COG_10_S15_00_W074_00_DEM.tif",
+    "Copernicus_DSM_COG_10_S15_00_W073_00_DEM.tif",
+    "Copernicus_DSM_COG_10_S14_00_W076_00_DEM.tif",
+    "Copernicus_DSM_COG_10_S14_00_W075_00_DEM.tif",
+    "Copernicus_DSM_COG_10_S14_00_W074_00_DEM.tif",
+    "Copernicus_DSM_COG_10_S14_00_W073_00_DEM.tif",
+    "Copernicus_DSM_COG_10_S13_00_W076_00_DEM.tif",
+    "Copernicus_DSM_COG_10_S13_00_W075_00_DEM.tif",
+    "Copernicus_DSM_COG_10_S13_00_W074_00_DEM.tif",
+    "Copernicus_DSM_COG_10_S13_00_W073_00_DEM.tif"
+  ],
+  "ventana_tpi_500_px": 33,
+  "ventana_tpi_2500_px": 165,
+  "chunk_rows": 512,
+  "chunk_cols": 1024,
+  "vecindario": "cuadrado",
+  "tpi2500_scale_m": 100.0,
+  "tpi500_scale_m": 15.0,
+  "slope_scale_deg": 5.0,
+  "cad": "concavidad(TPI2500,TPI500) * exp(-pendiente/5), sin area de captacion D8",
+  "distritos": 124,
+  "estaciones": 5
+}

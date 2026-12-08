@@ -10,7 +10,7 @@ Ejecutar UNA vez desde la raíz del repositorio (rutas relativas):
 
 PRERREQUISITO: backend/app/data/ayacucho_distritos.geojson (polígonos de distritos).
 Dependencias (solo offline, no van al contenedor): numpy pandas scipy rasterio geopandas httpx pyarrow
-RAM pico aproximada: 5-6 GB para el bbox de Ayacucho (usa un equipo con 8-16 GB).
+Procesa el mosaico por bloques para mantener acotado el uso de RAM.
 
 CAD (versión implementada, sin área de captación D8):
     CAD = [ max(0, -TPI_2500 / S_2500) + 0.5 * max(0, -TPI_500 / S_500) ] * exp(-pendiente / 5°)
@@ -47,6 +47,9 @@ SLOPE_SCALE_DEG = 5.0
 BUFFER_DEG = 0.05          # > R_MESO para evitar efecto de borde
 EXPECTED_DISTRITOS: int | None = 124    # Capa distrital INEI 2023 de Ayacucho
 TOL_ALT_M = 30.0           # tolerancia DEM vs altitud oficial de estación
+DEFAULT_CHUNK_ROWS = 512
+DEFAULT_CHUNK_COLS = 1024
+LAYER_NAMES = ("elev", "tpi_500", "tpi_2500", "slope_deg", "cad_index")
 
 # VERIFICAR ids y coordenadas contra el catálogo oficial de SENAMHI.
 # Altitudes indicadas por el usuario; pendientes de verificación oficial.
@@ -206,6 +209,219 @@ def zonal_district(layers, transform, geom, rowcol, geometry_mask, Window, windo
     }
 
 
+class TileMosaic:
+    """Lee ventanas pequeñas de los tiles sin materializar el mosaico completo."""
+
+    def __init__(self, tiles: list[Path], bounds: tuple[float, float, float, float]):
+        import rasterio
+        from rasterio.transform import from_origin
+
+        self._datasets = [rasterio.open(path) for path in tiles]
+        first = self._datasets[0]
+        minx, miny, maxx, maxy = bounds
+        xres, yres = first.res
+        minx = math.floor(minx / xres) * xres
+        maxx = math.ceil(maxx / xres) * xres
+        miny = math.floor(miny / yres) * yres
+        maxy = math.ceil(maxy / yres) * yres
+        self.width = int(round((maxx - minx) / xres))
+        self.height = int(round((maxy - miny) / yres))
+        self.transform = from_origin(minx, maxy, xres, yres)
+        self.profile = first.profile.copy()
+        self.profile.update(
+            driver="GTiff",
+            width=self.width,
+            height=self.height,
+            transform=self.transform,
+            nodata=np.nan,
+        )
+
+    def read(self, index: int, window, masked: bool = False):
+        import rasterio
+        from rasterio.windows import Window, bounds as window_bounds, from_bounds
+        from rasterio.windows import transform as window_transform
+
+        if index != 1:
+            raise ValueError(f"El mosaico DEM solo contiene la banda 1, se solicitó {index}.")
+        window = Window(
+            int(window.col_off),
+            int(window.row_off),
+            int(window.width),
+            int(window.height),
+        )
+        output = np.full((int(window.height), int(window.width)), np.nan, dtype=np.float32)
+        output_transform = window_transform(window, self.transform)
+        output_bounds = window_bounds(window, self.transform)
+
+        for source in self._datasets:
+            left = max(output_bounds[0], source.bounds.left)
+            bottom = max(output_bounds[1], source.bounds.bottom)
+            right = min(output_bounds[2], source.bounds.right)
+            top = min(output_bounds[3], source.bounds.top)
+            if left >= right or bottom >= top:
+                continue
+
+            source_window = from_bounds(left, bottom, right, top, source.transform)
+            destination_window = from_bounds(left, bottom, right, top, output_transform)
+            row_off = math.floor(destination_window.row_off + 0.1)
+            col_off = math.floor(destination_window.col_off + 0.1)
+            height = math.floor(destination_window.height + 0.5)
+            width = math.floor(destination_window.width + 0.5)
+            if height <= 0 or width <= 0:
+                continue
+            rows, cols = Window(col_off, row_off, width, height).toslices()
+            region = output[rows, cols]
+            data = source.read(
+                1,
+                window=source_window,
+                out_shape=(height, width),
+                masked=True,
+                resampling=rasterio.enums.Resampling.nearest,
+            )
+            np.copyto(region, data.data, where=np.isnan(region) & ~np.ma.getmaskarray(data))
+
+        return np.ma.masked_invalid(output) if masked else output
+
+    def close(self) -> None:
+        for dataset in self._datasets:
+            dataset.close()
+
+
+def build_topography_raster(
+    source,
+    output_path: Path,
+    dx_m: float,
+    dy_m: float,
+    chunk_rows: int,
+    chunk_cols: int,
+) -> None:
+    """Calcula índices en bloques bidimensionales y escribe un GeoTIFF temporal."""
+    import rasterio
+    from rasterio.windows import Window
+
+    height, width = source.height, source.width
+    resolution_m = 0.5 * (dx_m + dy_m)
+    window_500 = 2 * int(round(R_MICRO_M / resolution_m)) + 1
+    window_2500 = 2 * int(round(R_MESO_M / resolution_m)) + 1
+    halo = max(window_500, window_2500) // 2 + 1
+
+    profile = source.profile.copy()
+    profile.update(
+        driver="GTiff",
+        count=len(LAYER_NAMES),
+        dtype="float32",
+        nodata=np.nan,
+        tiled=True,
+        blockxsize=256,
+        blockysize=256,
+    )
+    with rasterio.open(output_path, "w", **profile) as output:
+        for row_start in range(0, height, chunk_rows):
+            row_end = min(row_start + chunk_rows, height)
+            read_start = max(0, row_start - halo)
+            read_end = min(height, row_end + halo)
+            for col_start in range(0, width, chunk_cols):
+                col_end = min(col_start + chunk_cols, width)
+                read_col_start = max(0, col_start - halo)
+                read_col_end = min(width, col_end + halo)
+                read_window = Window(
+                    read_col_start,
+                    read_start,
+                    read_col_end - read_col_start,
+                    read_end - read_start,
+                )
+                dem = source.read(1, window=read_window, masked=True).filled(np.nan).astype(np.float32)
+                layers = compute_topographic_indices(dem, dx_m, dy_m)
+                crop_row_start = row_start - read_start
+                crop_row_end = crop_row_start + row_end - row_start
+                crop_col_start = col_start - read_col_start
+                crop_col_end = crop_col_start + col_end - col_start
+                output_window = Window(
+                    col_start,
+                    row_start,
+                    col_end - col_start,
+                    row_end - row_start,
+                )
+                for band, name in enumerate(LAYER_NAMES, start=1):
+                    output.write(
+                        layers[name][crop_row_start:crop_row_end, crop_col_start:crop_col_end],
+                        band,
+                        window=output_window,
+                    )
+                del dem, layers
+            print(f"[INFO] Bloque topográfico: filas {row_start + 1}-{row_end}/{height}")
+
+
+def sample_station_raster(source, transform, lon, lat, rowcol) -> dict:
+    """Muestrea las cinco capas de una ventana 3x3 sin cargar el ráster completo."""
+    from rasterio.windows import Window
+
+    r, c = rowcol(transform, lon, lat)
+    r = int(np.clip(r, 1, source.height - 2))
+    c = int(np.clip(c, 1, source.width - 2))
+    data = source.read(
+        indexes=(1, 2, 3, 4, 5),
+        window=Window(c - 1, r - 1, 3, 3),
+        masked=True,
+    )
+    values = [band.compressed() for band in data]
+    return {
+        "altitud_dem_m": _stat(values[0], np.mean, 3),
+        "tpi_500_m": _stat(values[1], np.mean, 3),
+        "tpi_2500_m": _stat(values[2], np.mean, 3),
+        "pendiente_deg": _stat(values[3], np.mean, 3),
+        "cad_index": _stat(values[4], np.mean, 4),
+    }
+
+
+def zonal_district_raster(source, transform, geom, rowcol, geometry_mask, Window, window_transform):
+    """Calcula estadísticas de un distrito leyendo solo su ventana del GeoTIFF."""
+    h, w = source.height, source.width
+    minx, miny, maxx, maxy = geom.bounds
+    r0, c0 = rowcol(transform, minx, maxy)
+    r1, c1 = rowcol(transform, maxx, miny)
+    r0, r1 = max(0, min(r0, r1)), min(h - 1, max(r0, r1))
+    c0, c1 = max(0, min(c0, c1)), min(w - 1, max(c0, c1))
+    hh, ww = r1 - r0 + 1, c1 - c0 + 1
+    if hh <= 0 or ww <= 0:
+        return None
+
+    window = Window(c0, r0, ww, hh)
+    mask = geometry_mask(
+        [geom],
+        out_shape=(hh, ww),
+        transform=window_transform(window, transform),
+        invert=True,
+        all_touched=True,
+    )
+    if not mask.any():
+        return None
+    results = {}
+    stat_names = (
+        ("altitud_dem_m", "altitud_valle_p10_m", "altitud_ladera_p85_m"),
+        ("tpi_500_m",),
+        ("tpi_2500_m", "tpi_valle_p10_m"),
+        ("pendiente_deg",),
+        ("cad_index", "cad_valle_p90"),
+    )
+    stats = (
+        (lambda v: _stat(v, np.nanmedian, 1), lambda v: _stat(v, lambda x: np.percentile(x, 10), 1),
+         lambda v: _stat(v, lambda x: np.percentile(x, 85), 1)),
+        (lambda v: _stat(v, np.nanmedian, 2),),
+        (lambda v: _stat(v, np.nanmedian, 2), lambda v: _stat(v, lambda x: np.percentile(x, 10), 2)),
+        (lambda v: _stat(v, np.nanmedian, 2),),
+        (lambda v: _stat(v, np.nanmedian, 4), lambda v: _stat(v, lambda x: np.percentile(x, 90), 4)),
+    )
+    n_valid = 0
+    for band_index, (names, band_stats) in enumerate(zip(stat_names, stats), start=1):
+        values = np.ma.filled(source.read(band_index, window=window, masked=True), np.nan)[mask]
+        if band_index == 1:
+            n_valid = int(np.isfinite(values).sum())
+        results.update({name: stat(values) for name, stat in zip(names, band_stats)})
+    results["pct_pix_validos"] = round(100.0 * n_valid / mask.sum(), 1)
+    return results
+
+
 # ---------------------------------------------------------------------------
 def main() -> None:
     # Importaciones pesadas aquí para poder probar compute_topographic_indices sin ellas.
@@ -213,14 +429,27 @@ def main() -> None:
     import httpx
     import rasterio
     from rasterio.features import geometry_mask
-    from rasterio.merge import merge
     from rasterio.transform import rowcol
     from rasterio.windows import Window
     from rasterio.windows import transform as window_transform
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--csv", action="store_true", help="exporta también un CSV liviano")
+    parser.add_argument(
+        "--chunk-rows",
+        type=int,
+        default=DEFAULT_CHUNK_ROWS,
+        help=f"filas procesadas por bloque (predeterminado: {DEFAULT_CHUNK_ROWS})",
+    )
+    parser.add_argument(
+        "--chunk-cols",
+        type=int,
+        default=DEFAULT_CHUNK_COLS,
+        help=f"columnas procesadas por bloque (predeterminado: {DEFAULT_CHUNK_COLS})",
+    )
     args = parser.parse_args()
+    if args.chunk_rows < 1 or args.chunk_cols < 1:
+        parser.error("--chunk-rows y --chunk-cols deben ser mayores que cero")
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     CACHE_TILES.mkdir(parents=True, exist_ok=True)
@@ -258,53 +487,58 @@ def main() -> None:
     if not tiles:
         raise RuntimeError("No se descargó ningún tile.")
 
-    datasets = [rasterio.open(p) for p in tiles]
-    try:
-        mosaic, transform = merge(datasets, bounds=bounds, nodata=np.nan)
-    finally:
-        for ds in datasets:
-            ds.close()
-    dem = mosaic[0].astype(np.float32)
-    del mosaic
-
-    lat_c = 0.5 * (bounds[1] + bounds[3])
-    dy_m = abs(transform.e) * 111_000.0
-    dx_m = transform.a * 111_320.0 * math.cos(math.radians(lat_c))
-    print(f"[INFO] Mosaico {dem.shape[1]}x{dem.shape[0]} px; resolución ~{dx_m:.1f} x {dy_m:.1f} m")
-
-    layers = compute_topographic_indices(dem, dx_m, dy_m)
-    del dem
-    s500, s2500 = (int(v) for v in layers["_window_px"])
-    layers.pop("_window_px")
+    topography_path = CACHE_TILES / "ayacucho_topography_layers.tif"
+    with rasterio.Env(GDAL_CACHEMAX=64 * 1024 * 1024, GDAL_NUM_THREADS="1"):
+        source = TileMosaic(tiles, bounds)
+        try:
+            transform = source.transform
+            lat_c = 0.5 * (bounds[1] + bounds[3])
+            dy_m = abs(transform.e) * 111_000.0
+            dx_m = transform.a * 111_320.0 * math.cos(math.radians(lat_c))
+            print(
+                f"[INFO] Mosaico {source.width}x{source.height} px; "
+                f"resolución ~{dx_m:.1f} x {dy_m:.1f} m"
+            )
+            build_topography_raster(
+                source, topography_path, dx_m, dy_m, args.chunk_rows, args.chunk_cols
+            )
+        finally:
+            source.close()
 
     records = []
-    for est in ESTACIONES:
-        topo = sample_station(layers, transform, est["lon"], est["lat"], rowcol)
-        alt_of = est.get("alt_oficial_m")
-        if alt_of is not None and topo["altitud_dem_m"] is not None:
-            dif = topo["altitud_dem_m"] - alt_of
-            if abs(dif) > TOL_ALT_M:
-                print(f"[AVISO] {est['nombre']}: DEM difiere {dif:+.0f} m de la altitud oficial.")
-        records.append({
-            "estacion_id": est["estacion_id"], "ubigeo": None, "nombre": est["nombre"],
-            "tipo_entidad": "ESTACION", "lat": est["lat"], "lon": est["lon"], **topo,
-        })
-
+    s500 = 2 * int(round(R_MICRO_M / (0.5 * (dx_m + dy_m)))) + 1
+    s2500 = 2 * int(round(R_MESO_M / (0.5 * (dx_m + dy_m)))) + 1
     omitidos = 0
-    for _, row in gdf.iterrows():
-        geom = row.geometry
-        z = zonal_district(layers, transform, geom, rowcol, geometry_mask, Window, window_transform)
-        c = geom.centroid
-        if z is None:
-            omitidos += 1
-            z = sample_station(layers, transform, c.x, c.y, rowcol)
-        records.append({
-            "estacion_id": None,
-            "ubigeo": str(row.get("ubigeo", row.get("UBIGEO", row.get("IDDIST", "")))),
-            "nombre": str(row.get("nombre", row.get("DISTRITO", row.get("NOMBDIST", "")))),
-            "tipo_entidad": "DISTRITO",
-            "lat": round(c.y, 5), "lon": round(c.x, 5), **z,
-        })
+    with rasterio.Env(GDAL_CACHEMAX=64, GDAL_NUM_THREADS="1"):
+        with rasterio.open(topography_path) as layers:
+            for est in ESTACIONES:
+                topo = sample_station_raster(layers, transform, est["lon"], est["lat"], rowcol)
+                alt_of = est.get("alt_oficial_m")
+                if alt_of is not None and topo["altitud_dem_m"] is not None:
+                    dif = topo["altitud_dem_m"] - alt_of
+                    if abs(dif) > TOL_ALT_M:
+                        print(f"[AVISO] {est['nombre']}: DEM difiere {dif:+.0f} m de la altitud oficial.")
+                records.append({
+                    "estacion_id": est["estacion_id"], "ubigeo": None, "nombre": est["nombre"],
+                    "tipo_entidad": "ESTACION", "lat": est["lat"], "lon": est["lon"], **topo,
+                })
+
+            for _, row in gdf.iterrows():
+                geom = row.geometry
+                z = zonal_district_raster(
+                    layers, transform, geom, rowcol, geometry_mask, Window, window_transform
+                )
+                c = geom.centroid
+                if z is None:
+                    omitidos += 1
+                    z = sample_station_raster(layers, transform, c.x, c.y, rowcol)
+                records.append({
+                    "estacion_id": None,
+                    "ubigeo": str(row.get("ubigeo", row.get("UBIGEO", row.get("IDDIST", "")))),
+                    "nombre": str(row.get("nombre", row.get("DISTRITO", row.get("NOMBDIST", "")))),
+                    "tipo_entidad": "DISTRITO",
+                    "lat": round(c.y, 5), "lon": round(c.x, 5), **z,
+                })
     if omitidos:
         print(f"[AVISO] {omitidos} distritos sin píxeles dentro del polígono: se usó el centroide.")
 
@@ -323,6 +557,8 @@ def main() -> None:
         "fuente_dem": "Copernicus DEM GLO-30 (AWS Open Data)",
         "tiles": [p.name for p in tiles],
         "ventana_tpi_500_px": s500, "ventana_tpi_2500_px": s2500,
+        "chunk_rows": args.chunk_rows,
+        "chunk_cols": args.chunk_cols,
         "vecindario": "cuadrado",
         "tpi2500_scale_m": TPI2500_SCALE_M, "tpi500_scale_m": TPI500_SCALE_M,
         "slope_scale_deg": SLOPE_SCALE_DEG,
@@ -330,6 +566,8 @@ def main() -> None:
         "distritos": int((df_out["tipo_entidad"] == "DISTRITO").sum()),
         "estaciones": int((df_out["tipo_entidad"] == "ESTACION").sum()),
     }, indent=2, ensure_ascii=False), encoding="utf-8")
+    if topography_path.exists():
+        topography_path.unlink()
 
 
 if __name__ == "__main__":

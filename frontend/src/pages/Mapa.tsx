@@ -69,7 +69,6 @@ type RiskCounts = Record<Exclude<RiskLevel, 'TODOS'>, number>
 type RasterSample = { lat: number; lon: number; value: number }
 
 const OBSERVED_INDEX = 6
-const DISTRICT_COUNT = 116
 const numberFormat = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 1 })
 const mapVariables: Array<{
   id: WeatherVariable
@@ -853,14 +852,22 @@ export default function Mapa() {
     ])
     if (!geometryResponse.ok) throw new Error(`No se pudo cargar el GeoJSON (HTTP ${geometryResponse.status}).`)
     const geometry = (await geometryResponse.json()) as DistrictCollection
-    if (!Array.isArray(geometry.features) || geometry.features.length !== DISTRICT_COUNT) {
-      throw new Error(`El GeoJSON de Ayacucho debe incluir ${DISTRICT_COUNT} distritos; se recibieron ${geometry.features?.length ?? 0}.`)
+    if (!Array.isArray(geometry.features) || geometry.features.length === 0) {
+      throw new Error('El GeoJSON de Ayacucho no contiene distritos.')
     }
     if (mapResponse.timeline_steps.length !== 10 || mapResponse.estaciones.some((station) => station.serie_10d.length !== 10)) {
       throw new Error('La API no entregó la serie temporal compacta de 10 pasos requerida para el visor.')
     }
-    if (mapResponse.distritos_riesgo.length !== DISTRICT_COUNT) {
-      throw new Error(`La API debe incluir ${DISTRICT_COUNT} distritos únicos; se recibieron ${mapResponse.distritos_riesgo.length}.`)
+    if (!Array.isArray(mapResponse.distritos_riesgo) || mapResponse.distritos_riesgo.length === 0) {
+      throw new Error('La API no entregó distritos para el visor.')
+    }
+    const uniqueDistrictKeys = new Set(
+      mapResponse.distritos_riesgo.map((district) =>
+        districtKey(district.provincia_norm, district.distrito_norm),
+      ),
+    )
+    if (uniqueDistrictKeys.size !== mapResponse.distritos_riesgo.length) {
+      throw new Error('La API entregó distritos duplicados; no es posible construir el visor de manera segura.')
     }
     return { mapResponse, geometry }
   }, [])
@@ -1160,7 +1167,7 @@ export default function Mapa() {
             <div className="my-3 border-t border-white/10" />
             <h2 className="mb-2 flex items-center gap-2 text-xs font-bold"><Layers3 className="h-3.5 w-3.5 text-cyan-300" /> Capas geoespaciales</h2>
             <div className="space-y-2">
-              <CheckControl checked={districtsVisible} onChange={setDistrictsVisible} label={`Límites distritales (${DISTRICT_COUNT})`} />
+              <CheckControl checked={districtsVisible} onChange={setDistrictsVisible} label={`Límites distritales (${geoData.features.length})`} />
               <CheckControl checked={stationsVisible} onChange={setStationsVisible} label={`Estaciones SENAMHI (${data.estaciones.length})`} />
               <CheckControl checked={fogasaVisible} onChange={setFogasaVisible} label="Zonas elegibles FOGASA / SAC" />
             </div>

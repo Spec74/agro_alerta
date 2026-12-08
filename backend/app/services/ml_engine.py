@@ -775,7 +775,8 @@ class AgroIntelligenceEngine:
         cultivo_key = str(cultivo).strip().lower() if cultivo is not None else None
         if cultivo_key is not None and cultivo_key not in CROP_CONFIG:
             raise ValueError(f"Cultivo no soportado: {cultivo!r}. Opciones: {sorted(CROP_CONFIG)}")
-        return self._build_datos_mapa(cultivo_key, fecha_siembra)
+        cache_key = f"mapa:{cultivo_key or 'default'}:{fecha_siembra.isoformat() if fecha_siembra else 'default'}"
+        return self._cached_response(cache_key, lambda: self._build_datos_mapa(cultivo_key, fecha_siembra))
 
     def _build_datos_mapa(
         self,

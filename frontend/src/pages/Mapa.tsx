@@ -712,9 +712,58 @@ function DistrictDrawer({
           <Metric label="Tmin +24h ajustada" value={district.tmin_pronosticada_24h_c} unit="°C" />
           <Metric label="Gradiente altitudinal" value={district.delta_termico_c} unit="°C" />
         </div>
-        <p className="mt-2 text-[10px] leading-4 text-slate-500">Ajuste térmico estimado respecto a la estación de referencia; gradiente andino −0.65 °C/100 m.</p>
+        <p className="mt-2 text-[10px] leading-4 text-slate-500">Ajuste térmico estimado respecto a la estación de referencia; gradiente andino −0.65 °C/100 m + downscaling DEM 30 m.</p>
         <div className="mt-3"><DistrictChart district={district} station={station} timeline={timeline} /></div>
       </section>
+      {(district.fondo_valle || district.ladera_media || district.pronostico_topografico) && (
+        <section className="mb-5">
+          <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">
+            <Layers3 className="h-4 w-4 text-cyan-400" /> Downscaling Topográfico 30 m (DEM)
+          </h3>
+          <div className="grid grid-cols-2 gap-2">
+            {district.fondo_valle && (
+              <div className="rounded-xl border border-cyan-500/25 bg-cyan-500/[0.06] p-2.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-cyan-300">Fondo de valle (P10)</p>
+                <p className="mt-1 text-lg font-bold tabular-nums text-white">
+                  {formatNumber(district.fondo_valle.pronostico?.['+1d']?.tmin_estimada_c ?? null, '°C')}
+                </p>
+                <p className="mt-0.5 text-[10px] text-slate-400">
+                  Alt: {formatNumber(district.fondo_valle.altitud_valle_p10_m ?? null, 'm')} · ΔCAD:{' '}
+                  {formatNumber(district.fondo_valle.pronostico?.['+1d']?.anomalia_topografica_cad_c ?? null, '°C')}
+                </p>
+                {district.fondo_valle.pronostico?.['+1d']?.tipo_helada && (
+                  <p className="mt-1 text-[10px] font-semibold text-amber-300">
+                    {district.fondo_valle.pronostico['+1d'].tipo_helada.replace('_', ' ')} · Tw{' '}
+                    {formatNumber(district.fondo_valle.pronostico['+1d'].temp_bulbo_humedo_c, '°C')}
+                  </p>
+                )}
+              </div>
+            )}
+            {district.ladera_media && (
+              <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] p-2.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">Ladera media (P85)</p>
+                <p className="mt-1 text-lg font-bold tabular-nums text-white">
+                  {formatNumber(district.ladera_media.pronostico?.['+1d']?.tmin_estimada_c ?? null, '°C')}
+                </p>
+                <p className="mt-0.5 text-[10px] text-slate-400">
+                  Alt: {formatNumber(district.ladera_media.altitud_ladera_p85_m ?? null, 'm')} · ΔTPI:{' '}
+                  {formatNumber(district.ladera_media.pronostico?.['+1d']?.anomalia_topografica_cad_c ?? null, '°C')}
+                </p>
+                {district.ladera_media.pronostico?.['+1d']?.tipo_helada && (
+                  <p className="mt-1 text-[10px] font-semibold text-emerald-300">
+                    {district.ladera_media.pronostico['+1d'].tipo_helada.replace('_', ' ')} · Tw{' '}
+                    {formatNumber(district.ladera_media.pronostico['+1d'].temp_bulbo_humedo_c, '°C')}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+          <p className="mt-2 text-[10px] leading-4 text-slate-400">
+            TPI 2500 m: <strong className="text-slate-200">{formatNumber(district.tpi_2500_m ?? null, 'm')}</strong> · Índice CAD:{' '}
+            <strong className="text-slate-200">{formatNumber(district.cad_index ?? null, '')}</strong>
+          </p>
+        </section>
+      )}
       <section className="mb-5">
         <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold"><Wheat className="h-4 w-4 text-emerald-300" /> Exposición agrícola</h3>
         <div className="grid grid-cols-2 gap-2">
@@ -764,15 +813,30 @@ function StationDrawer({ station, onClose }: { station: MapStation; onClose: () 
         <Metric label="Días secos" value={station.dias_secos_consecutivos} unit="d" tone="risk" />
       </div>
       <p className="map-drawer-note">Última observación válida: {station.fecha_obs ?? 'Sin observaciones'}</p>
-      <h3 className="map-drawer-section-title"><Snowflake aria-hidden="true" /> Pronóstico de heladas</h3>
+      <h3 className="map-drawer-section-title"><Snowflake aria-hidden="true" /> Pronóstico de heladas (Conformal P10–P90)</h3>
       <div className="space-y-2">
-        {(['+1d', '+2d', '+3d'] as const).map((horizon) => (
-          <div key={horizon} className="map-forecast-row">
-            <span className="map-forecast-day">{horizon}</span>
-            <span className="map-forecast-values">{formatNumber(station.pronostico[horizon].tmin_estimada_c, '°C')} · {formatNumber(station.pronostico[horizon].probabilidad_helada_pct, '%')}</span>
-            <span className={`map-risk-chip map-risk-chip-${station.pronostico[horizon].nivel_riesgo.toLowerCase()}`}>{station.pronostico[horizon].nivel_riesgo}</span>
-          </div>
-        ))}
+        {(['+1d', '+2d', '+3d'] as const).map((horizon) => {
+          const item = station.pronostico[horizon]
+          const hasBand = item.tmin_p10_c !== null && item.tmin_p10_c !== undefined && item.tmin_p90_c !== null && item.tmin_p90_c !== undefined
+          return (
+            <div key={horizon} className="map-forecast-row flex-wrap gap-y-1">
+              <span className="map-forecast-day">{horizon}</span>
+              <span className="map-forecast-values">
+                {formatNumber(item.tmin_estimada_c, '°C')}
+                {hasBand ? ` [${formatNumber(item.tmin_p10_c ?? null, '')}..${formatNumber(item.tmin_p90_c ?? null, '°C')}]` : ''}
+                {' · '}
+                {formatNumber(item.probabilidad_helada_pct, '%')}
+              </span>
+              <span className={`map-risk-chip map-risk-chip-${item.nivel_riesgo.toLowerCase()}`}>{item.nivel_riesgo}</span>
+              {item.temp_bulbo_humedo_c !== null && item.temp_bulbo_humedo_c !== undefined && (
+                <span className="w-full text-[10px] text-slate-400">
+                  Bulbo húmedo Tw: {formatNumber(item.temp_bulbo_humedo_c, '°C')}
+                  {item.tipo_helada ? ` · ${item.tipo_helada.replace('_', ' ')}` : ''}
+                </span>
+              )}
+            </div>
+          )
+        })}
       </div>
     </aside>
   )
@@ -1135,7 +1199,9 @@ export default function Mapa() {
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-cyan-300">Visor agrometeorológico · Ayacucho</p>
                 <h1 className="mt-1 text-sm font-bold">Mapa vivo de Ayacucho</h1>
-                <p className="mt-1 text-[10px] leading-4 text-muted">Observaciones y pronóstico · fuente observacional por estación en Datasets.</p>
+                <p className="mt-1 text-[10px] leading-4 text-muted">
+                  {data.modelo_version ?? 'Hybrid-MOS-Regional-v2'} · {data.topografia_disponible ? 'DEM 30 m (TPI/CAD)' : 'IDW altitudinal'}
+                </p>
               </div>
               <button type="button" onClick={() => setControlsOpen(false)} className="rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-white" aria-label="Contraer controles"><ChevronUp className="h-4 w-4" /></button>
             </div>

@@ -23,7 +23,7 @@ import {
 } from 'lucide-react'
 import { CommandSearchModal } from '../components/ui/CommandSearchModal'
 import { RouteErrorBoundary } from '../components/ui/RouteErrorBoundary'
-import { intelligenceApi } from '../services/intelligenceApi'
+import { intelligenceApi, type AlertItem } from '../services/intelligenceApi'
 
 const navigation = [
   {
@@ -60,6 +60,8 @@ export default function AppLayout() {
   const [open, setOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [alertsOpen, setAlertsOpen] = useState(false)
+  const [recentAlerts, setRecentAlerts] = useState<AlertItem[]>([])
   const [theme, setTheme] = useState<'light' | 'dark'>(() =>
     document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
   )
@@ -79,6 +81,13 @@ export default function AppLayout() {
       .catch(() => {
         if (active) setApiStatus('offline')
       })
+    void intelligenceApi.getAlertas()
+      .then((items) => {
+        if (active) setRecentAlerts(items)
+      })
+      .catch(() => {
+        // Silencioso si el backend no está disponible
+      })
     return () => {
       active = false
     }
@@ -86,6 +95,7 @@ export default function AppLayout() {
 
   useEffect(() => {
     setOpen(false)
+    setAlertsOpen(false)
   }, [location.pathname])
 
   const toggleTheme = () => {
@@ -250,14 +260,68 @@ export default function AppLayout() {
                 : <Sun aria-hidden="true" className="h-4 w-4" strokeWidth={1.8} />}
             </button>
 
-            <button
-              type="button"
-              className="hidden rounded-lg border border-border p-2 text-secondary transition hover:bg-elevated sm:inline-flex"
-              aria-label="Notificaciones"
-              title="Notificaciones"
-            >
-              <Bell className="h-4 w-4" strokeWidth={1.8} />
-            </button>
+            <div className="relative hidden sm:block">
+              <button
+                type="button"
+                onClick={() => setAlertsOpen((v) => !v)}
+                className="relative inline-flex rounded-lg border border-border bg-surface p-2 text-secondary transition hover:bg-elevated hover:text-content"
+                aria-label="Notificaciones de alertas activas"
+                aria-expanded={alertsOpen}
+                title="Notificaciones"
+              >
+                <Bell className="h-4 w-4" strokeWidth={1.8} />
+                {recentAlerts.some((a) => a.nivel_riesgo !== 'BAJO') && (
+                  <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-danger" />
+                )}
+              </button>
+              {alertsOpen && (
+                <div className="absolute right-0 top-11 z-50 w-80 rounded-xl border border-border bg-surface p-3 shadow-2xl">
+                  <div className="mb-2 flex items-center justify-between border-b border-border pb-2">
+                    <span className="text-xs font-bold text-content">Avisos térmicos (+24h)</span>
+                    <Link
+                      to="/alertas"
+                      onClick={() => setAlertsOpen(false)}
+                      className="text-[11px] font-semibold text-primary hover:underline"
+                    >
+                      Ver todos
+                    </Link>
+                  </div>
+                  {recentAlerts.length === 0 ? (
+                    <p className="py-3 text-center text-xs text-muted">Sin avisos cargados.</p>
+                  ) : (
+                    <ul className="max-h-64 space-y-1.5 overflow-y-auto">
+                      {recentAlerts.slice(0, 5).map((al) => (
+                        <li key={al.estacion_id}>
+                          <Link
+                            to={`/mapa?estacion=${al.estacion_id}`}
+                            onClick={() => setAlertsOpen(false)}
+                            className="flex items-center justify-between rounded-lg px-2 py-1.5 text-xs transition hover:bg-elevated"
+                          >
+                            <span className="min-w-0 truncate">
+                              <strong className="block truncate text-content">{al.estacion_nombre}</strong>
+                              <span className="text-[10px] text-muted">
+                                Tmin {al.tmin_pronosticada_24h_c} °C · {al.probabilidad_24h_pct}%
+                              </span>
+                            </span>
+                            <span
+                              className={`ml-2 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                al.nivel_riesgo === 'ALTO'
+                                  ? 'bg-danger-soft text-danger'
+                                  : al.nivel_riesgo === 'MODERADO'
+                                    ? 'bg-watch-soft text-watch'
+                                    : 'bg-primary-soft text-primary'
+                              }`}
+                            >
+                              {al.nivel_riesgo}
+                            </span>
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
             <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-primary/20 bg-primary/10 text-[10px] font-semibold text-primary" aria-label="Perfil de AgroAlerta">
               AA
             </div>

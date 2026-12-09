@@ -17,11 +17,57 @@ export interface HealthResponse {
 export interface HorizonteHelada {
   probabilidad_helada_pct: number;
   tmin_estimada_c: number;
+  tmin_p10_c?: number | null;
+  tmin_p90_c?: number | null;
   nivel_riesgo: "BAJO" | "MODERADO" | "ALTO";
   modelo: string;
 }
 
+export interface PhenologyRisk {
+  cultivo: string;
+  fecha_siembra: string;
+  gdd_acumulado: number;
+  etapa_fenologica: string;
+  umbral_alerta_lt10_c: number;
+  umbral_severo_lt50_c: number;
+  temp_bulbo_humedo_c: number;
+  tipo_helada: "SIN_HELADA" | "HELADA_BLANCA" | "HELADA_NEGRA";
+  nivel_riesgo_fenologico: "BAJO" | "MODERADO" | "ALTO" | "CRITICO";
+  perdida_potencial_sin_accion_pct: number;
+  perdida_indicativa?: boolean;
+  cobertura_datos_pct?: number;
+  gdd_confiable?: boolean;
+  dias_desde_siembra?: number;
+  aviso?: string | null;
+}
+
+export interface TopographicHorizonForecast {
+  tmin_estimada_c: number | null;
+  tmin_idw_altitudinal_c: number | null;
+  anomalia_topografica_cad_c: number | null;
+  estaciones_idw_utilizadas: number;
+  temp_bulbo_humedo_c: number | null;
+  tipo_helada: "SIN_HELADA" | "HELADA_BLANCA" | "HELADA_NEGRA" | null;
+  fenologia: PhenologyRisk | null;
+  humedad_relativa_pronosticada_pct: number | null;
+  nubosidad_pronosticada_pct: number | null;
+  viento_pronosticado_ms: number | null;
+  fuente_variables_fisicas: string | null;
+}
+
+export interface TopographicProfile {
+  altitud_valle_p10_m?: number | null;
+  altitud_ladera_p85_m?: number | null;
+  tpi_valle_p10_m?: number | null;
+  tpi_2500_m?: number | null;
+  cad_valle_p90?: number | null;
+  cad_index?: number | null;
+  pronostico: Record<"+1d" | "+2d" | "+3d", TopographicHorizonForecast>;
+}
+
 export interface PrediccionIntegralResponse {
+  modelo_version?: string;
+  intervalos_conformales_disponibles?: boolean;
   ubicacion: {
     provincia: string;
     distrito: string;
@@ -35,6 +81,12 @@ export interface PrediccionIntegralResponse {
     "+1d": HorizonteHelada;
     "+2d": HorizonteHelada;
     "+3d": HorizonteHelada;
+  };
+  fisica_andina?: {
+    temp_bulbo_humedo_24h_c: number | null;
+    hr_referencia_pct: number | null;
+    tipo_helada_24h: "SIN_HELADA" | "HELADA_BLANCA" | "HELADA_NEGRA" | null;
+    fenologia_gdd: PhenologyRisk | null;
   };
   riesgo_campana: {
     campana_evaluada: string;
@@ -94,8 +146,16 @@ export interface MapStation {
   probabilidad_helada_24h_pct: number;
   tmin_pronosticada_24h_c: number | null;
   serie_10d: MapTimeSeriesPoint[];
+  tpi_500_m?: number | null;
+  tpi_2500_m?: number | null;
+  cad_index?: number | null;
+  modelo_version?: string;
   pronostico: Record<"+1d" | "+2d" | "+3d", Omit<HorizonteHelada, "modelo" | "tmin_estimada_c"> & {
     tmin_estimada_c: number | null;
+    temp_bulbo_humedo_c?: number | null;
+    tipo_helada?: "SIN_HELADA" | "HELADA_BLANCA" | "HELADA_NEGRA" | null;
+    anomalia_topografica_cad_c?: number | null;
+    fenologia?: PhenologyRisk | null;
   }>;
 }
 
@@ -112,6 +172,12 @@ export interface MapDistrict {
   distancia_estacion_km: number | null;
   delta_termico_c: number;
   temperatura_ajustada_por_altitud: boolean;
+  temperatura_ajustada_por_topografia?: boolean;
+  tpi_2500_m?: number | null;
+  cad_index?: number | null;
+  pronostico_topografico?: Record<"+1d" | "+2d" | "+3d", TopographicHorizonForecast>;
+  fondo_valle?: TopographicProfile;
+  ladera_media?: TopographicProfile;
   fecha_obs: string | null;
   tmin_actual_c: number | null;
   tmax_actual_c: number | null;
@@ -155,6 +221,10 @@ export interface MapDistrict {
 }
 
 export interface MapResponse {
+  modelo_version?: string;
+  intervalos_conformales_disponibles?: boolean;
+  topografia_disponible?: boolean;
+  nwp_diagnostico?: string | null;
   estaciones: MapStation[];
   distritos_riesgo: MapDistrict[];
   timeline_steps: MapTimelineStep[];
@@ -174,11 +244,16 @@ export interface MapResponse {
 
 export interface ModelMetricsResponse {
   modelo_heladas: {
+    modelo_version?: string;
+    intervalos_conformales_disponibles?: boolean;
     estandar_verificacion: string;
     horizontes: Record<"h1" | "h2" | "h3", {
       ganador: string;
       mae_tmin_c: number;
       rmse_tmin_c: number;
+      bias_tmin_c?: number | null;
+      roc_auc_helada?: number | null;
+      cobertura_conformal_80_pct?: number | null;
     }>;
   };
   modelo_riesgo_campana: {
@@ -188,6 +263,26 @@ export interface ModelMetricsResponse {
     pod_recall: number;
     brier_score: number;
   };
+}
+
+export interface AlertItem {
+  estacion_id: string;
+  estacion_nombre: string;
+  provincia: string;
+  distrito: string;
+  altitud_msnm: number;
+  fecha_emision: string;
+  fenomeno: string;
+  probabilidad_24h_pct: number;
+  tmin_pronosticada_24h_c: number;
+  tmin_p10_c?: number | null;
+  tmin_p90_c?: number | null;
+  temp_bulbo_humedo_c?: number | null;
+  tipo_helada?: "SIN_HELADA" | "HELADA_BLANCA" | "HELADA_NEGRA" | null;
+  nivel_riesgo: "BAJO" | "MODERADO" | "ALTO";
+  cap_severidad?: "Extreme" | "Severe" | "Moderate" | "Minor";
+  cap_urgencia?: "Immediate" | "Expected" | "Future";
+  cap_certeza?: "Observed" | "Likely" | "Possible" | "Unlikely";
 }
 
 export interface DatasetSummary {
@@ -209,6 +304,7 @@ export function formatObservationSource(source: string): string {
   const labels: Record<string, string> = {
     SENAMHI_REAL: 'SENAMHI · observado',
     SENAMHI_HISTORICO: 'SENAMHI · histórico',
+    OPEN_METEO_CALIBRATED: 'Open-Meteo · calibrado (QM)',
     OPEN_METEO_FALLBACK: 'Open-Meteo · respaldo',
   }
   return labels[source] ?? source
@@ -219,8 +315,15 @@ export const intelligenceApi = {
   getDashboard: () => api.get("/dashboard").then((r) => r.data),
   getMonitoreo: (estacionId: string, dias = 30) =>
     api.get(`/monitoreo/${estacionId}`, { params: { dias } }).then((r) => r.data),
-  getAlertas: () => api.get("/alertas").then((r) => r.data.alertas),
+  getAlertas: () => api.get<{ alertas: AlertItem[] }>("/alertas").then((r) => r.data.alertas),
+  getAlertasCap: () => api.get("/alertas/cap").then((r) => r.data),
+  getUrlExportarCapXml: () => `${api.defaults.baseURL}/alertas/cap?formato=xml`,
   getMapa: () => api.get<MapResponse>("/mapa", { timeout: 60000 }).then((r) => r.data),
+  getPrediccionHeladas: (params: {
+    cultivo: "papa" | "maiz" | "quinua" | "cebada" | "haba";
+    fecha_siembra?: string;
+    estacion_id?: string;
+  }) => api.get<MapResponse>("/prediccion/heladas", { params, timeout: 60000 }).then((r) => r.data),
   getPrediccionIntegral: (params: {
     distrito: string;
     cultivo: string;

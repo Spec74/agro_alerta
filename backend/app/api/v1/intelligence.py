@@ -62,6 +62,17 @@ def get_alertas():
     return {"alertas": ml_engine.get_alertas_activas()}
 
 
+@router.get("/alertas/cap")
+def get_alertas_cap(formato: Literal["json", "xml"] = Query("json")):
+    if formato == "xml":
+        return PlainTextResponse(
+            content=ml_engine.exportar_cap_v12_xml(),
+            media_type="application/xml",
+            headers={"Content-Disposition": 'attachment; filename="agroalerta_ayacucho_cap_v12.xml"'},
+        )
+    return ml_engine.get_alertas_cap()
+
+
 @router.get("/mapa")
 def get_mapa():
     return ml_engine.get_datos_mapa()

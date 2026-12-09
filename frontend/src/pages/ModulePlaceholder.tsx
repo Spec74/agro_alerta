@@ -558,7 +558,14 @@ function AlertsWorkspace() {
       fenomeno: string
       probabilidad_24h_pct: number
       tmin_pronosticada_24h_c: number
+      tmin_p10_c?: number | null
+      tmin_p90_c?: number | null
+      temp_bulbo_humedo_c?: number | null
+      tipo_helada?: 'SIN_HELADA' | 'HELADA_BLANCA' | 'HELADA_NEGRA' | null
       nivel_riesgo: RiskLevel
+      cap_severidad?: string
+      cap_urgencia?: string
+      cap_certeza?: string
     }>
   >([])
   const [filtroNivel, setFiltroNivel] = useState<string>('TODOS')
@@ -668,7 +675,21 @@ function AlertsWorkspace() {
           </div>
         </Panel>
 
-        <Panel title="Boletín de vigilancia térmica (+24h)" subtitle="Ordenado por probabilidad de helada meteorológica" className="xl:col-span-8">
+        <Panel
+          title="Boletín de vigilancia térmica (+24h · OASIS CAP v1.2)"
+          subtitle="Ordenado por probabilidad calibrada de helada meteorológica"
+          className="xl:col-span-8"
+          action={
+            <a
+              href={intelligenceApi.getUrlExportarCapXml()}
+              download
+              className="inline-flex items-center gap-1.5 rounded-control border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-app"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Exportar CAP v1.2 (XML)
+            </a>
+          }
+        >
           {loading ? (
             <div className="flex items-center justify-center py-10 text-secondary">
               <Loader2 className="mr-2 h-5 w-5 animate-spin text-primary" />
@@ -704,6 +725,16 @@ function AlertsWorkspace() {
                       <StatusBadge status={riskToBadgeStatus(al.nivel_riesgo)}>
                         {riskLabel(al.nivel_riesgo)}
                       </StatusBadge>
+                      {al.cap_severidad && (
+                        <span className="rounded-full border border-border bg-surface px-2 py-0.5 text-[10px] font-semibold text-secondary">
+                          CAP · {al.cap_severidad} / {al.cap_urgencia ?? 'Expected'}
+                        </span>
+                      )}
+                      {al.tipo_helada && al.tipo_helada !== 'SIN_HELADA' && (
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${al.tipo_helada === 'HELADA_NEGRA' ? 'bg-danger-soft text-danger' : 'bg-primary-soft text-primary'}`}>
+                          {al.tipo_helada.replace('_', ' ')}
+                        </span>
+                      )}
                       <span className="text-xs font-semibold text-primary">{al.fenomeno}</span>
                     </div>
                     <h3 className="text-base font-bold text-content">
@@ -711,6 +742,9 @@ function AlertsWorkspace() {
                     </h3>
                     <p className="text-xs text-secondary">
                       {al.distrito}, {al.provincia} · {al.altitud_msnm} m s. n. m. · Fecha base: {al.fecha_emision}
+                      {al.temp_bulbo_humedo_c !== null && al.temp_bulbo_humedo_c !== undefined
+                        ? ` · Tw: ${al.temp_bulbo_humedo_c} °C`
+                        : ''}
                     </p>
                   </div>
 
@@ -723,6 +757,11 @@ function AlertsWorkspace() {
                     <div>
                       <p className="text-xs text-muted">Tmin Estimada</p>
                       <p className="text-lg font-bold tabular-nums text-primary">{al.tmin_pronosticada_24h_c} °C</p>
+                      {al.tmin_p10_c !== null && al.tmin_p10_c !== undefined && al.tmin_p90_c !== null && al.tmin_p90_c !== undefined && (
+                        <p className="text-[10px] tabular-nums text-muted">
+                          P10–P90: {al.tmin_p10_c} a {al.tmin_p90_c} °C
+                        </p>
+                      )}
                     </div>
                   </div>
                 </article>
@@ -971,6 +1010,11 @@ function PredictiveWorkspace() {
                             <ThermometerSnowflake className="h-4 w-4" />
                             {hData.tmin_estimada_c} °C
                           </p>
+                          {hData.tmin_p10_c !== null && hData.tmin_p10_c !== undefined && hData.tmin_p90_c !== null && hData.tmin_p90_c !== undefined && (
+                            <p className="mt-0.5 text-[11px] font-medium tabular-nums text-secondary">
+                              P10–P90: {hData.tmin_p10_c} a {hData.tmin_p90_c} °C
+                            </p>
+                          )}
                         </div>
                       </div>
                       <p className="mt-3 border-t border-border pt-2 text-[11px] text-muted">{hData.modelo}</p>
@@ -998,6 +1042,71 @@ function PredictiveWorkspace() {
               </div>
             </div>
           </Panel>
+
+          {pred.fisica_andina && (
+            <Panel
+              title="Física Agrometeorológica Andina (FAO-56) y Fenología Dinámica (GDD)"
+              subtitle={`Motor ${pred.modelo_version ?? 'Hybrid-MOS-Regional-v2'} · Temperatura de bulbo húmedo ajustada por presión barométrica de altura`}
+            >
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-control border border-border bg-app p-3.5">
+                  <p className="text-xs text-muted">Bulbo húmedo Tw (+24h)</p>
+                  <p className="mt-1 text-xl font-bold tabular-nums text-primary">
+                    {pred.fisica_andina.temp_bulbo_humedo_24h_c ?? '—'} °C
+                  </p>
+                  <p className="mt-1 text-[11px] text-muted">
+                    HR ref: {pred.fisica_andina.hr_referencia_pct ?? '—'}%
+                  </p>
+                </div>
+                <div className="rounded-control border border-border bg-app p-3.5">
+                  <p className="text-xs text-muted">Clasificación psicrométrica</p>
+                  <p className="mt-1 text-lg font-bold text-content">
+                    {(pred.fisica_andina.tipo_helada_24h ?? 'SIN_HELADA').replace('_', ' ')}
+                  </p>
+                  <p className="mt-1 text-[11px] text-muted">
+                    {pred.fisica_andina.tipo_helada_24h === 'HELADA_NEGRA'
+                      ? 'Aire seco: alta letalidad celular'
+                      : pred.fisica_andina.tipo_helada_24h === 'HELADA_BLANCA'
+                        ? 'Escarcha con calor latente'
+                        : 'Sin congelación foliar prevista'}
+                  </p>
+                </div>
+                {pred.fisica_andina.fenologia_gdd && (
+                  <>
+                    <div className="rounded-control border border-border bg-app p-3.5">
+                      <p className="text-xs text-muted">GDD acumulado · Etapa</p>
+                      <p className="mt-1 text-xl font-bold tabular-nums text-content">
+                        {pred.fisica_andina.fenologia_gdd.gdd_acumulado} °C·d
+                      </p>
+                      <p className="mt-1 text-[11px] font-medium text-secondary">
+                        {pred.fisica_andina.fenologia_gdd.etapa_fenologica}
+                      </p>
+                    </div>
+                    <div className="rounded-control border border-border bg-app p-3.5">
+                      <p className="text-xs text-muted">Riesgo fenológico · Umbral</p>
+                      <div className="mt-1 flex items-center gap-2">
+                        <StatusBadge
+                          status={
+                            pred.fisica_andina.fenologia_gdd.nivel_riesgo_fenologico === 'CRITICO' ||
+                            pred.fisica_andina.fenologia_gdd.nivel_riesgo_fenologico === 'ALTO'
+                              ? 'danger'
+                              : pred.fisica_andina.fenologia_gdd.nivel_riesgo_fenologico === 'MODERADO'
+                                ? 'watch'
+                                : 'success'
+                          }
+                        >
+                          {pred.fisica_andina.fenologia_gdd.nivel_riesgo_fenologico}
+                        </StatusBadge>
+                      </div>
+                      <p className="mt-1 text-[11px] text-muted">
+                        Alerta {pred.fisica_andina.fenologia_gdd.umbral_alerta_lt10_c} °C · Severo {pred.fisica_andina.fenologia_gdd.umbral_severo_lt50_c} °C
+                      </p>
+                    </div>
+                  </>
+                )}
+              </div>
+            </Panel>
+          )}
 
           <Panel
             title={`Riesgo de pérdida significativa en campaña (${pred.riesgo_campana.campana_evaluada})`}
@@ -1066,14 +1175,23 @@ function PredictiveWorkspace() {
               <p className="mt-1.5 text-xl font-bold tabular-nums text-content">
                 ±{metricas.modelo_heladas.horizontes.h1?.mae_tmin_c} °C
               </p>
-              <p className="mt-1 text-xs text-muted">Extra Trees Calibrado (AUC 0.956)</p>
+              <p className="mt-1 text-xs text-muted">
+                {metricas.modelo_heladas.modelo_version ?? 'Hybrid-MOS-Regional-v2'}
+                {metricas.modelo_heladas.horizontes.h1?.roc_auc_helada
+                  ? ` (AUC ${metricas.modelo_heladas.horizontes.h1.roc_auc_helada})`
+                  : ''}
+              </p>
             </div>
             <div className="validation-metric validation-metric-1 rounded-control border border-border bg-app p-4 shadow-panel">
               <p className="text-xs text-secondary">Error térmico +48h / +72h</p>
               <p className="mt-1.5 text-xl font-bold tabular-nums text-content">
                 ±{metricas.modelo_heladas.horizontes.h2?.mae_tmin_c} / ±{metricas.modelo_heladas.horizontes.h3?.mae_tmin_c} °C
               </p>
-              <p className="mt-1 text-xs text-muted">Periodo ciego 2024-2026</p>
+              <p className="mt-1 text-xs text-muted">
+                {metricas.modelo_heladas.horizontes.h1?.cobertura_conformal_80_pct
+                  ? `Cobertura conformal P10–P90: ${metricas.modelo_heladas.horizontes.h1.cobertura_conformal_80_pct}%`
+                  : 'Periodo ciego out-of-time'}
+              </p>
             </div>
             <div className="validation-metric validation-metric-2 rounded-control border border-border bg-app p-4 shadow-panel">
               <p className="text-xs text-secondary">ROC-AUC Campaña (LOCO)</p>

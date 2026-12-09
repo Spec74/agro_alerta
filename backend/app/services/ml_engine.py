@@ -19,6 +19,7 @@ from app.core.config import get_artifacts_dir
 from app.services.agro_physics import (
     CROP_CONFIG,
     classify_frost_type,
+    compute_i_rad,
     compute_topographic_thermal_offset,
     compute_wet_bulb_temperature,
     evaluate_phenological_risk,
@@ -245,7 +246,19 @@ class AgroIntelligenceEngine:
         with open(ARTIFACTS_DIR / "reglas_agronomicas.json", "r", encoding="utf-8") as f:
             self.reglas = json.load(f)
 
-        self.modelo_heladas = joblib.load(ARTIFACTS_DIR / "modelo_heladas_calibrado_1_3d.joblib")
+        hybrid_path = ARTIFACTS_DIR / "modelo_hybrid_mos_regional_v2.joblib"
+        if hybrid_path.exists():
+            self.modelo_heladas = joblib.load(hybrid_path)
+            self.modelo_version = str(
+                self.modelo_heladas.get("modelo_version", "Hybrid-MOS-Regional-v2")
+            )
+            self.has_conformal_intervals = True
+            logger.info("Motor predictivo cargado: %s (%s)", self.modelo_version, hybrid_path.name)
+        else:
+            self.modelo_heladas = joblib.load(ARTIFACTS_DIR / "modelo_heladas_calibrado_1_3d.joblib")
+            self.modelo_version = "Legacy-ExtraTrees-Calibrado-1.3d"
+            self.has_conformal_intervals = False
+            logger.info("Motor predictivo legado cargado: %s", self.modelo_version)
         self.modelo_campana = joblib.load(ARTIFACTS_DIR / "modelo_riesgo_campana.joblib")
 
         self.observations_source = "DESCONOCIDO"
@@ -466,7 +479,7 @@ class AgroIntelligenceEngine:
         df_st["dewpoint_c"] = (c * gamma) / (b - gamma)
         df_st["dewpoint_dep"] = df_st["tmin_c"] - df_st["dewpoint_c"]
 
-        doy = df_st["fecha"].dt.dayofyear
+        doy = df_st["fecha"].dt.day_of_year
         mes = df_st["fecha"].dt.month
         df_st["doy_sin"] = np.sin(2 * np.pi * doy / 365.25)
         df_st["doy_cos"] = np.cos(2 * np.pi * doy / 365.25)
@@ -476,6 +489,32 @@ class AgroIntelligenceEngine:
         df_st["lat"] = _safe_float(est_row["lat"], -13.16)
         df_st["lon"] = _safe_float(est_row["lon"], -74.22)
 
+        station_topo = self._topography_for_station(estacion_id)
+        df_st["tpi_500_m"] = _safe_float(station_topo.get("tpi_500_m"), 0.0)
+        df_st["tpi_2500_m"] = _safe_float(station_topo.get("tpi_2500_m"), 0.0)
+        df_st["cad_index"] = _safe_float(station_topo.get("cad_index"), 0.0)
+
+        hr_safe = df_st["hr_pct"].fillna(62.0)
+        df_st["tw_c"] = compute_wet_bulb_temperature(
+            df_st["tmin_c"].to_numpy(),
+            hr_safe.to_numpy(),
+            df_st["altitud"].to_numpy(),
+        )
+
+        # Inversión térmica interandina regional: promedio puna (000665, 000666) - valle (000664)
+        all_obs = getattr(self, "obs_diaria", pd.DataFrame())
+        if not all_obs.empty and {"estacion_id", "fecha", "tmin_c"}.issubset(all_obs.columns):
+            puna = (
+                all_obs[all_obs["estacion_id"].isin(["000665", "000666"])]
+                .groupby("fecha")["tmin_c"]
+                .mean()
+            )
+            valle = all_obs[all_obs["estacion_id"] == "000664"].set_index("fecha")["tmin_c"]
+            inv_map = (puna - valle).dropna().to_dict()
+            df_st["delta_t_puna_valle"] = df_st["fecha"].map(inv_map)
+        else:
+            df_st["delta_t_puna_valle"] = np.nan
+
         for col in ["tmin_c", "tmax_c", "pp_mm", "hr_pct", "vpd_kpa", "dewpoint_c", "rango_termico"]:
             for lag in (1, 2, 3, 5, 7):
                 df_st[f"{col}_lag{lag}"] = df_st[col].shift(lag)
@@ -484,6 +523,7 @@ class AgroIntelligenceEngine:
             df_st[f"{col}_roll7_std"] = df_st[col].rolling(7, min_periods=1).std().fillna(0.0)
 
         df_st["dtr_c"] = df_st["rango_termico"]
+        df_st["dtr_c_roll3_mean"] = df_st["dtr_c"].rolling(3, min_periods=1).mean()
         df_st["punto_rocio_c"] = df_st["dewpoint_c"]
         df_st["margen_rocio_tmin"] = df_st["tmin_c"] - df_st["punto_rocio_c"]
         df_st["delta_tmin_1d"] = df_st["tmin_c"].diff()
@@ -514,11 +554,29 @@ class AgroIntelligenceEngine:
         last_row = df_st.ffill().iloc[[-1]].fillna(0.0)
         return last_row, df_st.iloc[-1]
 
+    def _conformal_frost_prob(
+        self,
+        tmin_est: float,
+        residuals_cal: Any,
+        q10: Optional[float],
+        q90: Optional[float],
+        threshold_c: float = 0.0,
+    ) -> float:
+        if residuals_cal is not None and len(residuals_cal) > 0:
+            arr = np.asarray(residuals_cal, dtype=np.float64)
+            z = (threshold_c - tmin_est - arr) / 0.35
+            prob = float(np.mean(1.0 / (1.0 + np.exp(-1.702 * np.clip(z, -12.0, 12.0)))))
+            return float(np.clip(prob, 0.005, 0.995))
+        sigma = max(0.8, ((q90 - q10) / 2.563) if (q10 is not None and q90 is not None) else 1.2)
+        z_val = (threshold_c - tmin_est) / sigma
+        return float(np.clip(1.0 / (1.0 + math.exp(-1.702 * max(-12.0, min(12.0, z_val)))), 0.005, 0.995))
+
     def _predict_horizons(
         self,
         estacion_id: str,
         tmin_override: Optional[float] = None,
         hr_override: Optional[float] = None,
+        station_nwp: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         X_last, raw_last = self._build_features_for_station(estacion_id, tmin_override, hr_override)
         horizontes_art = (
@@ -531,7 +589,14 @@ class AgroIntelligenceEngine:
             if isinstance(self.modelo_heladas, dict)
             else []
         )
+        is_hybrid = getattr(self, "has_conformal_intervals", False)
+        if station_nwp is None and is_hybrid:
+            nwp_all, _ = self._get_nwp_forecasts()
+            station_nwp = nwp_all.get(str(estacion_id).zfill(6), {})
+
         out: Dict[str, Any] = {}
+        obs_tmin = _safe_float(raw_last["tmin_c"], 4.0)
+        altitud = _safe_float(X_last["altitud"].iloc[0], 3000.0) if "altitud" in X_last.columns else 3000.0
 
         for key_in, key_out in [("h1", "+1d"), ("h2", "+2d"), ("h3", "+3d")]:
             h_obj = horizontes_art.get(key_in, {}) if isinstance(horizontes_art, dict) else {}
@@ -559,25 +624,65 @@ class AgroIntelligenceEngine:
                     else list(X_last.columns)
                 )
 
-            X_aligned = X_last.reindex(columns=feat_cols, fill_value=0.0)
-            fallback_tmin = _safe_float(raw_last["tmin_c"], 4.0)
+            X_h = X_last.copy()
+            if is_hybrid:
+                weather = (station_nwp or {}).get(key_out, {}) if tmin_override is None else {}
+                nwp_tmin = _safe_float(weather.get("nwp_tmin_c"), None)
+                nwp_hr = _safe_float(weather.get("humidity_pct"), None)
+                nwp_cloud = _safe_float(weather.get("cloud_cover_pct"), None)
+                nwp_wind = _safe_float(weather.get("wind_speed_ms"), None)
+                X_h["nwp_tmin_c"] = nwp_tmin if nwp_tmin is not None else np.nan
+                X_h["nwp_humidity_pct"] = nwp_hr if nwp_hr is not None else np.nan
+                X_h["nwp_cloud_cover_pct"] = nwp_cloud if nwp_cloud is not None else np.nan
+                X_h["nwp_wind_speed_ms"] = nwp_wind if nwp_wind is not None else np.nan
+                X_h["nwp_i_rad"] = (
+                    float(compute_i_rad(nwp_cloud, nwp_wind))
+                    if nwp_cloud is not None and nwp_wind is not None
+                    else np.nan
+                )
+                X_h["nwp_tw_c"] = (
+                    float(compute_wet_bulb_temperature(nwp_tmin, nwp_hr, altitud))
+                    if nwp_tmin is not None and nwp_hr is not None
+                    else np.nan
+                )
+                X_h["nwp_tmin_minus_obs"] = (
+                    (nwp_tmin - obs_tmin) if (nwp_tmin is not None and obs_tmin is not None) else np.nan
+                )
+
+            X_aligned = X_h.reindex(columns=feat_cols, fill_value=np.nan if is_hybrid else 0.0)
+            fallback_tmin = obs_tmin if obs_tmin is not None else 4.0
+
+            tmin_est = _safe_float(reg.predict(X_aligned)[0], fallback_tmin) if reg is not None else fallback_tmin
+
+            q10 = _safe_float(h_obj.get("q10_residual"), None)
+            q90 = _safe_float(h_obj.get("q90_residual"), None)
+            tmin_p10 = round(tmin_est + q10, 1) if q10 is not None else None
+            tmin_p90 = round(tmin_est + q90, 1) if q90 is not None else None
 
             if clf is not None:
                 proba_arr = clf.predict_proba(X_aligned)[0]
                 raw_prob = proba_arr[1] if len(proba_arr) > 1 else proba_arr[0]
                 prob = _safe_float(raw_prob, 0.05)
+            elif is_hybrid:
+                prob = self._conformal_frost_prob(
+                    tmin_est,
+                    h_obj.get("residuals_cal"),
+                    q10,
+                    q90,
+                    threshold_c=0.0,
+                )
             else:
                 prob = 0.05
-
-            tmin_est = _safe_float(reg.predict(X_aligned)[0], fallback_tmin) if reg is not None else fallback_tmin
 
             prob_pct = round(prob * 100.0, 1)
             nivel = "ALTO" if prob_pct >= 50.0 else ("MODERADO" if prob_pct >= 25.0 else "BAJO")
             out[key_out] = {
                 "probabilidad_helada_pct": prob_pct,
                 "tmin_estimada_c": round(tmin_est, 1),
+                "tmin_p10_c": tmin_p10,
+                "tmin_p90_c": tmin_p90,
                 "nivel_riesgo": nivel,
-                "modelo": h_obj.get("nombre_modelo", "Extra Trees Calibrado"),
+                "modelo": h_obj.get("nombre_modelo", getattr(self, "modelo_version", "Hybrid-MOS-Regional-v2")),
             }
         return out
 
@@ -738,6 +843,12 @@ class AgroIntelligenceEngine:
 
     def get_alertas_activas(self) -> List[Dict[str, Any]]:
         alertas = []
+        nwp_by_station: Dict[str, Any] = {}
+        try:
+            nwp_by_station, _ = self._get_nwp_forecasts()
+        except Exception:
+            nwp_by_station = {}
+
         for _, est in self.estaciones.iterrows():
             eid = est["estacion_id"]
             sub = (
@@ -751,6 +862,32 @@ class AgroIntelligenceEngine:
                 continue
             fecha_emision = f_max.strftime("%Y-%m-%d")
             pred = self._predict_horizons(eid)["+1d"]
+            prob = _safe_float(pred.get("probabilidad_helada_pct"), 0.0) or 0.0
+            tmin_est = _safe_float(pred.get("tmin_estimada_c"), None)
+            weather = nwp_by_station.get(eid, {}).get("+1d", {})
+            hr_nwp = _safe_float(weather.get("humidity_pct"), None)
+            alt = _safe_float(est.get("altitud"), 3000.0)
+            tw_c = (
+                _safe_float(compute_wet_bulb_temperature(tmin_est, hr_nwp, alt), None)
+                if tmin_est is not None and hr_nwp is not None and alt is not None
+                else None
+            )
+            tipo_helada = (
+                classify_frost_type(tmin_est, tw_c, hr_nwp)
+                if tmin_est is not None and tw_c is not None and hr_nwp is not None
+                else None
+            )
+            if prob >= 75.0 or (tmin_est is not None and tmin_est <= -4.0):
+                cap_sev = "Extreme"
+            elif prob >= 50.0 or (tmin_est is not None and tmin_est <= -2.0):
+                cap_sev = "Severe"
+            elif prob >= 25.0 or (tmin_est is not None and tmin_est <= 0.0):
+                cap_sev = "Moderate"
+            else:
+                cap_sev = "Minor"
+            cap_urg = "Immediate" if prob >= 25.0 or (tmin_est is not None and tmin_est <= 0.0) else "Expected"
+            cap_cert = "Likely" if prob >= 50.0 else ("Possible" if prob >= 25.0 else "Unlikely")
+
             alertas.append(
                 {
                     "estacion_id": eid,
@@ -759,13 +896,104 @@ class AgroIntelligenceEngine:
                     "distrito": est["distrito"],
                     "altitud_msnm": _safe_int(est["altitud"], 0),
                     "fecha_emision": fecha_emision,
-                    "fenomeno": "Helada meteorológica (Tmin ≤ 0 °C)",
+                    "fenomeno": (
+                        "Helada negra radiativa (alta letalidad foliar)"
+                        if tipo_helada == "HELADA_NEGRA"
+                        else "Helada meteorológica (Tmin ≤ 0 °C)"
+                    ),
                     "probabilidad_24h_pct": pred["probabilidad_helada_pct"],
                     "tmin_pronosticada_24h_c": pred["tmin_estimada_c"],
+                    "tmin_p10_c": _safe_round(pred.get("tmin_p10_c"), 1, None),
+                    "tmin_p90_c": _safe_round(pred.get("tmin_p90_c"), 1, None),
+                    "temp_bulbo_humedo_c": _safe_round(tw_c, 2, None),
+                    "tipo_helada": tipo_helada,
                     "nivel_riesgo": pred["nivel_riesgo"],
+                    "cap_severidad": cap_sev,
+                    "cap_urgencia": cap_urg,
+                    "cap_certeza": cap_cert,
                 }
             )
         return sorted(alertas, key=lambda x: x["probabilidad_24h_pct"], reverse=True)
+
+    def get_alertas_cap(self) -> Dict[str, Any]:
+        """Genera un paquete interoperable OASIS CAP v1.2 (JSON) para las alertas activas."""
+        alertas = self.get_alertas_activas()
+        now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return {
+            "xmlns": "urn:oasis:names:tc:emergency:cap:1.2",
+            "identifier": f"AGROALERTA-AYACUCHO-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}",
+            "sender": "agroalerta@ayacucho.gob.pe",
+            "sent": now_iso,
+            "status": "Actual",
+            "msgType": "Alert",
+            "scope": "Public",
+            "info": [
+                {
+                    "language": "es-PE",
+                    "category": "Met",
+                    "event": al["fenomeno"],
+                    "responseType": "Prepare" if al["nivel_riesgo"] != "BAJO" else "Monitor",
+                    "urgency": al["cap_urgencia"],
+                    "severity": al["cap_severidad"],
+                    "certainty": al["cap_certeza"],
+                    "effective": now_iso,
+                    "headline": (
+                        f"{al['nivel_riesgo']}: {al['fenomeno']} en {al['estacion_nombre']} "
+                        f"(Tmin {al['tmin_pronosticada_24h_c']} °C, Prob {al['probabilidad_24h_pct']}%)"
+                    ),
+                    "description": (
+                        f"Estación {al['estacion_nombre']} ({al['estacion_id']}, {al['altitud_msnm']} m s. n. m.). "
+                        f"Pronóstico +24h: Tmin estimada {al['tmin_pronosticada_24h_c']} °C "
+                        f"(banda conformal P10-P90: {al.get('tmin_p10_c')} a {al.get('tmin_p90_c')} °C). "
+                        f"Bulbo húmedo Tw: {al.get('temp_bulbo_humedo_c')} °C ({al.get('tipo_helada') or 'N/D'})."
+                    ),
+                    "area": {
+                        "areaDesc": f"{al['distrito']}, {al['provincia']}, Ayacucho, Perú",
+                        "altitude": al["altitud_msnm"],
+                    },
+                }
+                for al in alertas
+            ],
+        }
+
+    def exportar_cap_v12_xml(self) -> str:
+        """Serializa las alertas activas en formato XML conforme al estándar OASIS CAP v1.2."""
+        from xml.sax.saxutils import escape
+
+        cap = self.get_alertas_cap()
+        lines = [
+            '<?xml version="1.0" encoding="UTF-8"?>',
+            f'<alert xmlns="{cap["xmlns"]}">',
+            f'  <identifier>{escape(cap["identifier"])}</identifier>',
+            f'  <sender>{escape(cap["sender"])}</sender>',
+            f'  <sent>{escape(cap["sent"])}</sent>',
+            f'  <status>{escape(cap["status"])}</status>',
+            f'  <msgType>{escape(cap["msgType"])}</msgType>',
+            f'  <scope>{escape(cap["scope"])}</scope>',
+        ]
+        for info in cap["info"]:
+            lines.extend(
+                [
+                    "  <info>",
+                    f'    <language>{escape(info["language"])}</language>',
+                    f'    <category>{escape(info["category"])}</category>',
+                    f'    <event>{escape(info["event"])}</event>',
+                    f'    <responseType>{escape(info["responseType"])}</responseType>',
+                    f'    <urgency>{escape(info["urgency"])}</urgency>',
+                    f'    <severity>{escape(info["severity"])}</severity>',
+                    f'    <certainty>{escape(info["certainty"])}</certainty>',
+                    f'    <effective>{escape(info["effective"])}</effective>',
+                    f'    <headline>{escape(info["headline"])}</headline>',
+                    f'    <description>{escape(info["description"])}</description>',
+                    "    <area>",
+                    f'      <areaDesc>{escape(info["area"]["areaDesc"])}</areaDesc>',
+                    f'      <altitude>{info["area"]["altitude"]}</altitude>',
+                    "    </area>",
+                    "  </info>",
+                ]
+            )
+        lines.append("</alert>")
+        return "\n".join(lines)
 
     def get_datos_mapa(
         self,
@@ -891,8 +1119,8 @@ class AgroIntelligenceEngine:
                     ),
                     "tmin_estimada_c": _safe_round(prediction.get("tmin_estimada_c"), 1, None),
                     "nivel_riesgo": prediction.get("nivel_riesgo", "BAJO"),
-                    "tmin_p10_c": None,
-                    "tmin_p90_c": None,
+                    "tmin_p10_c": _safe_round(prediction.get("tmin_p10_c"), 1, None),
+                    "tmin_p90_c": _safe_round(prediction.get("tmin_p90_c"), 1, None),
                     **physics,
                     "humedad_relativa_pronosticada_pct": _safe_round(
                         weather.get("humidity_pct"), 1, None
@@ -1006,7 +1234,7 @@ class AgroIntelligenceEngine:
                 "indice_radiativo": _radiative_frost_risk(amplitude, humidity, _safe_round(
                     observation.get("pp_mm"), 1, None
                 ) if observation is not None else None)[0],
-                "modelo_version": "Legacy-ExtraTrees-Calibrado-1.3d",
+                "modelo_version": getattr(self, "modelo_version", "Legacy-ExtraTrees-Calibrado-1.3d"),
                 "pronostico": normalized_horizons,
                 "spi3": spi3,
                 "dias_secos_consecutivos": dry_days,
@@ -1582,8 +1810,10 @@ class AgroIntelligenceEngine:
             for level in ("ALTO", "MODERADO", "BAJO")
         }
         return {
-            "modelo_version": "Legacy-ExtraTrees-Calibrado-1.3d",
-            "intervalos_conformales_disponibles": False,
+            "modelo_version": getattr(self, "modelo_version", "Legacy-ExtraTrees-Calibrado-1.3d"),
+            "intervalos_conformales_disponibles": bool(
+                getattr(self, "has_conformal_intervals", False)
+            ),
             "topografia_disponible": not getattr(self, "topografia", pd.DataFrame()).empty,
             "nwp_diagnostico": nwp_diagnostic,
             "estaciones": estaciones_out,
@@ -1701,8 +1931,46 @@ class AgroIntelligenceEngine:
             )
 
         tmin_abs = _safe_round(obs_estacion["tmin_c"].tail(180).min(), 1, 0.0)
+        hr_ref = (
+            float(hr_simulada)
+            if hr_simulada is not None
+            else (
+                _safe_float(obs_estacion["hr_pct"].dropna().iloc[-1], 60.0)
+                if "hr_pct" in obs_estacion.columns and obs_estacion["hr_pct"].notna().any()
+                else 60.0
+            )
+        )
+        alt_ref = _safe_float(est.get("altitud"), 3000.0) or 3000.0
+        tw_24 = float(compute_wet_bulb_temperature(tmin24, hr_ref, alt_ref))
+        tipo_helada_24 = classify_frost_type(tmin24, tw_24, hr_ref)
+
+        crop_map = {
+            "PAPA": "papa",
+            "MAIZ AMILACEO": "maiz",
+            "MAIZ": "maiz",
+            "QUINUA": "quinua",
+            "CEBADA": "cebada",
+            "HABA": "haba",
+        }
+        gdd_key = crop_map.get(cultivo_key)
+        fenologia_gdd = None
+        if gdd_key is not None and not obs_estacion.empty:
+            try:
+                fenologia_gdd = evaluate_phenological_risk(
+                    obs_df=obs_estacion,
+                    cultivo=gdd_key,
+                    tmin_pronosticada=tmin24,
+                    tw_pronosticada=tw_24,
+                    rh_pronosticada=hr_ref,
+                )
+            except Exception:
+                fenologia_gdd = None
 
         return {
+            "modelo_version": getattr(self, "modelo_version", "Legacy-ExtraTrees-Calibrado-1.3d"),
+            "intervalos_conformales_disponibles": bool(
+                getattr(self, "has_conformal_intervals", False)
+            ),
             "ubicacion": {
                 "distrito": str(d_row["distrito_norm"]),
                 "provincia": str(d_row["provincia_norm"]),
@@ -1710,8 +1978,15 @@ class AgroIntelligenceEngine:
                 "estacion_id": eid,
                 "altitud_msnm": _safe_int(est["altitud"], 0),
                 "fecha_base": fecha_base,
+                "modo_simulacion": tmin_simulada is not None or hr_simulada is not None,
             },
             "pronostico_heladas": pronostico,
+            "fisica_andina": {
+                "temp_bulbo_humedo_24h_c": round(tw_24, 2),
+                "hr_referencia_pct": round(hr_ref, 1),
+                "tipo_helada_24h": tipo_helada_24,
+                "fenologia_gdd": fenologia_gdd,
+            },
             "riesgo_campana": {
                 "campana_evaluada": "Campaña vigente (2026-2027 · Sep-Abr)",
                 "probabilidad_perdida_pct": prob_camp_pct,
@@ -1905,10 +2180,19 @@ class AgroIntelligenceEngine:
             if isinstance(model_artifact, dict)
             else {}
         )
+        version = getattr(self, "modelo_version", "Legacy-ExtraTrees-Calibrado-1.3d")
+        estandar = (
+            model_artifact.get("estandar_verificacion")
+            if isinstance(model_artifact, dict)
+            else None
+        ) or "Validación temporal out-of-time"
         return {
             "modelo_heladas": {
-                "modelo_version": "Legacy-ExtraTrees-Calibrado-1.3d",
-                "estandar_verificacion": "No documentado en el artefacto disponible",
+                "modelo_version": version,
+                "intervalos_conformales_disponibles": bool(
+                    getattr(self, "has_conformal_intervals", False)
+                ),
+                "estandar_verificacion": estandar,
                 "horizontes": {
                     f"h{horizon}": {
                         "ganador": horizontes.get(f"h{horizon}", {}).get(
@@ -1919,6 +2203,17 @@ class AgroIntelligenceEngine:
                         ),
                         "rmse_tmin_c": _safe_round(
                             horizontes.get(f"h{horizon}", {}).get("rmse_tmin"), 3, None
+                        ),
+                        "bias_tmin_c": _safe_round(
+                            horizontes.get(f"h{horizon}", {}).get("bias_tmin"), 3, None
+                        ),
+                        "roc_auc_helada": _safe_round(
+                            horizontes.get(f"h{horizon}", {}).get("roc_auc_helada"), 3, None
+                        ),
+                        "cobertura_conformal_80_pct": _safe_round(
+                            horizontes.get(f"h{horizon}", {}).get("cobertura_conformal_80_pct"),
+                            1,
+                            None,
                         ),
                     }
                     for horizon in range(1, 4)

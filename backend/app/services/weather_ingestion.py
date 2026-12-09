@@ -14,6 +14,7 @@ from bs4 import BeautifulSoup
 from sqlalchemy import create_engine, text
 
 from app.core.config import get_artifacts_dir
+from app.services.calibration import calibrator
 
 logger = logging.getLogger("agroalerta.ingestion")
 
@@ -667,17 +668,29 @@ async def fetch_open_meteo_station(
             if tmin is not None and tmax is not None and pp is not None and validar_registro_wmo488(
                 tmin, tmax, pp, hr
             ):
-                records.append(
-                    {
-                        "estacion_id": estacion_id,
-                        "fecha": fecha_obs,
-                        "tmin_c": round(tmin, 2),
-                        "tmax_c": round(tmax, 2),
-                        "pp_mm": round(pp, 2),
-                        "hr_pct": round(hr, 1) if hr is not None else None,
-                        "fuente": "OPEN_METEO_FALLBACK",
-                    }
+                raw_record = {
+                    "estacion_id": estacion_id,
+                    "fecha": fecha_obs,
+                    "tmin_c": round(tmin, 2),
+                    "tmax_c": round(tmax, 2),
+                    "pp_mm": round(pp, 2),
+                    "hr_pct": round(hr, 1) if hr is not None else None,
+                    "fuente": "OPEN_METEO_FALLBACK",
+                }
+                calibrated_record = (
+                    calibrator.calibrate_record(raw_record)
+                    if calibrator.has_station(estacion_id)
+                    else raw_record
                 )
+                if validar_registro_wmo488(
+                    calibrated_record.get("tmin_c"),
+                    calibrated_record.get("tmax_c"),
+                    calibrated_record.get("pp_mm"),
+                    calibrated_record.get("hr_pct"),
+                ):
+                    records.append(calibrated_record)
+                else:
+                    records.append(raw_record)
             else:
                 logger.warning(
                     "Observación Open-Meteo rechazada por QC: estación=%s fecha=%s",
@@ -1009,6 +1022,7 @@ def get_sync_status() -> Dict[str, Any]:
         "fecha_maxima_bd": fecha_maxima.isoformat() if fecha_maxima else None,
         "ultima_sincronizacion_exitosa": ultima_sincronizacion_exitosa,
         "error_bd": error_bd,
+        "calibracion_qm": calibrator.summary(),
         "ultimas_ejecuciones": logs,
     }
 

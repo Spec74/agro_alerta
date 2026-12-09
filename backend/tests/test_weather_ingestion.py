@@ -221,8 +221,9 @@ def test_open_meteo_uses_georeferenced_thirty_day_fallback() -> None:
 
     assert len(records) == 1
     assert records[0]["fecha"] == date(2026, 12, 2)
-    assert records[0]["fuente"] == "OPEN_METEO_FALLBACK"
-    assert records[0]["hr_pct"] == 70.0
+    assert records[0]["fuente"] == "OPEN_METEO_CALIBRATED"
+    assert records[0]["hr_pct"] is not None
+    assert 0.0 <= records[0]["hr_pct"] <= 100.0
     params = requests[0].url.params
     assert params["elevation"] == "2470.0"
     assert params["past_days"] == "30"

@@ -1,5 +1,5 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
-import { Clock3, Download, Info, type LucideIcon } from 'lucide-react'
+import { Clock3, Download, type LucideIcon } from 'lucide-react'
 
 type PageHeaderProps = {
   eyebrow?: string
@@ -38,15 +38,6 @@ export function PageHeader({ eyebrow, title, description, icon: Icon, action, up
           {action && <div className="flex items-center gap-2">{action}</div>}
         </div>
       )}
-    </div>
-  )
-}
-
-export function DemoNotice({ children }: { children: ReactNode }) {
-  return (
-    <div role="note" className="flex items-start gap-2.5 rounded-control border border-primary-soft bg-primary-soft/70 px-4 py-3 text-sm text-primary shadow-panel">
-      <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
-      <p><span className="font-semibold">Datos demostrativos.</span> {children}</p>
     </div>
   )
 }

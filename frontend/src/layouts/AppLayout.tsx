@@ -214,7 +214,9 @@ export default function AppLayout() {
         <div className={`border-t border-border px-3.5 py-3.5 ${collapsed ? 'lg:px-2' : ''}`}>
           <div className={`flex items-center gap-2 text-[10px] text-muted ${collapsed ? 'lg:justify-center' : ''}`} title={collapsed ? 'Telemetría agrometeorológica' : undefined}>
             <Activity className="h-3.5 w-3.5 shrink-0 text-primary" strokeWidth={1.8} />
-            <span className={collapsed ? 'lg:hidden' : ''}>Monitoreo regional activo</span>
+            <span className={collapsed ? 'lg:hidden' : ''} role="status">
+              {apiStatus === 'online' ? 'Servicio en línea' : apiStatus === 'offline' ? 'Servicio sin conexión' : 'Verificando servicio…'}
+            </span>
           </div>
         </div>
       </aside>
@@ -252,7 +254,7 @@ export default function AppLayout() {
 
             <div className="flex shrink-0 items-center gap-2 rounded-full border border-border bg-surface px-2.5 py-1.5 text-[11px] text-secondary sm:px-3 sm:text-[10px]" aria-live="polite">
               <span className={`h-1.5 w-1.5 rounded-full ${apiStatus === 'online' ? 'bg-primary' : apiStatus === 'offline' ? 'bg-subtle' : 'animate-pulse bg-primary'}`} />
-              <span className="hidden sm:inline">{apiStatus === 'online' ? 'API' : apiStatus === 'offline' ? 'API sin conexión' : 'API verificando'}</span>
+              <span className="hidden sm:inline">{apiStatus === 'online' ? 'En línea' : apiStatus === 'offline' ? 'Sin conexión' : 'Verificando'}</span>
               <span className="hidden text-muted md:inline">·</span>
               <span className="hidden md:inline">Ayacucho</span>
             </div>

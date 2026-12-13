@@ -1,0 +1,24 @@
+{
+  "modelo": "Random Forest",
+  "estandar_verificacion": "Leave-One-Campaign-Out (LOCO)",
+  "umbral_siniestro_pct": 5.0,
+  "roc_auc_loco": 0.765,
+  "pod_recall": 0.704,
+  "brier_score": 0.187,
+  "tasa_base_siniestro": 0.346,
+  "n_registros": 665,
+  "campanas_evaluadas": [
+    "2012-13",
+    "2013-14",
+    "2014-15",
+    "2015-16",
+    "2016-17",
+    "2017-18",
+    "2018-19",
+    "2019-20",
+    "2020-21",
+    "2021-22",
+    "2022-23"
+  ],
+  "generado_utc": "2026-12-13T13:46:53+00:00"
+}

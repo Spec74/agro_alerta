@@ -333,3 +333,37 @@ def test_crop_thresholds_are_unified_with_table_4(engine_with_fake_nwp) -> None:
         assert reco["criterio_umbral"] == "etapa_actual"
         assert reco["umbral_helada_c"] == feno["umbral_alerta_lt10_c"]
         assert reco["etapa_referencia"] == feno["etapa_fenologica"]
+
+
+def test_published_metrics_come_from_artifacts_not_constants() -> None:
+    from datetime import date
+
+    from app.services.ml_engine import _current_campaign_label
+
+    metrics_file = REPO_ROOT / "intelligence" / "artifacts" / "metricas_modelo_campana.json"
+    saved = json.loads(metrics_file.read_text(encoding="utf-8"))
+    body = TestClient(app).get("/api/v1/prediccion/metricas").json()
+    campaign = body["modelo_riesgo_campana"]
+    assert campaign["roc_auc_loco"] == saved["roc_auc_loco"]
+    assert campaign["pod_recall"] == saved["pod_recall"]
+    assert campaign["brier_score"] == saved["brier_score"]
+
+    artifact_auc = ml_engine_module.ml_engine.modelo_heladas["horizontes"]["h1"]["roc_auc_helada"]
+    dashboard = TestClient(app).get("/api/v1/dashboard").json()
+    assert dashboard["kpis"]["precision_modelo_24h_auc"] == round(artifact_auc, 3)
+
+    assert _current_campaign_label(date(2026, 12, 13)) == "Campaña 2026-2027 · Sep-Abr"
+    assert _current_campaign_label(date(2027, 3, 1)) == "Campaña 2026-2027 · Sep-Abr"
+    assert _current_campaign_label(date(2027, 9, 1)) == "Campaña 2027-2028 · Sep-Abr"
+
+
+def test_campaign_risk_is_scored_by_the_model_not_a_default() -> None:
+    engine = ml_engine_module.ml_engine
+    probs = engine.riesgo_distrital["prob_riesgo_campana"]
+    assert probs.notna().all()
+    assert probs.nunique() > 50  # varía por distrito y campaña; antes era 0.32 fijo
+    pred = TestClient(app).get(
+        "/api/v1/prediccion/integral", params={"distrito": "CHIARA", "provincia": "HUAMANGA"}
+    ).json()
+    assert pred["riesgo_campana"]["datos_dra_disponibles"] is True
+    assert pred["riesgo_campana"]["probabilidad_perdida_pct"] != 32.0

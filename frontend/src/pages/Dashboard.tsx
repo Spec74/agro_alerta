@@ -32,6 +32,23 @@ import {
 } from '../services/intelligenceApi'
 import { compareRiskDesc, riskTone, type RiskLevel } from '../lib/riskScale'
 
+type SyncStatus = {
+  fecha_maxima_bd: string | null
+  ultima_sincronizacion_exitosa: string | null
+  proxima_ejecucion: string | null
+  total_registros_bd: number | null
+  error_bd: string | null
+  conteo_por_fuente?: Record<string, number>
+}
+
+/** Días transcurridos desde una fecha ISO (AAAA-MM-DD) en hora de Lima. */
+function daysSince(isoDate: string | null | undefined): number | null {
+  if (!isoDate) return null
+  const then = new Date(`${isoDate.slice(0, 10)}T12:00:00-05:00`).getTime()
+  if (!Number.isFinite(then)) return null
+  return Math.max(0, Math.floor((Date.now() - then) / 86_400_000))
+}
+
 type DashboardData = {
   fecha_actualizacion: string
   kpis: {
@@ -40,7 +57,7 @@ type DashboardData = {
     registros_observados_omm: number
     completitud_global_pct: number
     alertas_activas_count: number
-    precision_modelo_24h_auc: number
+    precision_modelo_24h_auc: number | null
   }
   serie_regional_14d: Array<{
     fecha: string
@@ -106,6 +123,8 @@ export default function Dashboard() {
   const [modelMetrics, setModelMetrics] = useState<ModelMetricsResponse | null>(null)
   const [modelMetricsError, setModelMetricsError] = useState(false)
   const [datasets, setDatasets] = useState<DatasetSummary[]>([])
+  const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null)
+  const [syncStatusError, setSyncStatusError] = useState(false)
 
   const loadDashboard = useCallback(async () => {
     setLoading(true)
@@ -137,6 +156,21 @@ export default function Dashboard() {
       .catch((cause) => {
         console.error('No se pudieron consultar las métricas de validación.', cause)
         if (active) setModelMetricsError(true)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    intelligenceApi.getSyncStatus()
+      .then((response: SyncStatus) => {
+        if (active) setSyncStatus(response)
+      })
+      .catch((cause: unknown) => {
+        console.error('No se pudo consultar el estado de sincronización.', cause)
+        if (active) setSyncStatusError(true)
       })
     return () => {
       active = false
@@ -258,15 +292,17 @@ export default function Dashboard() {
       value: `${alertasActivas} act.`,
       detail:
         alertasActivas > 0
-          ? 'Estaciones con riesgo moderado o alto'
-          : 'Sin estaciones con riesgo moderado o alto',
+          ? 'Estaciones con riesgo moderado o superior'
+          : 'Ninguna estación supera el nivel bajo',
       icon: TriangleAlert,
       variable: 'watch' as const,
     },
     {
       label: 'ROC-AUC modelo +24h',
-      value: `${(precisionAuc * 100).toFixed(1)} %`,
-      detail: 'Extra Trees calibrado · pronóstico de heladas',
+      value: precisionAuc === null ? '—' : `${(precisionAuc * 100).toFixed(1)} %`,
+      detail: precisionAuc === null
+        ? 'Métrica no registrada en el modelo'
+        : `${modelMetrics?.modelo_heladas.modelo_version ?? 'Modelo de heladas'} · validación out-of-time`,
       icon: ShieldCheck,
       variable: 'wind' as const,
     },
@@ -367,7 +403,11 @@ export default function Dashboard() {
                 Vigilancia de heladas (+24h)
               </DashboardPanelHeading>
             }
-            subtitle="Riesgo +24 h · red SENAMHI entre 2 470 y 3 490 m s. n. m."
+            subtitle={
+              ultimas_alertas.length
+                ? `Riesgo +24 h · ${ultimas_alertas.length} estaciones entre ${numberFormat.format(Math.min(...ultimas_alertas.map((a) => a.altitud_msnm)))} y ${numberFormat.format(Math.max(...ultimas_alertas.map((a) => a.altitud_msnm)))} m s. n. m.`
+                : 'Riesgo +24 h · sin estaciones con pronóstico'
+            }
             className="data-panel data-panel-alert"
             action={
               <Link to="/alertas" className="text-xs font-semibold text-primary hover:underline">
@@ -415,31 +455,42 @@ export default function Dashboard() {
                 Estado de modelos y canalizaciones
               </DashboardPanelHeading>
             }
-            subtitle="Componentes activos en producción"
+            subtitle="Ingesta de datos y desempeño del modelo"
             className="data-panel data-panel-activity"
           >
             <ol className="space-y-2.5">
-              {[
-                [
-                  'Control de calidad OMM activo',
-                  'Observaciones incompletas excluidas del resumen y de las predicciones.',
-                  'Operativo',
-                ],
-                [
-                  'Inferencia de heladas (+1d/+2d/+3d)',
-                  'Predicciones disponibles para las estaciones con datos válidos.',
-                  'Activo',
-                ],
-                [
-                  'Métricas de validación del modelo',
-                  modelMetrics
-                    ? `ROC-AUC LOCO: ${modelMetrics.modelo_riesgo_campana.roc_auc_loco.toFixed(3)} · MAE +24h: ±${modelMetrics.modelo_heladas.horizontes.h1.mae_tmin_c.toFixed(2)} °C`
-                    : modelMetricsError
-                      ? 'No fue posible consultar las métricas en la API.'
-                      : 'Consultando métricas verificadas en la API...',
-                  modelMetrics ? 'Verificado' : modelMetricsError ? 'No disponible' : 'Consultando',
-                ],
-              ].map(([title, detail, badge], index) => (
+              {(() => {
+                const ageDays = daysSince(syncStatus?.fecha_maxima_bd ?? data.fecha_actualizacion)
+                const ingestBadge = syncStatusError && ageDays === null
+                  ? 'Sin respuesta'
+                  : ageDays === null
+                    ? 'Consultando'
+                    : ageDays <= 1
+                      ? 'Al día'
+                      : `Atrasada ${ageDays} d`
+                const ingestDetail = syncStatus
+                  ? `Última observación: ${syncStatus.fecha_maxima_bd ?? data.fecha_actualizacion} · última sincronización: ${syncStatus.ultima_sincronizacion_exitosa ?? 'sin registro'} · próxima: ${syncStatus.proxima_ejecucion ?? '—'}`
+                  : `Última observación: ${data.fecha_actualizacion}`
+                const withForecast = ultimas_alertas.filter((alerta) => alerta.tmin_pronosticada_24h_c !== null).length
+                const h1 = modelMetrics?.modelo_heladas.horizontes.h1
+                return [
+                  ['Ingesta SENAMHI y control OMM-488', ingestDetail, ingestBadge],
+                  [
+                    'Pronóstico de heladas (+24/+48/+72 h)',
+                    `${withForecast} de ${estacionesCount} estaciones con pronóstico vigente.`,
+                    `${withForecast}/${estacionesCount}`,
+                  ],
+                  [
+                    'Error del modelo (validación out-of-time)',
+                    h1
+                      ? `MAE +24 h: ±${h1.mae_tmin_c?.toFixed(2) ?? '—'} °C · ROC-AUC heladas: ${h1.roc_auc_helada?.toFixed(3) ?? '—'}`
+                      : modelMetricsError
+                        ? 'No fue posible consultar las métricas.'
+                        : 'Consultando métricas…',
+                    h1 ? 'Medido' : modelMetricsError ? 'Sin dato' : 'Consultando',
+                  ],
+                ]
+              })().map(([title, detail, badge], index) => (
                 <li key={title} className={`pipeline-step-card pipeline-step-card-${index} flex gap-3 rounded-control border border-border bg-surface p-3`}>
                   <span className="pipeline-step-number mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-control text-xs font-bold">
                     {index + 1}

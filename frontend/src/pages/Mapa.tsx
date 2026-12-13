@@ -988,8 +988,9 @@ export default function Mapa() {
       })
       .catch((cause: unknown) => {
         if (!active) return
+        // El detalle técnico va a la consola; el usuario recibe un mensaje accionable.
         console.error('No se pudo cargar el visor geoespacial.', cause)
-        setError(cause instanceof Error ? cause.message : 'Error desconocido al cargar el mapa.')
+        setError('No se pudieron cargar los datos del mapa. Revise su conexión e intente de nuevo.')
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -1325,7 +1326,7 @@ export default function Mapa() {
               </div>
               <div className="h-2 rounded-full" style={{ background: colorGradient(variable) }} />
               <p className="mt-2 text-[11px] leading-4 text-slate-400">
-                {variable === 'drought' ? 'SPI-3 estático: última lectura disponible.' : 'Interpolación IDW desde estaciones; zonas sin observaciones no se inventan.'}
+                {variable === 'drought' ? 'SPI-3 estático: última lectura disponible.' : `Interpolado desde ${data.estaciones.length} estaciones SENAMHI; menor precisión lejos de ellas.`}
               </p>
             </div>
           </GlassPanel>

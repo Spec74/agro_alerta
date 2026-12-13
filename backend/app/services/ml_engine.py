@@ -197,6 +197,13 @@ def _topographic_anomaly(
     )
 
 
+def _current_campaign_label(today: Optional[date] = None) -> str:
+    """Campaña agrícola vigente (Sep-Abr) calculada desde la fecha, no escrita a mano."""
+    today = today or datetime.now().date()
+    start = today.year if today.month >= 9 else today.year - 1
+    return f"Campaña {start}-{start + 1} · Sep-Abr"
+
+
 def _fenological_stage_for_month(month: int) -> str:
     if month in (8, 9, 10):
         return "Preparación y Siembra"
@@ -270,6 +277,7 @@ class AgroIntelligenceEngine:
             self.has_conformal_intervals = False
             logger.info("Motor predictivo legado cargado: %s", self.modelo_version)
         self.modelo_campana = joblib.load(ARTIFACTS_DIR / "modelo_riesgo_campana.joblib")
+        self._score_campaign_risk()
 
         self.observations_source = "DESCONOCIDO"
         self.obs_diaria = self._load_observations_df()
@@ -277,6 +285,24 @@ class AgroIntelligenceEngine:
         self._nwp_forecast_cache: Dict[str, Any] = {}
         self._nwp_diagnostic: Optional[str] = None
         self._nwp_cache_expires_at = 0.0
+
+    def _score_campaign_risk(self) -> None:
+        """Aplica el modelo de riesgo de campaña (Random Forest) a cada distrito-campaña DRA.
+
+        Antes la columna `prob_riesgo_campana` no existía y se mostraba un valor por defecto.
+        """
+        risk = getattr(self, "riesgo_distrital", pd.DataFrame())
+        artifact = getattr(self, "modelo_campana", None)
+        if risk.empty or not isinstance(artifact, dict) or "modelo" not in artifact:
+            return
+        features = artifact.get("features", [])
+        if not features or not set(features).issubset(risk.columns):
+            logger.warning("El modelo de campaña no puede evaluarse: faltan variables en el parquet DRA.")
+            return
+        try:
+            risk["prob_riesgo_campana"] = artifact["modelo"].predict_proba(risk[features])[:, 1]
+        except Exception:
+            logger.exception("No se pudo aplicar el modelo de riesgo de campaña")
 
     def _load_topography(self) -> pd.DataFrame:
         path = DATA_DIR / "ayacucho_topography_30m.parquet"
@@ -771,7 +797,10 @@ class AgroIntelligenceEngine:
                 .shape[0]
             )
         else:
-            distritos_total = 103
+            topography = getattr(self, "topografia", pd.DataFrame())
+            distritos_total = (
+                int((topography["tipo_entidad"] == "DISTRITO").sum()) if not topography.empty else 0
+            )
 
         estaciones_list = [
             {
@@ -795,17 +824,49 @@ class AgroIntelligenceEngine:
                 "registros_observados_omm": len(observaciones_con_temperatura),
                 "completitud_global_pct": completitud,
                 "alertas_activas_count": activas_count,
-                "precision_modelo_24h_auc": 0.956,
+                "precision_modelo_24h_auc": self._frost_model_auc_24h(),
                 "total_estaciones": len(self.estaciones),
                 "total_distritos": distritos_total,
                 "completitud_omm_pct": completitud,
                 "registros_validos": len(observaciones_con_temperatura),
                 "alertas_activas": activas_count,
-                "roc_auc_heladas_24h": 0.956,
+                "roc_auc_heladas_24h": self._frost_model_auc_24h(),
             },
             "serie_regional_14d": serie_14d,
             "ultimas_alertas": alertas,
             "estaciones": estaciones_list,
+        }
+
+    def _frost_model_auc_24h(self) -> Optional[float]:
+        """ROC-AUC +24 h registrado en el artefacto del modelo de heladas (no un valor fijo)."""
+        artifact = getattr(self, "modelo_heladas", {})
+        horizons = artifact.get("horizontes", {}) if isinstance(artifact, dict) else {}
+        return _safe_round((horizons.get("h1") or {}).get("roc_auc_helada"), 3, None)
+
+    def _campaign_model_metrics(self) -> Dict[str, Any]:
+        """Métricas LOCO reales generadas por scripts/evaluate_campaign_model.py."""
+        path = ARTIFACTS_DIR / "metricas_modelo_campana.json"
+        if not path.exists():
+            return {
+                "estandar_verificacion": "Leave-One-Campaign-Out (LOCO)",
+                "ganador": "Random Forest",
+                "roc_auc_loco": None,
+                "pod_recall": None,
+                "brier_score": None,
+                "disponible": False,
+            }
+        with path.open("r", encoding="utf-8") as file:
+            metrics = json.load(file)
+        return {
+            "estandar_verificacion": metrics.get("estandar_verificacion", "Leave-One-Campaign-Out (LOCO)"),
+            "ganador": metrics.get("modelo", "Random Forest"),
+            "roc_auc_loco": metrics.get("roc_auc_loco"),
+            "pod_recall": metrics.get("pod_recall"),
+            "brier_score": metrics.get("brier_score"),
+            "tasa_base_siniestro": metrics.get("tasa_base_siniestro"),
+            "campanas_evaluadas": metrics.get("campanas_evaluadas", []),
+            "generado_utc": metrics.get("generado_utc"),
+            "disponible": True,
         }
 
     def get_monitoreo_estacion(self, estacion_id: str, dias: int = 30) -> Dict[str, Any]:
@@ -1935,6 +1996,9 @@ class AgroIntelligenceEngine:
             if not match_prov.empty:
                 match = match_prov
 
+        if not match.empty and "campana" in match.columns:
+            # Campaña DRA más reciente del distrito (no la primera fila histórica).
+            match = match.sort_values("campana")
         if match.empty:
             # Sin registros DRA: NO se sustituye por otro distrito. Se usa la estación más
             # cercana al distrito real (catálogo de centroides / DEM) y el riesgo de campaña
@@ -1943,7 +2007,7 @@ class AgroIntelligenceEngine:
             if d_row is None:
                 raise ValueError(f"Distrito no encontrado en Ayacucho: {distrito!r}")
         else:
-            d_row = match.iloc[0]
+            d_row = match.iloc[-1]
         eid = str(d_row["estacion_id"]).zfill(6)
         est = self._get_station_row(eid)
         eid = est["estacion_id"]
@@ -1961,10 +2025,10 @@ class AgroIntelligenceEngine:
         nivel_camp = campaign_risk_level(prob_camp_pct) if prob_camp_pct is not None else None
 
         idx_est = self.indices[self.indices["estacion_id"] == eid]
-        dias_helada_camp = _safe_int(idx_est["dias_helada_0c"].tail(8).sum(), 4) if not idx_est.empty else 4
-        cdd_max = _safe_int(idx_est["dias_secos_consecutivos"].tail(8).max(), 14) if not idx_est.empty else 14
+        dias_helada_camp = _safe_int(idx_est["dias_helada_0c"].tail(8).sum(), 0) if not idx_est.empty else None
+        cdd_max = _safe_int(idx_est["dias_secos_consecutivos"].tail(8).max(), 0) if not idx_est.empty else None
         spi3_series = idx_est["spi3"].dropna().tail(8) if "spi3" in idx_est.columns else pd.Series(dtype=float)
-        spi3_min = _safe_round(spi3_series.min(), 2, -0.65) if not spi3_series.empty else -0.65
+        spi3_min = _safe_round(spi3_series.min(), 2, None) if not spi3_series.empty else None
 
         cultivo_key = cultivo.strip().upper()
         default_ficha = {"umbral_helada_c": 0.0, "etapas_criticas": ["Floración", "Llenado"], "acciones": {}}
@@ -2033,10 +2097,10 @@ class AgroIntelligenceEngine:
                     ),
                 }
             )
-        if spi3_min <= -1.0 or cdd_max >= 15:
+        if (spi3_min is not None and spi3_min <= -1.0) or (cdd_max is not None and cdd_max >= 15):
             acciones.append(
                 {
-                    "amenaza": f"DÉFICIT HÍDRICO (CDD {cdd_max}d)",
+                    "amenaza": f"DÉFICIT HÍDRICO · racha seca máxima de {cdd_max} d en los últimos 8 meses",
                     "recomendacion": acciones_cfg.get(
                         "sequia",
                         "Priorizar riego suplementario en etapas críticas y aplicar cobertura orgánica (mulching) para reducir evaporación.",
@@ -2076,7 +2140,7 @@ class AgroIntelligenceEngine:
                 "fenologia_gdd": fenologia_gdd,
             },
             "riesgo_campana": {
-                "campana_evaluada": "Campaña vigente (2026-2027 · Sep-Abr)",
+                "campana_evaluada": _current_campaign_label(),
                 "probabilidad_perdida_pct": prob_camp_pct,
                 "nivel_riesgo": nivel_camp,
                 "datos_dra_disponibles": prob_camp_pct is not None,
@@ -2315,13 +2379,7 @@ class AgroIntelligenceEngine:
                     for horizon in range(1, 4)
                 },
             },
-            "modelo_riesgo_campana": {
-                "estandar_verificacion": "Leave-One-Campaign-Out (LOCO)",
-                "ganador": "Random Forest Calibrado",
-                "roc_auc_loco": 0.842,
-                "pod_recall": 0.815,
-                "brier_score": 0.148,
-            },
+            "modelo_riesgo_campana": self._campaign_model_metrics(),
         }
 
     def exportar_csv_estacion(self, estacion_id: str) -> str:

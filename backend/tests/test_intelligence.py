@@ -123,9 +123,7 @@ def test_prediction_uses_latest_observation_with_temperature() -> None:
     prediction = engine.predecir_integral("PRUEBA", "PRUEBA", "PAPA")
 
     assert prediction["ubicacion"]["fecha_base"] == "2026-11-29"
-    assert prediction["riesgo_campana"]["campana_evaluada"] == (
-        "Campaña vigente (2026-2027 · Sep-Abr)"
-    )
+    assert prediction["riesgo_campana"]["campana_evaluada"] == ml_engine_module._current_campaign_label()
     assert prediction["riesgo_campana"]["indicadores_fenologicos"]["tmin_absoluta_c"] == 4.0
 def test_dashboard_counts_unique_province_district_pairs() -> None:
     engine = AgroIntelligenceEngine.__new__(AgroIntelligenceEngine)

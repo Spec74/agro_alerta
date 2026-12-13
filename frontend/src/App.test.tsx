@@ -43,7 +43,7 @@ const modelMetricsResponse = {
   modelo_heladas: {
     estandar_verificacion: 'Validación temporal ciega (2024-2026)',
     horizontes: {
-      h1: { ganador: 'Extra Trees Calibrado', mae_tmin_c: 1.18, rmse_tmin_c: 1.54 },
+      h1: { ganador: 'Extra Trees Calibrado', mae_tmin_c: 1.18, rmse_tmin_c: 1.54, roc_auc_helada: 0.948 },
       h2: { ganador: 'Extra Trees Calibrado', mae_tmin_c: 1.42, rmse_tmin_c: 1.85 },
       h3: { ganador: 'Extra Trees Calibrado', mae_tmin_c: 1.61, rmse_tmin_c: 2.09 },
     },
@@ -78,6 +78,13 @@ describe('Dashboard', () => {
   it('muestra KPIs respaldados por la respuesta del backend', async () => {
     vi.spyOn(intelligenceApi, 'getDashboard').mockResolvedValueOnce(dashboardResponse)
     vi.spyOn(intelligenceApi, 'getMetricasModelos').mockResolvedValueOnce(modelMetricsResponse)
+    vi.spyOn(intelligenceApi, 'getSyncStatus').mockResolvedValueOnce({
+      fecha_maxima_bd: '2026-11-29',
+      ultima_sincronizacion_exitosa: '2026-11-29 07:30:00',
+      proxima_ejecucion: '2026-11-30 07:30:00',
+      total_registros_bd: 17925,
+      error_bd: null,
+    })
     vi.spyOn(intelligenceApi, 'getDatasets').mockResolvedValueOnce([{
       fuente: 'OPEN_METEO_FALLBACK',
       fuentes_por_estacion: { SENAMHI_HISTORICO: 10, OPEN_METEO_FALLBACK: 2 },
@@ -106,9 +113,12 @@ describe('Dashboard', () => {
     expect(screen.getByText('ROC-AUC modelo +24h')).toBeInTheDocument()
     expect(screen.getByText('95.6')).toBeInTheDocument()
     expect(screen.getByText('Fuente: SENAMHI · histórico · Open-Meteo · respaldo')).toBeInTheDocument()
-    expect(screen.getByText('Métricas de validación del modelo')).toBeInTheDocument()
-    expect(await screen.findByText('Verificado')).toBeInTheDocument()
-    expect(screen.getByText('ROC-AUC LOCO: 0.842 · MAE +24h: ±1.18 °C')).toBeInTheDocument()
+    // El panel de estado refleja datos consultados, no etiquetas fijas.
+    expect(screen.getByText('Error del modelo (validación out-of-time)')).toBeInTheDocument()
+    expect(await screen.findByText('Medido')).toBeInTheDocument()
+    expect(screen.getByText('MAE +24 h: ±1.18 °C · ROC-AUC heladas: 0.948')).toBeInTheDocument()
+    expect(await screen.findByText(/Última observación: 2026-11-29/)).toBeInTheDocument()
+    expect(screen.queryByText('Operativo')).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Comportamiento térmico regional (últimos 14 días)' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Vigilancia de heladas (+24h)' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Estado de modelos y canalizaciones' })).toBeInTheDocument()
@@ -225,7 +235,6 @@ describe('Módulos', () => {
     vi.spyOn(intelligenceApi, 'getDashboard').mockImplementation(pending)
 
     const titles = [
-      'Mapa agrícola',
       'Alertas agroclimáticas',
       'Modelo predictivo',
       'Modelo prescriptivo',

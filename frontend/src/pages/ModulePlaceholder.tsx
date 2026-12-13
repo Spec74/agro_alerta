@@ -18,7 +18,6 @@ import {
   MapPinned,
   Printer,
   RefreshCw,
-  Search,
   ShieldAlert,
   SlidersHorizontal,
   Sprout,
@@ -44,12 +43,10 @@ import {
 } from '../services/intelligenceApi'
 import {
   RISK_LEVELS_DESC,
-  campaignRiskLevel,
   compareRiskDesc,
   emptyRiskCounts,
   isRiskLevel,
   riskLabel,
-  riskMapColor,
   riskSymbol,
   riskTone,
   type RiskLevel,
@@ -57,12 +54,6 @@ import {
 } from '../lib/riskScale'
 
 const moduleInfo = {
-  'Mapa agrícola': {
-    section: 'Monitoreo',
-    description: 'Ubicación de estaciones y vulnerabilidad territorial de Ayacucho.',
-    icon: MapPinned,
-    tone: 'map',
-  },
   'Alertas agroclimáticas': {
     section: 'Monitoreo',
     description: 'Riesgo de heladas por estación para las próximas 24 horas.',
@@ -286,284 +277,6 @@ function findLongestDryPeriod(rows: Array<{ fecha: string; pp_mm: number }>) {
     }
   }
   return longest
-}
-
-/* ============================================================================
- * 1. MAPA AGRÍCOLA (Plano Geográfico Interactivo + Buscador de 115 Distritos)
- * ========================================================================== */
-function MapWorkspace() {
-  const [data, setData] = useState<{
-    estaciones: Array<{
-      estacion_id: string
-      nombre: string
-      provincia: string
-      distrito: string
-      lat: number
-      lon: number
-      altitud: number
-      nivel_riesgo_actual: RiskLevel
-      probabilidad_helada_24h_pct: number
-      tmin_pronosticada_24h_c: number | null
-    }>
-    distritos_riesgo: Array<{
-      provincia_norm: string
-      distrito_norm: string
-      estacion_id: string | null
-      sup_sembrada_prom_ha: number
-      pct_perdida_prom: number
-      prob_riesgo_campana: number
-    }>
-  } | null>(null)
-  const [provFiltro, setProvFiltro] = useState<string>('TODAS')
-  const [estacionSel, setEstacionSel] = useState<string>('TODAS')
-  const [busqueda, setBusqueda] = useState<string>('')
-  const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    intelligenceApi
-      .getMapa()
-      .then((res) => setData(res))
-      .finally(() => setLoading(false))
-  }, [])
-
-  if (loading) {
-    return (
-      <Panel title="Cargando cartografía agroclimática..." subtitle="Consultando estaciones y distritos de Ayacucho">
-        <div className="flex items-center justify-center py-12 text-secondary">
-          <Loader2 className="mr-2 h-5 w-5 animate-spin text-primary" />
-          Cargando coordenadas y vulnerabilidad territorial...
-        </div>
-      </Panel>
-    )
-  }
-
-  if (!data) {
-    return <EmptyState icon={MapPinned} title="Sin datos geográficos" description="No se pudo obtener la información territorial desde la API." />
-  }
-
-  const provincias = ['TODAS', ...Array.from(new Set(data.distritos_riesgo.map((d) => d.provincia_norm))).sort()]
-  const distritosFiltrados = data.distritos_riesgo.filter((d) => {
-    const okProv = provFiltro === 'TODAS' || d.provincia_norm === provFiltro
-    const okEst = estacionSel === 'TODAS' || d.estacion_id === estacionSel
-    const okBusq =
-      busqueda.trim() === '' ||
-      d.distrito_norm.toLowerCase().includes(busqueda.toLowerCase()) ||
-      d.provincia_norm.toLowerCase().includes(busqueda.toLowerCase())
-    return okProv && okEst && okBusq
-  })
-
-  // Proyección geográfica normalizada de Ayacucho (Lat: -12.6 a -15.6, Lon: -75.2 a -73.0)
-  const minLat = -15.6
-  const maxLat = -12.6
-  const minLon = -75.2
-  const maxLon = -73.0
-
-  return (
-    <div className="grid gap-5 xl:grid-cols-12">
-      <Panel
-        title="Red geográfica SENAMHI y vulnerabilidad distrital"
-        subtitle="Haz clic en una estación del mapa o filtra por provincia/distrito para inspeccionar el riesgo"
-        className="xl:col-span-9"
-        action={
-          <div className="no-print flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted" />
-              <input
-                type="text"
-                placeholder="Buscar distrito..."
-                value={busqueda}
-                onChange={(e) => setBusqueda(e.target.value)}
-                className="h-9 rounded-control border border-border bg-surface pl-8 pr-3 text-xs text-content"
-              />
-            </div>
-            <select
-              aria-label="Filtrar por provincia"
-              value={provFiltro}
-              onChange={(e) => setProvFiltro(e.target.value)}
-              className="h-9 rounded-control border border-border bg-surface px-3 text-xs font-semibold text-content"
-            >
-              {provincias.map((p) => (
-                <option key={p} value={p}>
-                  {p === 'TODAS' ? 'Todas las provincias' : p}
-                </option>
-              ))}
-            </select>
-          </div>
-        }
-      >
-        {/* Plano Geográfico Coordenado de Ayacucho */}
-        <div className="mb-6 grid gap-4 lg:grid-cols-12">
-          <div className="relative min-h-[260px] overflow-hidden rounded-panel border border-border bg-gradient-to-br from-emerald-400/[0.06] via-surface to-primary/[0.06] p-4 lg:col-span-6">
-            <div className="flex items-center justify-between text-[11px] font-semibold text-secondary">
-              <span>DEPARTAMENTO DE AYACUCHO · RED ALTITUDINAL</span>
-              {estacionSel !== 'TODAS' && (
-                <button
-                  type="button"
-                  onClick={() => setEstacionSel('TODAS')}
-                  className="text-primary underline"
-                >
-                  Ver todas ({data.estaciones.length})
-                </button>
-              )}
-            </div>
-
-            <svg viewBox="0 0 400 260" className="mt-2 h-52 w-full" role="img" aria-label="Mapa de coordenadas de estaciones SENAMHI en Ayacucho">
-              {/* Retícula de coordenadas */}
-              {[50, 100, 150, 200].map((y) => (
-                <line key={`h-${y}`} x1="20" y1={y} x2="380" y2={y} stroke="#334155" strokeDasharray="3 3" strokeWidth="0.8" />
-              ))}
-              {[80, 160, 240, 320].map((x) => (
-                <line key={`v-${x}`} x1={x} y1="15" x2={x} y2="240" stroke="#334155" strokeDasharray="3 3" strokeWidth="0.8" />
-              ))}
-              {/* Silueta referencial de la región Ayacucho */}
-              <polygon
-                points="145,22 215,35 235,85 265,125 320,165 305,225 220,235 165,195 120,150 110,80"
-                fill="#15803D"
-                fillOpacity="0.08"
-                stroke="#15803D"
-                strokeOpacity="0.35"
-                strokeWidth="1.5"
-              />
-              {data.estaciones.map((est) => {
-                const cx = 40 + ((est.lon - minLon) / (maxLon - minLon)) * 320
-                const cy = 25 + ((maxLat - est.lat) / (maxLat - minLat)) * 205
-                const selected = estacionSel === est.estacion_id
-                const fill = riskMapColor(est.nivel_riesgo_actual)
-                return (
-                  <g
-                    key={est.estacion_id}
-                    className="cursor-pointer"
-                    onClick={() => setEstacionSel(selected ? 'TODAS' : est.estacion_id)}
-                  >
-                    <circle
-                      cx={cx}
-                      cy={cy}
-                      r={selected ? 11 : 7}
-                      fill={fill}
-                      fillOpacity={0.22}
-                    />
-                    <circle
-                      cx={cx}
-                      cy={cy}
-                      r={selected ? 6 : 4.5}
-                      fill={fill}
-                      stroke="#FFFFFF"
-                      strokeWidth="1.5"
-                    />
-                    <text
-                      x={cx + 8}
-                      y={cy + 3}
-                      fontSize="10"
-                      fontWeight={selected ? '700' : '600'}
-                      fill="#111827"
-                    >
-                      {est.nombre} ({est.altitud}m)
-                    </text>
-                  </g>
-                )
-              })}
-            </svg>
-            <p className="text-[11px] text-muted">
-              Latitud: 12.6°S – 15.6°S · Longitud: 75.2°O – 73.0°O (clic en un nodo para filtrar sus distritos asociados)
-            </p>
-          </div>
-
-          <div className="grid gap-2.5 sm:grid-cols-2 lg:col-span-6">
-            {data.estaciones.map((est) => {
-              const isSelected = estacionSel === est.estacion_id
-              return (
-                <button
-                  key={est.estacion_id}
-                  type="button"
-                  onClick={() => setEstacionSel(isSelected ? 'TODAS' : est.estacion_id)}
-                  className={`rounded-control border p-3 text-left transition shadow-panel ${
-                    isSelected
-                      ? 'border-primary bg-primary-soft/50'
-                      : 'border-border bg-app hover:border-primary/50'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold text-primary">EST. {est.estacion_id}</span>
-                    <StatusBadge status={riskToBadgeStatus(est.nivel_riesgo_actual)}>
-                      {est.nivel_riesgo_actual}
-                    </StatusBadge>
-                  </div>
-                  <p className="mt-1 text-sm font-bold text-content">{est.nombre}</p>
-                  <p className="text-xs text-secondary">
-                    {est.distrito}, {est.provincia} · {est.altitud} m
-                  </p>
-                  <p className="mt-1.5 flex items-center justify-between border-t border-border pt-1.5 text-[11px] text-muted">
-                    <span className="flex items-center gap-1">
-                      <MapPin className="h-3 w-3 text-primary" />
-                      {est.lat.toFixed(2)}, {est.lon.toFixed(2)}
-                    </span>
-                    <span className="font-semibold text-content">Helada: {est.probabilidad_helada_24h_pct}%</span>
-                  </p>
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
-        {/* Tabla de Distritos */}
-        <div className="max-h-96 overflow-auto">
-          <table className="w-full min-w-[640px] text-left text-sm">
-            <thead className="sticky top-0 border-b border-border bg-app text-xs uppercase tracking-wide text-secondary">
-              <tr>
-                <th className="px-3 py-2.5 font-semibold">Provincia</th>
-                <th className="px-3 py-2.5 font-semibold">Distrito</th>
-                <th className="px-3 py-2.5 font-semibold">Estación Ref.</th>
-                <th className="px-3 py-2.5 text-right font-semibold">Sup. Sembrada Prom.</th>
-                <th className="px-3 py-2.5 text-right font-semibold">Pérdida Histórica</th>
-                <th className="px-3 py-2.5 text-right font-semibold">Riesgo Campaña</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {distritosFiltrados.map((d) => (
-                <tr key={`${d.provincia_norm}-${d.distrito_norm}`} className="hover:bg-app/60">
-                  <td className="px-3 py-2.5 text-xs font-medium text-secondary">{d.provincia_norm}</td>
-                  <td className="px-3 py-2.5 font-semibold text-content">{d.distrito_norm}</td>
-                  <td className="px-3 py-2.5 text-xs text-muted">{d.estacion_id}</td>
-                  <td className="px-3 py-2.5 text-right tabular-nums text-secondary">
-                    {d.sup_sembrada_prom_ha.toLocaleString('es-PE')} ha
-                  </td>
-                  <td className="px-3 py-2.5 text-right tabular-nums text-secondary">{d.pct_perdida_prom}%</td>
-                  <td className="px-3 py-2.5 text-right">
-                    <StatusBadge status={riskTone(campaignRiskLevel(d.prob_riesgo_campana * 100))}>
-                      {(d.prob_riesgo_campana * 100).toFixed(1)}%
-                    </StatusBadge>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Panel>
-
-      <Panel title="Capas territoriales" subtitle="Fuentes integradas en producción" className="xl:col-span-3">
-        <div className="space-y-3">
-          {[
-            { label: 'Estaciones SENAMHI (5)', active: true },
-            { label: `Distritos agrícolas DRA (${data.distritos_riesgo.length})`, active: true },
-            { label: 'Riesgo de helada +24h', active: true },
-            { label: 'Vulnerabilidad histórica campaña', active: true },
-          ].map((layer) => (
-            <label
-              key={layer.label}
-              className="flex items-center gap-3 rounded-control border border-border bg-surface px-3 py-3 text-sm text-content shadow-panel"
-            >
-              <input type="checkbox" checked={layer.active} readOnly className="h-4 w-4 rounded border-border accent-primary" />
-              <Layers aria-hidden="true" className="h-4 w-4 text-primary" />
-              {layer.label}
-            </label>
-          ))}
-        </div>
-        <p className="mt-4 text-xs leading-5 text-muted">
-          Mostrando <strong>{distritosFiltrados.length}</strong> de {data.distritos_riesgo.length} distritos con historial agrícola validado en Ayacucho.
-        </p>
-      </Panel>
-    </div>
-  )
 }
 
 /* ============================================================================
@@ -861,7 +574,7 @@ function PredictiveWorkspace() {
     <div className="space-y-5">
       <Panel
         title="Configuración de inferencia y simulador de escenarios"
-        subtitle="Selecciona distrito y cultivo para ejecutar los modelos calibrados en tiempo real"
+        subtitle="Elige distrito y cultivo para ver el pronóstico de heladas"
       >
         <div className="predictive-settings-grid">
           <div className="predictive-field">
@@ -1111,7 +824,7 @@ function PredictiveWorkspace() {
 
           <Panel
             title={`Riesgo de pérdida significativa en campaña (${pred.riesgo_campana.campana_evaluada})`}
-            subtitle="Modelo Random Forest validado bajo esquema Leave-One-Campaign-Out (ventana fenológica Sep-Abr)"
+            subtitle="Probabilidad de perder 5 % o más de la superficie sembrada, según el historial DRA del distrito"
           >
             <div className="grid gap-4 lg:grid-cols-12">
               <div className="campaign-risk-summary flex flex-col justify-between rounded-control border border-border bg-app p-4 lg:col-span-4">
@@ -1140,7 +853,7 @@ function PredictiveWorkspace() {
                 <div className="campaign-indicator campaign-indicator-0 rounded-control border border-border p-3.5">
                   <p className="text-xs text-muted">Días helada (Sep-Abr)</p>
                   <p className="mt-1.5 text-xl font-bold tabular-nums text-content">
-                    {pred.riesgo_campana.indicadores_fenologicos.dias_helada_sep_abr} d
+                    {pred.riesgo_campana.indicadores_fenologicos.dias_helada_sep_abr ?? '—'} d
                   </p>
                 </div>
                 <div className="campaign-indicator campaign-indicator-1 rounded-control border border-border p-3.5">
@@ -1152,13 +865,13 @@ function PredictiveWorkspace() {
                 <div className="campaign-indicator campaign-indicator-2 rounded-control border border-border p-3.5">
                   <p className="text-xs text-muted">Días secos consec. (CDD)</p>
                   <p className="mt-1.5 text-xl font-bold tabular-nums text-content">
-                    {pred.riesgo_campana.indicadores_fenologicos.dias_secos_consecutivos} d
+                    {pred.riesgo_campana.indicadores_fenologicos.dias_secos_consecutivos ?? '—'} d
                   </p>
                 </div>
                 <div className="campaign-indicator campaign-indicator-3 rounded-control border border-border p-3.5">
                   <p className="text-xs text-muted">SPI-3 mínimo crítico</p>
                   <p className="mt-1.5 text-xl font-bold tabular-nums text-content">
-                    {pred.riesgo_campana.indicadores_fenologicos.spi3_minimo}
+                    {pred.riesgo_campana.indicadores_fenologicos.spi3_minimo ?? '—'}
                   </p>
                 </div>
               </div>
@@ -1205,16 +918,21 @@ function PredictiveWorkspace() {
             <div className="validation-metric validation-metric-2 rounded-control border border-border bg-app p-4 shadow-panel">
               <p className="text-xs text-secondary">ROC-AUC Campaña (LOCO)</p>
               <p className="mt-1.5 text-xl font-bold tabular-nums text-content">
-                {metricas.modelo_riesgo_campana.roc_auc_loco}
+                {metricas.modelo_riesgo_campana.roc_auc_loco ?? '—'}
               </p>
-              <p className="mt-1 text-xs text-muted">{metricas.modelo_riesgo_campana.ganador}</p>
+              <p className="mt-1 text-xs text-muted">
+                {metricas.modelo_riesgo_campana.ganador}
+                {metricas.modelo_riesgo_campana.campanas_evaluadas?.length
+                  ? ` · ${metricas.modelo_riesgo_campana.campanas_evaluadas.length} campañas evaluadas`
+                  : ''}
+              </p>
             </div>
             <div className="validation-metric validation-metric-3 rounded-control border border-border bg-app p-4 shadow-panel">
               <p className="text-xs text-secondary">Detección Siniestros (POD)</p>
               <p className="mt-1.5 text-xl font-bold tabular-nums text-content">
-                {(metricas.modelo_riesgo_campana.pod_recall * 100).toFixed(1)}%
+                {metricas.modelo_riesgo_campana.pod_recall === null ? '—' : `${(metricas.modelo_riesgo_campana.pod_recall * 100).toFixed(1)}%`}
               </p>
-              <p className="mt-1 text-xs text-muted">Brier Score: {metricas.modelo_riesgo_campana.brier_score}</p>
+              <p className="mt-1 text-xs text-muted">Brier Score: {metricas.modelo_riesgo_campana.brier_score ?? '—'}</p>
             </div>
           </div>
         </Panel>
@@ -1363,22 +1081,28 @@ function RecommendationsWorkspace() {
             <div className="prescription-dry-period-note rounded-control border border-border bg-app p-4 text-xs leading-5 text-secondary" role="note">
               <div className="prescription-dry-period-heading">
                 <Activity aria-hidden="true" />
-                <p>Periodo de días secos verificado</p>
+                <p>Días secos (lluvia &lt; 1 mm)</p>
               </div>
-              {periodLoading ? (
-                <p className="mt-1">Contrastando el conteo del modelo con precipitación diaria observada.</p>
-              ) : periodError ? (
-                <p className="mt-1">No se pudo consultar la serie diaria; la API reporta {pred.riesgo_campana.indicadores_fenologicos.dias_secos_consecutivos} días, pero no entrega sus fechas.</p>
-              ) : dryPeriod && dryPeriod.count === pred.riesgo_campana.indicadores_fenologicos.dias_secos_consecutivos ? (
-                <p className="mt-1">{dryPeriod.count} días con precipitación menor a 1 mm/día: {dryPeriod.start} a {dryPeriod.end}. Coincide con el conteo informado por el modelo.</p>
-              ) : (
-                <p className="mt-1">
-                  La API informa {pred.riesgo_campana.indicadores_fenologicos.dias_secos_consecutivos} días como máximo de los últimos ocho índices mensuales, no como racha actual.
-                  {dryPeriod
-                    ? ` La serie diaria observada registra una racha máxima distinta de ${dryPeriod.count} días (${dryPeriod.start} a ${dryPeriod.end}); no se asigna ese periodo al valor del modelo.`
-                    : ' No se encontró una racha coincidente en las observaciones diarias disponibles; no se inventa un intervalo.'}
-                </p>
-              )}
+              <dl className="mt-1 grid gap-1">
+                <div className="flex justify-between gap-3">
+                  <dt>Racha más larga observada</dt>
+                  <dd className="font-semibold text-content">
+                    {periodLoading
+                      ? 'Consultando…'
+                      : periodError
+                        ? 'Sin datos diarios'
+                        : dryPeriod
+                          ? `${dryPeriod.count} d (${dryPeriod.start} → ${dryPeriod.end})`
+                          : 'Sin rachas secas'}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt>Máxima en índices mensuales (8 meses)</dt>
+                  <dd className="font-semibold text-content">
+                    {pred.riesgo_campana.indicadores_fenologicos.dias_secos_consecutivos ?? '—'} d
+                  </dd>
+                </div>
+              </dl>
             </div>
           </div>
         )}
@@ -1570,7 +1294,7 @@ function DatasetsWorkspace() {
 
       <Panel
         title="Catálogo de datasets validados"
-        subtitle="Series meteorológicas auditadas en PostgreSQL y listas para descarga CSV"
+        subtitle="Series diarias validadas con el control OMM-488; descargables en CSV"
         action={
           <button
             type="button"
@@ -1745,11 +1469,13 @@ function AgricultureWorkspace() {
   }
 
   const calendarioCampana = [
-    { etapa: 'Preparación y Siembra', meses: 'Ago – Oct', riesgo: 'Déficit hídrico inicial (CDD)', icon: Sprout },
-    { etapa: 'Emergencia y Desarrollo Vegetativo', meses: 'Nov – Ene', riesgo: 'Granizadas y veranillos', icon: Wheat },
-    { etapa: 'Floración y Tuberización (Crítica)', meses: 'Ene – Mar', riesgo: 'Heladas radiativas y sequía intra-estival', icon: ThermometerSnowflake },
-    { etapa: 'Maduración y Cosecha', meses: 'Abr – Jun', riesgo: 'Heladas tempranas de otoño', icon: CheckCircle2 },
+    // Mismos meses que `_fenological_stage_for_month` del backend.
+    { etapa: 'Preparación y Siembra', meses: 'Ago – Oct', mesesNum: [8, 9, 10], riesgo: 'Déficit hídrico inicial (CDD)', icon: Sprout },
+    { etapa: 'Emergencia y Desarrollo Vegetativo', meses: 'Nov – Dic', mesesNum: [11, 12], riesgo: 'Granizadas y veranillos', icon: Wheat },
+    { etapa: 'Floración y Tuberización (Crítica)', meses: 'Ene – Mar', mesesNum: [1, 2, 3], riesgo: 'Heladas radiativas y sequía intra-estival', icon: ThermometerSnowflake },
+    { etapa: 'Maduración y Cosecha', meses: 'Abr – Jun', mesesNum: [4, 5, 6], riesgo: 'Heladas tempranas de otoño', icon: CheckCircle2 },
   ]
+  const currentMonth = Number(new Intl.DateTimeFormat('en-US', { month: 'numeric', timeZone: 'America/Lima' }).format(new Date()))
   const provinciasOrdenadas = [...data.estadisticas_provinciales_dra].sort((a, b) =>
     sortDescending
       ? b.pct_perdida_media - a.pct_perdida_media
@@ -1888,17 +1614,24 @@ function AgricultureWorkspace() {
 
       <Panel
         title="Calendario fenológico de campaña agrícola (Sierra de Ayacucho)"
-        subtitle="Ventana de monitoreo integrada en el modelo predictivo de riesgo de campaña (Sep – Abr)"
+        subtitle="Campaña Sep–Abr; la fase en curso se resalta según la fecha de hoy"
       >
         <div className="relative grid gap-3 sm:grid-cols-2 lg:grid-cols-4 before:absolute before:left-3 before:top-3 before:hidden before:h-px before:w-[calc(100%-1.5rem)] before:bg-border lg:before:block">
           {calendarioCampana.map((fase, index) => (
-            <article key={fase.etapa} className={`agriculture-season-card agriculture-season-card-${index} relative rounded-control border border-border bg-app p-4`}>
+            <article
+              key={fase.etapa}
+              aria-current={fase.mesesNum.includes(currentMonth) ? 'step' : undefined}
+              className={`agriculture-season-card agriculture-season-card-${index} relative rounded-control border bg-app p-4 ${fase.mesesNum.includes(currentMonth) ? 'border-primary ring-2 ring-primary/40' : 'border-border'}`}
+            >
               <div className="agriculture-season-topline">
                 <span className="agriculture-season-icon"><fase.icon aria-hidden="true" /></span>
                 <span className="agriculture-season-months"><CalendarDays aria-hidden="true" />{fase.meses}</span>
                 <span className="agriculture-season-index">0{index + 1}</span>
               </div>
               <h3>{fase.etapa}</h3>
+              {fase.mesesNum.includes(currentMonth) && (
+                <span className="mt-1 inline-block rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-bold text-primary">Fase actual</span>
+              )}
               <div className="agriculture-season-risk">
                 <span>Riesgo a monitorear</span>
                 <p><ThermometerSnowflake aria-hidden="true" />{fase.riesgo}</p>
@@ -2080,26 +1813,12 @@ function ReportsWorkspace() {
         </div>
       </Panel>
 
-      <Panel title="Contenido del informe" subtitle="Secciones incluidas en el sistema" className="report-sidebar xl:col-span-4">
-        <ol className="report-section-list">
-          {[
-            'Resumen ejecutivo regional',
-            'Indicadores de calidad OMM',
-            'Pronóstico de heladas (+24h)',
-            'Exportación serie diaria CSV',
-          ].map((section) => (
-            <li
-              key={section}
-              className="report-section-item"
-            >
-              <CheckCircle2 aria-hidden="true" className="h-4 w-4 text-primary" />
-              {section}
-            </li>
-          ))}
+      <Panel title="Cómo usar este boletín" className="report-sidebar xl:col-span-4">
+        <ol className="list-decimal space-y-2 pl-5 text-sm text-secondary">
+          <li>Elige la estación en el selector.</li>
+          <li><strong>Exportar CSV (OMM)</strong> descarga su serie diaria validada.</li>
+          <li><strong>Imprimir / PDF</strong> genera el boletín regional de esta página.</li>
         </ol>
-        <p className="mt-4 text-xs leading-5 text-muted">
-          Selecciona una estación en la cabecera y haz clic en <strong>Exportar CSV (OMM)</strong> para descargar el archivo con variables diarias validadas, o usa <strong>Imprimir / PDF</strong> para generar el boletín institucional.
-        </p>
       </Panel>
     </div>
   )
@@ -2120,7 +1839,6 @@ export default function ModulePlaceholder({ title }: { title: string }) {
   }
 
   const content = {
-    'Mapa agrícola': <MapWorkspace />,
     'Alertas agroclimáticas': <AlertsWorkspace />,
     'Modelo predictivo': <PredictiveWorkspace />,
     'Modelo prescriptivo': <RecommendationsWorkspace />,

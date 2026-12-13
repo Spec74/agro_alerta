@@ -95,10 +95,10 @@ export interface PrediccionIntegralResponse {
     nivel_riesgo: RiskLevel | null;
     datos_dra_disponibles?: boolean;
     indicadores_fenologicos: {
-      dias_helada_sep_abr: number;
-      tmin_absoluta_c: number;
-      dias_secos_consecutivos: number;
-      spi3_minimo: number;
+      dias_helada_sep_abr: number | null;
+      tmin_absoluta_c: number | null;
+      dias_secos_consecutivos: number | null;
+      spi3_minimo: number | null;
     };
   };
   recomendaciones: {
@@ -266,9 +266,13 @@ export interface ModelMetricsResponse {
   modelo_riesgo_campana: {
     estandar_verificacion: string;
     ganador: string;
-    roc_auc_loco: number;
-    pod_recall: number;
-    brier_score: number;
+    roc_auc_loco: number | null;
+    pod_recall: number | null;
+    brier_score: number | null;
+    tasa_base_siniestro?: number | null;
+    campanas_evaluadas?: string[];
+    generado_utc?: string | null;
+    disponible?: boolean;
   };
 }
 

@@ -334,3 +334,15 @@ def test_map_stations_expose_source_and_official_senamhi_date(engine_with_fake_n
         assert "fuente_obs" in station and "fecha_ultimo_dato_senamhi" in station
         if station["fecha_ultimo_dato_senamhi"] and station["fecha_obs"]:
             assert station["fecha_ultimo_dato_senamhi"] <= station["fecha_obs"]
+
+
+def test_dra_history_is_labelled_with_its_real_period(engine_with_fake_nwp) -> None:
+    client = TestClient(app)
+    periodo = client.get("/api/v1/gestion-agricola").json()["periodo_dra"]
+    assert periodo["disponible"] is True
+    assert periodo["primera_campana"] == "2012-13"
+    assert periodo["ultima_campana"] == "2022-23"
+    mapa = client.get("/api/v1/mapa").json()
+    assert mapa["resumen_regional"]["periodo_dra"]["ultima_campana"] == "2022-23"
+    with_dra = [d for d in mapa["distritos_riesgo"] if d["datos_dra_disponibles"]]
+    assert with_dra and all(d["ultima_campana_dra"] for d in with_dra)

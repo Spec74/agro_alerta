@@ -784,7 +784,7 @@ function DistrictDrawer({
       <div className="mb-4 flex flex-wrap gap-2">
         <span className="rounded-full border border-amber-400/20 bg-amber-400/10 px-2.5 py-1 text-[11px] font-semibold text-amber-300">CAP 1.2 · OASIS</span>
         <span className="rounded-full border border-cyan-400/20 bg-cyan-400/10 px-2.5 py-1 text-[11px] font-semibold text-cyan-300">Serie observada · 7 días</span>
-        {district.alerta_fogasa_sac && <span className="rounded-full border border-yellow-400/20 bg-yellow-400/10 px-2.5 py-1 text-[11px] font-semibold text-yellow-300">Zona elegible FOGASA / SAC</span>}
+        {district.alerta_fogasa_sac && <span className="rounded-full border border-yellow-400/20 bg-yellow-400/10 px-2.5 py-1 text-[11px] font-semibold text-yellow-300" title="Indicativo: el Seguro Agrícola Catastrófico exige evaluación de daños en campo">Posible elegibilidad FOGASA / SAC</span>}
       </div>
       <p className="mb-4 rounded-xl border border-white/10 bg-white/[0.04] p-3 text-sm text-slate-300">{district.cap_evento}</p>
       <section className="mb-5">
@@ -848,17 +848,21 @@ function DistrictDrawer({
         </section>
       )}
       <section className="mb-5">
-        <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold"><Wheat className="h-4 w-4 text-emerald-300" /> Exposición agrícola</h3>
-        <div className="grid grid-cols-2 gap-2">
-          <Metric label="Superficie sembrada" value={district.datos_dra_disponibles ? district.sup_sembrada_prom_ha : null} unit="ha" />
-          <Metric label="Superficie en riesgo" value={district.datos_dra_disponibles ? district.sup_en_riesgo_ha : null} unit="ha" />
-        </div>
-        <p className="mt-2 text-xs text-slate-400">
-          {district.datos_dra_disponibles
-            ? `Pérdida histórica promedio: ${formatNumber(district.pct_perdida_prom, '%')}.`
-            : 'No hay registros DRA asociados; no se imputan métricas de exposición.'}
-        </p>
-        <p className="mt-2 text-xs text-slate-400">Cultivos vulnerables: {district.cultivos_vulnerables.join(', ') || 'No especificados'}</p>
+        <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold"><Wheat className="h-4 w-4 text-emerald-300" /> Exposición agrícola (historial DRA)</h3>
+        {district.datos_dra_disponibles ? (
+          <>
+            <div className="grid grid-cols-2 gap-2">
+              <Metric label="Sembrado promedio por campaña" value={district.sup_sembrada_prom_ha} unit="ha" />
+              <Metric label="Exposición estimada" value={district.sup_en_riesgo_ha} unit="ha" />
+            </div>
+            <p className="mt-2 text-xs leading-5 text-slate-400">
+              Datos DRA hasta la campaña {district.ultima_campana_dra ?? '—'} (superficie total, sin desglose por cultivo).
+              Pérdida promedio: {formatNumber(district.pct_perdida_prom, '%')}. La exposición es el área promedio × la probabilidad de pérdida de campaña.
+            </p>
+          </>
+        ) : (
+          <p className="text-xs text-slate-400">La DRA no registra campañas para este distrito.</p>
+        )}
       </section>
       <section className="mb-5">
         <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold"><ShieldAlert className="h-4 w-4 text-amber-300" /> Acción recomendada</h3>
@@ -1335,7 +1339,7 @@ export default function Mapa() {
             <div className="space-y-2">
               <CheckControl checked={districtsVisible} onChange={setDistrictsVisible} label={`Límites distritales (${geoData.features.length})`} />
               <CheckControl checked={stationsVisible} onChange={setStationsVisible} label={`Estaciones SENAMHI (${data.estaciones.length})`} />
-              <CheckControl checked={fogasaVisible} onChange={setFogasaVisible} label="Zonas elegibles FOGASA / SAC" />
+              <CheckControl checked={fogasaVisible} onChange={setFogasaVisible} label="Posible elegibilidad FOGASA / SAC" />
             </div>
             <div className="my-3 border-t border-white/10" />
             <h2 className="mb-2 text-xs font-bold">Escenario térmico (DEM 30 m)</h2>

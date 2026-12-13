@@ -286,6 +286,25 @@ class AgroIntelligenceEngine:
         self._nwp_diagnostic: Optional[str] = None
         self._nwp_cache_expires_at = 0.0
 
+    def _dra_period(self) -> Dict[str, Any]:
+        """Periodo y cobertura reales del registro DRA (para no presentarlo como dato actual)."""
+        risk = getattr(self, "riesgo_distrital", pd.DataFrame())
+        if risk.empty or "campana" not in risk.columns:
+            return {"disponible": False}
+        campaigns = sorted(risk["campana"].astype(str).unique())
+        last = campaigns[-1]
+        return {
+            "disponible": True,
+            "primera_campana": campaigns[0],
+            "ultima_campana": last,
+            "campanas": len(campaigns),
+            "distritos_ultima_campana": int(
+                risk.loc[risk["campana"].astype(str) == last, "distrito_norm"].nunique()
+            ),
+            "fuente": "Dirección Regional Agraria de Ayacucho (DRA)",
+            "nota": "Superficie total del distrito (sin desglose por cultivo); no corresponde a la campaña vigente.",
+        }
+
     def _score_campaign_risk(self) -> None:
         """Aplica el modelo de riesgo de campaña (Random Forest) a cada distrito-campaña DRA.
 
@@ -1391,6 +1410,9 @@ class AgroIntelligenceEngine:
                 if probability > 1.0:
                     probability /= 100.0
                 risk_by_key[(province, district)] = {
+                    "ultima_campana_dra": (
+                        str(rows["campana"].astype(str).max()) if "campana" in rows.columns else None
+                    ),
                     "estacion_id": station_id,
                     "sup_sembrada_prom_ha": max(0.0, _safe_float(rows["_sup_sembrada"].mean(), 0.0) or 0.0),
                     "pct_perdida_prom": min(
@@ -1853,6 +1875,7 @@ class AgroIntelligenceEngine:
                     "prob_riesgo_campana": _safe_round(campaign_probability, 3, 0.0),
                     "sup_en_riesgo_ha": _safe_round(risk_area, 1, 0.0),
                     "datos_dra_disponibles": (province, district) in risk_keys,
+                    "ultima_campana_dra": dra.get("ultima_campana_dra"),
                     "cap_evento": event,
                     "cap_severidad": severity,
                     "cap_urgencia": urgency,
@@ -1890,6 +1913,7 @@ class AgroIntelligenceEngine:
                 "distritos_moderado": risk_counts["MODERADO"],
                 "distritos_bajo": risk_counts["BAJO"],
                 "total_distritos": len(distritos_out),
+                "periodo_dra": self._dra_period(),
                 "distritos_con_datos_dra": sum(
                     1 for district in distritos_out if district["datos_dra_disponibles"]
                 ),
@@ -2349,6 +2373,7 @@ class AgroIntelligenceEngine:
             "cultivos_priorizados": self._crop_catalog(),
             "catalogo_distritos": catalogo_distritos,
             "estadisticas_provinciales_dra": stats_prov,
+            "periodo_dra": self._dra_period(),
         }
 
     def get_metricas_modelos(self) -> Dict[str, Any]:

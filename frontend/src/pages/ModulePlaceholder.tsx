@@ -42,6 +42,7 @@ import {
   type DatasetSummary,
   type ModelMetricsResponse,
   type PrediccionIntegralResponse,
+  type DraPeriod,
 } from '../services/intelligenceApi'
 import {
   RISK_LEVELS_DESC,
@@ -1452,6 +1453,7 @@ function AgricultureWorkspace() {
       sup_perdida_total_ha: number
       pct_perdida_media: number
     }>
+    periodo_dra?: DraPeriod
   } | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
@@ -1508,6 +1510,13 @@ function AgricultureWorkspace() {
 
   return (
     <div className="space-y-5">
+      {data.periodo_dra?.disponible && (
+        <div role="note" className="rounded-control border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-sm text-content">
+          <strong>Última campaña DRA disponible: {data.periodo_dra.ultima_campana}</strong>
+          {' '}({data.periodo_dra.distritos_ultima_campana} distritos). Las superficies son historial, no la campaña vigente.
+          Para datos de la campaña actual se requiere la base de siembras por distrito de la DRA o MIDAGRI.
+        </div>
+      )}
       <div className="grid gap-5 xl:grid-cols-12">
         <Panel
           title="Cultivos priorizados en Ayacucho"
@@ -1575,7 +1584,11 @@ function AgricultureWorkspace() {
 
         <Panel
           title="Balance provincial de campañas (DRA Ayacucho)"
-          subtitle="Superficie sembrada acumulada, superficie perdida y tasa media de siniestro"
+          subtitle={
+            data.periodo_dra?.disponible
+              ? `Promedio por campaña ${data.periodo_dra.primera_campana}–${data.periodo_dra.ultima_campana} (${data.periodo_dra.campanas} campañas). Superficie total, sin desglose por cultivo.`
+              : 'Sin registro de campañas DRA disponible'
+          }
           className="xl:col-span-6"
         >
           <div className="agriculture-balance-table-wrap overflow-x-auto">
@@ -1584,8 +1597,8 @@ function AgricultureWorkspace() {
                 <tr>
                   <th scope="col" className="px-3 py-2.5 font-semibold">Provincia</th>
                   <th scope="col" className="px-3 py-2.5 text-right font-semibold">Distritos</th>
-                  <th scope="col" className="px-3 py-2.5 text-right font-semibold">Sembrado (ha)</th>
-                  <th scope="col" className="px-3 py-2.5 text-right font-semibold">Perdido (ha)</th>
+                  <th scope="col" className="px-3 py-2.5 text-right font-semibold">Sembrado prom. (ha)</th>
+                  <th scope="col" className="px-3 py-2.5 text-right font-semibold">Perdido prom. (ha)</th>
                   <th scope="col" className="px-3 py-2.5 text-right">
                     <button type="button" onClick={() => setSortDescending((value) => !value)} className="font-semibold hover:text-primary" aria-label="Ordenar por porcentaje de pérdida">
                       % Pérdida {sortDescending ? '↓' : '↑'}

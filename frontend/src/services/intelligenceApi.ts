@@ -212,6 +212,8 @@ export interface MapDistrict {
   prob_riesgo_campana: number;
   sup_en_riesgo_ha: number;
   datos_dra_disponibles: boolean;
+  /** Última campaña con registro DRA para el distrito (p. ej. "2022-23"). */
+  ultima_campana_dra?: string | null;
   cap_evento: string;
   cap_severidad: "Extreme" | "Severe" | "Moderate" | "Minor";
   cap_urgencia: "Immediate" | "Expected" | "Future";
@@ -245,6 +247,7 @@ export interface MapResponse {
     distritos_bajo: number;
     total_distritos: number;
     distritos_con_datos_dra: number;
+    periodo_dra?: DraPeriod;
     distritos_sin_datos_dra: number;
     sup_sembrada_total_ha: number;
     sup_en_riesgo_total_ha: number;
@@ -391,4 +394,14 @@ export interface SenamhiCsvImportResponse {
   }>;
   rechazados: Array<{ fecha: string; motivo: string }>;
   resultado_ingesta: { registros_insertados: number; registros_actualizados: number } | null;
+}
+/** Periodo y cobertura reales del registro de campañas de la DRA Ayacucho. */
+export interface DraPeriod {
+  disponible: boolean;
+  primera_campana?: string;
+  ultima_campana?: string;
+  campanas?: number;
+  distritos_ultima_campana?: number;
+  fuente?: string;
+  nota?: string;
 }

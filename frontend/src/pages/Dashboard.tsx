@@ -30,6 +30,7 @@ import {
   type DatasetSummary,
   type ModelMetricsResponse,
 } from '../services/intelligenceApi'
+import { compareRiskDesc, riskTone, type RiskLevel } from '../lib/riskScale'
 
 type DashboardData = {
   fecha_actualizacion: string
@@ -57,7 +58,7 @@ type DashboardData = {
     fenomeno: string
     probabilidad_24h_pct: number
     tmin_pronosticada_24h_c: number
-    nivel_riesgo: 'BAJO' | 'MODERADO' | 'ALTO'
+    nivel_riesgo: RiskLevel
   }>
 }
 
@@ -75,11 +76,7 @@ const tooltipStyle = {
   padding: '10px 12px',
 }
 
-function getBadgeStatus(nivel: string): 'success' | 'watch' | 'danger' {
-  if (nivel === 'ALTO') return 'danger'
-  if (nivel === 'MODERADO') return 'watch'
-  return 'success'
-}
+const getBadgeStatus = riskTone
 
 type DashboardPanelTone = 'temperature' | 'frost' | 'coverage' | 'models'
 
@@ -382,8 +379,7 @@ export default function Dashboard() {
               {ultimas_alertas.length === 0 ? (
                 <p className="rounded-control border border-border bg-surface p-4 text-sm text-muted">No hay estaciones con pronóstico disponible.</p>
               ) : [...ultimas_alertas].sort((a, b) => {
-                const riskRank = { ALTO: 0, MODERADO: 1, BAJO: 2 }
-                return riskRank[a.nivel_riesgo] - riskRank[b.nivel_riesgo]
+                return compareRiskDesc(a.nivel_riesgo, b.nivel_riesgo)
                   || b.probabilidad_24h_pct - a.probabilidad_24h_pct
               }).map((al) => (
                 <div

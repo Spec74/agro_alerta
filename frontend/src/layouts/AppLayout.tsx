@@ -24,6 +24,14 @@ import {
 import { CommandSearchModal } from '../components/ui/CommandSearchModal'
 import { RouteErrorBoundary } from '../components/ui/RouteErrorBoundary'
 import { intelligenceApi, type AlertItem } from '../services/intelligenceApi'
+import { riskTone } from '../lib/riskScale'
+
+const RISK_BADGE_CLASS = {
+  success: 'bg-success-soft text-success',
+  watch: 'bg-watch-soft text-watch',
+  alert: 'bg-alert-soft text-alert',
+  danger: 'bg-danger-soft text-danger',
+} as const
 
 const navigation = [
   {
@@ -306,11 +314,7 @@ export default function AppLayout() {
                             </span>
                             <span
                               className={`ml-2 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                                al.nivel_riesgo === 'ALTO'
-                                  ? 'bg-danger-soft text-danger'
-                                  : al.nivel_riesgo === 'MODERADO'
-                                    ? 'bg-watch-soft text-watch'
-                                    : 'bg-primary-soft text-primary'
+                                RISK_BADGE_CLASS[riskTone(al.nivel_riesgo)]
                               }`}
                             >
                               {al.nivel_riesgo}

@@ -15,10 +15,12 @@
   --color-primary: #287a3e;
   --color-primary-hover: #206733;
   --color-primary-soft: #e7f4e9;
-  --color-success: #21834d;
+  --color-success: #1a6e40;
   --color-success-soft: #e8f6ed;
-  --color-watch: #8a5508;
-  --color-watch-soft: #fff3dc;
+  --color-watch: #735900;
+  --color-watch-soft: #fff8d6;
+  --color-alert: #9a3412;
+  --color-alert-soft: #ffedd5;
   --color-danger: #a83433;
   --color-danger-soft: #fdeeed;
   --accent-cyan: #287a3e;
@@ -76,8 +78,10 @@
   --color-primary-soft: #29372a;
   --color-success: #9db99b;
   --color-success-soft: #263528;
-  --color-watch: #d4ae72;
-  --color-watch-soft: #3a3225;
+  --color-watch: #f0d264;
+  --color-watch-soft: #393318;
+  --color-alert: #f6a067;
+  --color-alert-soft: #3d2617;
   --color-danger: #df8c81;
   --color-danger-soft: #3b2927;
   --accent-cyan: #a1b99d;
@@ -810,6 +814,12 @@ select:focus-visible,
   --risk-soft: var(--metric-amber-soft);
 }
 
+.risk-filter-alert,
+.alert-level-summary-alert {
+  --risk-accent: var(--color-alert);
+  --risk-soft: var(--color-alert-soft);
+}
+
 .risk-filter-danger,
 .alert-level-summary-danger {
   --risk-accent: var(--metric-rose);
@@ -830,6 +840,10 @@ select:focus-visible,
   color: var(--metric-amber);
 }
 
+.alert-level-summary-alert {
+  color: var(--color-alert);
+}
+
 .alert-level-summary-danger {
   color: var(--metric-rose);
 }
@@ -846,12 +860,18 @@ select:focus-visible,
 }
 
 .risk-alert-moderado {
-  --risk-accent: var(--metric-amber);
-  --risk-soft: var(--metric-amber-soft);
+  --risk-accent: var(--color-watch);
+  --risk-soft: var(--color-watch-soft);
   border-left-color: var(--risk-accent);
 }
 
 .risk-alert-alto {
+  --risk-accent: var(--color-alert);
+  --risk-soft: var(--color-alert-soft);
+  border-left-color: var(--risk-accent);
+}
+
+.risk-alert-critico {
   --risk-accent: var(--metric-rose);
   --risk-soft: var(--metric-rose-soft);
   border-left-color: var(--risk-accent);
@@ -1870,7 +1890,11 @@ select:focus-visible,
 }
 
 .alert-station-card-watch {
-  border-left-color: var(--metric-amber);
+  border-left-color: var(--color-watch);
+}
+
+.alert-station-card-alert {
+  border-left-color: var(--color-alert);
 }
 
 .alert-station-card-danger {
@@ -2816,6 +2840,11 @@ select:focus-visible,
 }
 
 .report-risk-badge-alto {
+  background: var(--color-alert-soft);
+  color: var(--color-alert);
+}
+
+.report-risk-badge-critico {
   background: var(--color-danger-soft);
   color: var(--color-danger);
 }

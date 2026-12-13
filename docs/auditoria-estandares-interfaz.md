@@ -34,7 +34,7 @@ El objetivo es pasar de un prototipo (PMV) a un sistema de alerta temprana apto 
 | 9 | Un cultivo inválido podía aceptarse en `/mapa`; en `/prediccion/heladas` el rechazo dependía de un `Literal`. | ISO 9241-110, robustez ante errores | Media | **Corregido**: validación contra `CROP_CONFIG` con mensaje 422 claro. |
 | 10 | Si Open-Meteo fallaba, Tw, el tipo de helada y la fenología se mostraban como "—" en toda la interfaz. | ISO/IEC 25010, fiabilidad (tolerancia a fallos) | Media | **Corregido**: respaldo con la HR observada reciente y campo `fuente_humedad_tw` para la trazabilidad. |
 | 11 | El informe declara un MAE "< 0.85 °C", pero el artefacto del modelo registra **1.20 / 1.31 / 1.35 °C** (+24/+48/+72 h). | ISO/IEC 25010, exactitud funcional; IEEE 1012 | Alta (credibilidad) | **Pendiente**: corregir el informe o reentrenar. No se debe publicar la cifra de 0.85 °C. |
-| 12 | Escala de riesgo de 3 niveles en el mapa (BAJO/MODERADO/ALTO) frente a 4 niveles en la fenología (añade CRÍTICO), con colores distintos entre módulos. | ISO 22324 (coherencia de la escala) | Media | **Pendiente**: unificar en 4 niveles verde/amarillo/naranja/rojo en todos los módulos y en CAP. |
+| 12 | Escala de riesgo de 3 niveles en el mapa (BAJO/MODERADO/ALTO) frente a 4 niveles en la fenología (añade CRÍTICO), con colores distintos entre módulos. | ISO 22324 (coherencia de la escala) | Media | **Corregido**: escala única BAJO/MODERADO/ALTO/CRÍTICO = verde/amarillo/naranja/rojo = CAP Minor/Moderate/Severe/Extreme, definida en `backend/app/services/risk_scale.py` (espejo en `frontend/src/lib/riskScale.ts`), publicada en `GET /api/v1/escala-riesgo` y comunicada con color + texto + símbolo. |
 | 13 | Sin evaluación con usuarios reales (agricultores, extensionistas de la DRA). | ISO 9241-210 | Alta | **Pendiente**: pruebas de usabilidad en campo (5–8 usuarios por perfil, tareas críticas y SUS ≥ 70). |
 | 14 | Sin modo sin conexión: en zonas altoandinas la cobertura móvil es intermitente. | ISO/IEC 25010, disponibilidad | Alta | **Pendiente**: PWA con *service worker*, guardando el último pronóstico con su fecha visible. |
 | 15 | Interfaz solo en castellano técnico. | ISO/IEC 25010, inclusividad | Media | **Pendiente**: lenguaje llano en las alertas y versión en quechua (chanka) de los mensajes CAP. |
@@ -59,9 +59,9 @@ Para que esa ventaja se materialice, faltan sobre todo los puntos 11 a 15: credi
 
 ## 5. Verificación de esta entrega
 
-- `npm run build` sin errores; `vitest` 8/8; `oxlint` sin errores (solo avisos que ya existían).
+- `npm run build` sin errores; `vitest` 10/10; `oxlint` sin errores (solo avisos que ya existían).
 - Contrastes recalculados con la fórmula de luminancia relativa de WCAG: todos los tokens corregidos ≥ 4.5:1.
-- Backend: `pytest` 59/59, incluido `tests/test_full_system_audit.py`.
+- Backend: `pytest` 71/71, incluidos `tests/test_full_system_audit.py` y `tests/test_risk_scale.py`.
 
 ## Referencias
 

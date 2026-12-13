@@ -25,6 +25,15 @@ from app.services.agro_physics import (
     evaluate_phenological_risk,
 )
 from app.services.open_meteo_forecast import fetch_open_meteo_conditions
+from app.services.risk_scale import (
+    ESTRES_HIDRICO_A_NIVEL,
+    NIVELES,
+    campaign_risk_level,
+    cap_severity,
+    frost_risk_level,
+    max_level,
+    scale_description,
+)
 from app.services.weather_ingestion import engine as db_engine
 
 logger = logging.getLogger("agroalerta.ml_engine")
@@ -688,7 +697,7 @@ class AgroIntelligenceEngine:
                 prob = 0.05
 
             prob_pct = round(prob * 100.0, 1)
-            nivel = "ALTO" if prob_pct >= 50.0 else ("MODERADO" if prob_pct >= 25.0 else "BAJO")
+            nivel = frost_risk_level(prob_pct, tmin_est)
             out[key_out] = {
                 "probabilidad_helada_pct": prob_pct,
                 "tmin_estimada_c": round(tmin_est, 1),
@@ -736,7 +745,7 @@ class AgroIntelligenceEngine:
         ]
 
         alertas = self.get_alertas_activas()
-        activas_count = sum(1 for a in alertas if a["nivel_riesgo"] in ("MODERADO", "ALTO"))
+        activas_count = sum(1 for a in alertas if a["nivel_riesgo"] != "BAJO")
 
         total_cal = 0
         for eid in self.estaciones["estacion_id"]:
@@ -890,14 +899,8 @@ class AgroIntelligenceEngine:
                 if tmin_est is not None and tw_c is not None and hr_nwp is not None
                 else None
             )
-            if prob >= 75.0 or (tmin_est is not None and tmin_est <= -4.0):
-                cap_sev = "Extreme"
-            elif prob >= 50.0 or (tmin_est is not None and tmin_est <= -2.0):
-                cap_sev = "Severe"
-            elif prob >= 25.0 or (tmin_est is not None and tmin_est <= 0.0):
-                cap_sev = "Moderate"
-            else:
-                cap_sev = "Minor"
+            nivel_alerta = frost_risk_level(prob, tmin_est)
+            cap_sev = cap_severity(nivel_alerta)
             cap_urg = "Immediate" if prob >= 25.0 or (tmin_est is not None and tmin_est <= 0.0) else "Expected"
             cap_cert = "Likely" if prob >= 50.0 else ("Possible" if prob >= 25.0 else "Unlikely")
 
@@ -920,7 +923,7 @@ class AgroIntelligenceEngine:
                     "tmin_p90_c": _safe_round(pred.get("tmin_p90_c"), 1, None),
                     "temp_bulbo_humedo_c": _safe_round(tw_c, 2, None),
                     "tipo_helada": tipo_helada,
-                    "nivel_riesgo": pred["nivel_riesgo"],
+                    "nivel_riesgo": nivel_alerta,
                     "cap_severidad": cap_sev,
                     "cap_urgencia": cap_urg,
                     "cap_certeza": cap_cert,
@@ -1607,13 +1610,7 @@ class AgroIntelligenceEngine:
                 probability >= 25.0 or (temperature is not None and temperature <= 0.0)
                 for probability, temperature in zip(probabilities, minimum_forecasts)
             )
-            district_risk = (
-                "ALTO"
-                if max_probability >= 50.0 or (minimum_temperature is not None and minimum_temperature <= -2.0)
-                else "MODERADO"
-                if max_probability >= 25.0 or (minimum_temperature is not None and minimum_temperature <= 0.0)
-                else "BAJO"
-            )
+            district_risk = frost_risk_level(max_probability, minimum_temperature)
             campaign_probability = dra.get("prob_riesgo_campana", 0.0)
             if frost_expected:
                 event = "Helada meteorológica / agrometeorológica"
@@ -1622,18 +1619,10 @@ class AgroIntelligenceEngine:
             else:
                 event = "Vigilancia agrometeorológica normal"
 
-            if max_probability >= 75.0 or (minimum_temperature is not None and minimum_temperature <= -4.0):
-                severity = "Extreme"
-            elif max_probability >= 50.0 or (minimum_temperature is not None and minimum_temperature <= -2.0):
-                severity = "Severe"
-            elif (
-                max_probability >= 25.0
-                or (minimum_temperature is not None and minimum_temperature <= 0.0)
-                or (spi3 is not None and spi3 <= -1.0)
-            ):
-                severity = "Moderate"
-            else:
-                severity = "Minor"
+            # Severidad CAP = el nivel más grave entre helada y estrés hídrico (misma escala).
+            severity = cap_severity(
+                max_level(district_risk, ESTRES_HIDRICO_A_NIVEL.get(water_stress, "BAJO"))
+            )
 
             immediate = probabilities[0] >= 25.0 or (
                 minimum_forecasts[0] is not None and minimum_forecasts[0] <= 0.0
@@ -1820,7 +1809,7 @@ class AgroIntelligenceEngine:
 
         risk_counts = {
             level: sum(1 for district in distritos_out if district["nivel_riesgo_actual"] == level)
-            for level in ("ALTO", "MODERADO", "BAJO")
+            for level in NIVELES
         }
         return {
             "modelo_version": getattr(self, "modelo_version", "Legacy-ExtraTrees-Calibrado-1.3d"),
@@ -1831,8 +1820,10 @@ class AgroIntelligenceEngine:
             "nwp_diagnostico": nwp_diagnostic,
             "estaciones": estaciones_out,
             "distritos_riesgo": distritos_out,
+            "escala_riesgo": scale_description(),
             "timeline_steps": timeline_steps,
             "resumen_regional": {
+                "distritos_critico": risk_counts["CRITICO"],
                 "distritos_alto": risk_counts["ALTO"],
                 "distritos_moderado": risk_counts["MODERADO"],
                 "distritos_bajo": risk_counts["BAJO"],
@@ -1895,7 +1886,7 @@ class AgroIntelligenceEngine:
         pronostico = self._predict_horizons(eid, tmin_simulada, hr_simulada)
         prob_campana = _safe_float(d_row.get("prob_riesgo_campana"), 0.32)
         prob_camp_pct = round(prob_campana * 100.0, 1)
-        nivel_camp = "ALTO" if prob_camp_pct >= 55.0 else ("MODERADO" if prob_camp_pct >= 35.0 else "BAJO")
+        nivel_camp = campaign_risk_level(prob_camp_pct)
 
         idx_est = self.indices[self.indices["estacion_id"] == eid]
         dias_helada_camp = _safe_int(idx_est["dias_helada_0c"].tail(8).sum(), 4) if not idx_est.empty else 4

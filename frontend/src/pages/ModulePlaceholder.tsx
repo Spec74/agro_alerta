@@ -42,6 +42,18 @@ import {
   type ModelMetricsResponse,
   type PrediccionIntegralResponse,
 } from '../services/intelligenceApi'
+import {
+  RISK_LEVELS_DESC,
+  compareRiskDesc,
+  emptyRiskCounts,
+  isRiskLevel,
+  riskLabel,
+  riskMapColor,
+  riskSymbol,
+  riskTone,
+  type RiskLevel,
+  type RiskTone,
+} from '../lib/riskScale'
 
 const moduleInfo = {
   'Mapa agrícola': {
@@ -88,19 +100,22 @@ const moduleInfo = {
   },
 } as const
 
-type RiskLevel = 'BAJO' | 'MODERADO' | 'ALTO'
-
-function riskToBadgeStatus(nivel: string): 'success' | 'watch' | 'danger' | 'neutral' {
-  if (nivel === 'ALTO') return 'danger'
-  if (nivel === 'MODERADO') return 'watch'
-  if (nivel === 'BAJO') return 'success'
-  return 'neutral'
+function riskToBadgeStatus(nivel: string): RiskTone | 'neutral' {
+  return isRiskLevel(nivel) ? riskTone(nivel) : 'neutral'
 }
 
-function riskLabel(nivel: string): string {
-  if (nivel === 'ALTO') return 'Peligro / Alto'
-  if (nivel === 'MODERADO') return 'Vigilancia / Moderado'
-  return 'Normal / Bajo'
+const RISK_ICON = {
+  CRITICO: ShieldAlert,
+  ALTO: ShieldAlert,
+  MODERADO: Eye,
+  BAJO: CheckCircle2,
+} as const
+
+const RISK_RANGE: Record<RiskLevel, string> = {
+  BAJO: 'Prob. < 25 %',
+  MODERADO: '25 – 49 % o Tmin ≤ 0 °C',
+  ALTO: '50 – 74 % o Tmin ≤ −2 °C',
+  CRITICO: '≥ 75 % o Tmin ≤ −4 °C',
 }
 
 const cropCatalog: Record<string, { name: string; family: string }> = {
@@ -392,12 +407,7 @@ function MapWorkspace() {
                 const cx = 40 + ((est.lon - minLon) / (maxLon - minLon)) * 320
                 const cy = 25 + ((maxLat - est.lat) / (maxLat - minLat)) * 205
                 const selected = estacionSel === est.estacion_id
-                const fill =
-                  est.nivel_riesgo_actual === 'ALTO'
-                    ? '#DC2626'
-                    : est.nivel_riesgo_actual === 'MODERADO'
-                      ? '#D97706'
-                      : '#15803D'
+                const fill = riskMapColor(est.nivel_riesgo_actual)
                 return (
                   <g
                     key={est.estacion_id}
@@ -596,15 +606,11 @@ function AlertsWorkspace() {
 
   const filtradas = [...(filtroNivel === 'TODOS' ? alertas : alertas.filter((a) => a.nivel_riesgo === filtroNivel))]
     .sort((a, b) => {
-      const riskRank: Record<RiskLevel, number> = { ALTO: 0, MODERADO: 1, BAJO: 2 }
-      return riskRank[a.nivel_riesgo] - riskRank[b.nivel_riesgo]
+      return compareRiskDesc(a.nivel_riesgo, b.nivel_riesgo)
         || b.probabilidad_24h_pct - a.probabilidad_24h_pct
     })
-  const conteo = {
-    BAJO: alertas.filter((a) => a.nivel_riesgo === 'BAJO').length,
-    MODERADO: alertas.filter((a) => a.nivel_riesgo === 'MODERADO').length,
-    ALTO: alertas.filter((a) => a.nivel_riesgo === 'ALTO').length,
-  }
+  const conteo = emptyRiskCounts()
+  for (const alerta of alertas) if (isRiskLevel(alerta.nivel_riesgo)) conteo[alerta.nivel_riesgo] += 1
 
   return (
     <div className="space-y-5">
@@ -612,24 +618,10 @@ function AlertsWorkspace() {
         <div className="flex flex-wrap gap-2">
           {[
             { id: 'TODOS', label: `Todos (${alertas.length})` },
-            { id: 'ALTO', label: `Peligro / Alto (${conteo.ALTO})` },
-            { id: 'MODERADO', label: `Vigilancia / Moderado (${conteo.MODERADO})` },
-            { id: 'BAJO', label: `Normal / Bajo (${conteo.BAJO})` },
+            ...RISK_LEVELS_DESC.map((level) => ({ id: level, label: `${riskLabel(level)} (${conteo[level]})` })),
           ].map((btn) => {
-            const RiskIcon = btn.id === 'ALTO'
-              ? ShieldAlert
-              : btn.id === 'MODERADO'
-                ? Eye
-                : btn.id === 'BAJO'
-                  ? CheckCircle2
-                  : Activity
-            const tone = btn.id === 'ALTO'
-              ? 'danger'
-              : btn.id === 'MODERADO'
-                ? 'watch'
-                : btn.id === 'BAJO'
-                  ? 'success'
-                  : 'all'
+            const RiskIcon = isRiskLevel(btn.id) ? RISK_ICON[btn.id] : Activity
+            const tone = isRiskLevel(btn.id) ? riskTone(btn.id) : 'all'
             return (
               <button
                 key={btn.id}
@@ -649,11 +641,12 @@ function AlertsWorkspace() {
       <div className="grid gap-5 xl:grid-cols-12">
         <Panel title="Resumen por nivel" subtitle="Distribución actual de estaciones SENAMHI" className="xl:col-span-4">
           <div className="space-y-3">
-            {[
-              { label: 'Normal (Prob. < 25%)', count: conteo.BAJO, icon: CheckCircle2, tone: 'success' },
-              { label: 'Vigilancia (25% - 49%)', count: conteo.MODERADO, icon: Eye, tone: 'watch' },
-              { label: 'Peligro / Helada (≥ 50%)', count: conteo.ALTO, icon: ShieldAlert, tone: 'danger' },
-            ].map(({ label, count, icon: Icon, tone }) => (
+            {RISK_LEVELS_DESC.map((level) => ({
+              label: `${riskSymbol(level)} ${riskLabel(level)} (${RISK_RANGE[level]})`,
+              count: conteo[level],
+              icon: RISK_ICON[level],
+              tone: riskTone(level),
+            })).map(({ label, count, icon: Icon, tone }) => (
               <div
                 key={label}
                 className={`alert-level-summary alert-level-summary-${tone} flex items-center justify-between rounded-control border border-border px-3.5 py-3 shadow-panel`}
@@ -716,11 +709,10 @@ function AlertsWorkspace() {
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="risk-alert-icon" aria-hidden="true">
-                        {al.nivel_riesgo === 'ALTO'
-                          ? <ShieldAlert className="h-4 w-4" />
-                          : al.nivel_riesgo === 'MODERADO'
-                            ? <Eye className="h-4 w-4" />
-                            : <CheckCircle2 className="h-4 w-4" />}
+                        {(() => {
+                          const LevelIcon = isRiskLevel(al.nivel_riesgo) ? RISK_ICON[al.nivel_riesgo] : CheckCircle2
+                          return <LevelIcon className="h-4 w-4" />
+                        })()}
                       </span>
                       <StatusBadge status={riskToBadgeStatus(al.nivel_riesgo)}>
                         {riskLabel(al.nivel_riesgo)}
@@ -1086,16 +1078,9 @@ function PredictiveWorkspace() {
                       <p className="text-xs text-muted">Riesgo fenológico · Umbral</p>
                       <div className="mt-1 flex items-center gap-2">
                         <StatusBadge
-                          status={
-                            pred.fisica_andina.fenologia_gdd.nivel_riesgo_fenologico === 'CRITICO' ||
-                            pred.fisica_andina.fenologia_gdd.nivel_riesgo_fenologico === 'ALTO'
-                              ? 'danger'
-                              : pred.fisica_andina.fenologia_gdd.nivel_riesgo_fenologico === 'MODERADO'
-                                ? 'watch'
-                                : 'success'
-                          }
+                          status={riskTone(pred.fisica_andina.fenologia_gdd.nivel_riesgo_fenologico)}
                         >
-                          {pred.fisica_andina.fenologia_gdd.nivel_riesgo_fenologico}
+                          {riskLabel(pred.fisica_andina.fenologia_gdd.nivel_riesgo_fenologico)}
                         </StatusBadge>
                       </div>
                       <p className="mt-1 text-[11px] text-muted">

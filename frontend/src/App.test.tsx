@@ -204,7 +204,8 @@ describe('Módulos', () => {
       </MemoryRouter>,
     )
 
-    const dangerFilter = await screen.findByRole('button', { name: 'Peligro / Alto (1)' })
+    const dangerFilter = await screen.findByRole('button', { name: 'Alerta / Alto (1)' })
+    expect(screen.getByRole('button', { name: 'Peligro / Crítico (0)' })).toBeInTheDocument()
     expect(dangerFilter).toHaveAttribute('aria-pressed', 'false')
     fireEvent.click(dangerFilter)
     expect(dangerFilter).toHaveAttribute('aria-pressed', 'true')

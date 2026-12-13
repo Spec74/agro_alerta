@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.core.config import settings
 from app.services.agro_physics import CROP_CONFIG
 from app.services.ml_engine import ml_engine
+from app.services.risk_scale import scale_description
 from app.services.weather_ingestion import (
     get_senamhi_diagnostics,
     get_sync_status,
@@ -69,6 +70,12 @@ def get_dashboard():
 @router.get("/monitoreo/{estacion_id}")
 def get_monitoreo(estacion_id: str, dias: int = Query(30, ge=7, le=365)):
     return ml_engine.get_monitoreo_estacion(estacion_id, dias)
+
+
+@router.get("/escala-riesgo")
+def get_escala_riesgo():
+    """Escala única de 4 niveles (ISO 22324 + severidad CAP v1.2) usada en toda la plataforma."""
+    return {"estandar": "ISO 22324:2022 + OASIS CAP v1.2", "niveles": scale_description()}
 
 
 @router.get("/alertas")

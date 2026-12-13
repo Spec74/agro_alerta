@@ -50,6 +50,15 @@ import {
   type MapTimelineStep,
 } from '../services/intelligenceApi'
 import 'leaflet/dist/leaflet.css'
+import {
+  RISK_LEVELS_DESC,
+  emptyRiskCounts,
+  frostRiskLevel,
+  riskMapColor,
+  riskShortLabel,
+  riskSymbol,
+  type RiskLevel as ScaleRiskLevel,
+} from '../lib/riskScale'
 
 type DistrictProperties = {
   ubigeo: string | null
@@ -63,7 +72,7 @@ type DistrictFeature = Feature<Geometry, DistrictProperties>
 type DistrictCollection = FeatureCollection<Geometry, DistrictProperties>
 type WeatherVariable = 'temperature' | 'precipitation' | 'frost' | 'drought'
 type Basemap = 'light' | 'dark' | 'topographic' | 'satellite'
-type RiskLevel = 'TODOS' | 'ALTO' | 'MODERADO' | 'BAJO'
+type RiskLevel = 'TODOS' | ScaleRiskLevel
 type CursorPosition = { lat: number; lon: number }
 type RiskCounts = Record<Exclude<RiskLevel, 'TODOS'>, number>
 type RasterSample = { lat: number; lon: number; value: number }
@@ -418,19 +427,19 @@ function WeatherRasterLayer({
 }
 
 function stationIcon(level: MapStation['nivel_riesgo_actual'], name: string) {
-  const color = level === 'ALTO' ? '#ef4444' : level === 'MODERADO' ? '#f59e0b' : '#22c55e'
+  const color = riskMapColor(level)
   const alert = level !== 'BAJO'
   const marker = document.createElement('span')
   marker.className = `station-marker ${alert ? 'station-marker-alert' : ''}`
   marker.style.setProperty('--station-color', color)
   marker.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="21" height="21" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v10" stroke="white" stroke-width="2.5" stroke-linecap="round"/><circle cx="12" cy="17" r="4" fill="var(--station-color)" stroke="white" stroke-width="2"/><circle cx="12" cy="5" r="2" fill="var(--station-color)" stroke="white" stroke-width="1.5"/></svg>'
-  const levelText = level === 'ALTO' ? 'riesgo alto' : level === 'MODERADO' ? 'riesgo moderado' : 'riesgo bajo'
+  const levelText = `riesgo ${riskShortLabel(level).toLowerCase()}`
   marker.setAttribute('role', 'img')
   marker.setAttribute('aria-label', `Estación ${name}: ${levelText} de helada`)
   marker.title = `${name} · ${levelText}`
   const label = document.createElement('span')
   label.className = 'station-marker-label'
-  label.textContent = level === 'BAJO' ? name : `${name} · ${level === 'ALTO' ? '▲ ALTO' : '● MOD.'}`
+  label.textContent = level === 'BAJO' ? name : `${name} · ${riskSymbol(level)} ${riskShortLabel(level).toUpperCase()}`
   marker.append(label)
   return L.divIcon({
     className: 'weather-station-icon',
@@ -486,14 +495,8 @@ function riskAt(
     ? null
     : point.tmin_c + district.delta_termico_c + scenarioOffset(district, index, scenario)
   const probability = point?.prob_helada_pct
-  if ((probability !== null && probability !== undefined && probability >= 50) || (temperature !== null && temperature <= -2)) {
-    return 'ALTO'
-  }
-  if ((probability !== null && probability !== undefined && probability >= 25) || (temperature !== null && temperature <= 0)) {
-    return 'MODERADO'
-  }
-  if (probability === null || probability === undefined) return district.nivel_riesgo_actual
-  return 'BAJO'
+  if ((probability === null || probability === undefined) && temperature === null) return district.nivel_riesgo_actual
+  return frostRiskLevel(probability, temperature)
 }
 
 function colorForDistrict(variable: WeatherVariable, value: number | null) {
@@ -1039,7 +1042,7 @@ export default function Mapa() {
   }, [geoData, search])
 
   const riskCounts = useMemo<RiskCounts>(() => {
-    const counts: RiskCounts = { ALTO: 0, MODERADO: 0, BAJO: 0 }
+    const counts: RiskCounts = emptyRiskCounts()
     for (const district of data?.distritos_riesgo ?? []) counts[riskAt(district, data?.estaciones ?? [], timelineIndex, scenario)] += 1
     return counts
   }, [data, scenario, timelineIndex])
@@ -1350,11 +1353,18 @@ export default function Mapa() {
         <div className="flex max-w-full gap-1 overflow-x-auto rounded-full border border-white/10 bg-slate-950/90 p-1 text-[11px] shadow-xl backdrop-blur-md">
           {([
             ['TODOS', `Todos ${data.resumen_regional.total_distritos}`],
-            ['ALTO', `Alto ${riskCounts.ALTO}`],
-            ['MODERADO', `Moderado ${riskCounts.MODERADO}`],
-            ['BAJO', `Bajo ${riskCounts.BAJO}`],
+            ...RISK_LEVELS_DESC.map((level) => [level, `${riskSymbol(level)} ${riskShortLabel(level)} ${riskCounts[level]}`]),
           ] as Array<[RiskLevel, string]>).map(([level, label]) => (
-            <button key={level} type="button" onClick={() => setRiskFilter(level)} className={`whitespace-nowrap rounded-full px-3 py-1.5 font-semibold transition ${riskFilter === level ? 'bg-cyan-500 text-slate-950' : 'text-slate-400 hover:bg-white/[0.08]'}`}>{label}</button>
+            <button
+              key={level}
+              type="button"
+              aria-pressed={riskFilter === level}
+              onClick={() => setRiskFilter(level)}
+              style={level !== 'TODOS' && riskFilter !== level ? { color: riskMapColor(level) } : undefined}
+              className={`whitespace-nowrap rounded-full px-3 py-1.5 font-semibold transition ${riskFilter === level ? 'bg-cyan-500 text-slate-950' : 'text-slate-400 hover:bg-white/[0.08]'}`}
+            >
+              {label}
+            </button>
           ))}
         </div>
       </div>

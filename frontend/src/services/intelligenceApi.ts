@@ -1,3 +1,4 @@
+import type { RiskLevel } from "../lib/riskScale";
 import axios from "axios";
 
 const api = axios.create({
@@ -19,7 +20,7 @@ export interface HorizonteHelada {
   tmin_estimada_c: number;
   tmin_p10_c?: number | null;
   tmin_p90_c?: number | null;
-  nivel_riesgo: "BAJO" | "MODERADO" | "ALTO";
+  nivel_riesgo: RiskLevel;
   modelo: string;
 }
 
@@ -32,7 +33,7 @@ export interface PhenologyRisk {
   umbral_severo_lt50_c: number;
   temp_bulbo_humedo_c: number;
   tipo_helada: "SIN_HELADA" | "HELADA_BLANCA" | "HELADA_NEGRA";
-  nivel_riesgo_fenologico: "BAJO" | "MODERADO" | "ALTO" | "CRITICO";
+  nivel_riesgo_fenologico: RiskLevel;
   perdida_potencial_sin_accion_pct: number;
   perdida_indicativa?: boolean;
   cobertura_datos_pct?: number;
@@ -91,7 +92,7 @@ export interface PrediccionIntegralResponse {
   riesgo_campana: {
     campana_evaluada: string;
     probabilidad_perdida_pct: number;
-    nivel_riesgo: "BAJO" | "MODERADO" | "ALTO";
+    nivel_riesgo: RiskLevel;
     indicadores_fenologicos: {
       dias_helada_sep_abr: number;
       tmin_absoluta_c: number;
@@ -142,7 +143,7 @@ export interface MapStation {
   spi3: number | null;
   dias_secos_consecutivos: number;
   dias_helada_mes: number;
-  nivel_riesgo_actual: "BAJO" | "MODERADO" | "ALTO";
+  nivel_riesgo_actual: RiskLevel;
   probabilidad_helada_24h_pct: number;
   tmin_pronosticada_24h_c: number | null;
   serie_10d: MapTimeSeriesPoint[];
@@ -196,7 +197,7 @@ export interface MapDistrict {
   tmin_pronosticada_48h_c: number | null;
   probabilidad_helada_72h_pct: number;
   tmin_pronosticada_72h_c: number | null;
-  nivel_riesgo_actual: "BAJO" | "MODERADO" | "ALTO";
+  nivel_riesgo_actual: RiskLevel;
   sup_sembrada_prom_ha: number;
   pct_perdida_prom: number;
   prob_riesgo_campana: number;
@@ -229,6 +230,7 @@ export interface MapResponse {
   distritos_riesgo: MapDistrict[];
   timeline_steps: MapTimelineStep[];
   resumen_regional: {
+    distritos_critico?: number;
     distritos_alto: number;
     distritos_moderado: number;
     distritos_bajo: number;
@@ -279,7 +281,7 @@ export interface AlertItem {
   tmin_p90_c?: number | null;
   temp_bulbo_humedo_c?: number | null;
   tipo_helada?: "SIN_HELADA" | "HELADA_BLANCA" | "HELADA_NEGRA" | null;
-  nivel_riesgo: "BAJO" | "MODERADO" | "ALTO";
+  nivel_riesgo: RiskLevel;
   cap_severidad?: "Extreme" | "Severe" | "Moderate" | "Minor";
   cap_urgencia?: "Immediate" | "Expected" | "Future";
   cap_certeza?: "Observed" | "Likely" | "Possible" | "Unlikely";

@@ -277,3 +277,18 @@ def test_senamhi_worker_fails_fast_without_secrets(monkeypatch) -> None:
     monkeypatch.setattr(worker, "extract_with_playwright", lambda **_: called.append(True) or [])
     assert worker.main() == 1
     assert called == []  # no abre Chromium si faltan secretos
+
+
+def test_map_and_alert_levels_use_the_unified_scale_and_match_cap(engine_with_fake_nwp) -> None:
+    from app.services.risk_scale import NIVELES, cap_severity
+
+    client = TestClient(app)
+    mapa = client.get("/api/v1/mapa").json()
+    assert [n["nivel"] for n in mapa["escala_riesgo"]] == list(NIVELES)
+    assert {d["nivel_riesgo_actual"] for d in mapa["distritos_riesgo"]} <= set(NIVELES)
+    resumen = mapa["resumen_regional"]
+    assert sum(resumen[f"distritos_{n.lower()}"] for n in NIVELES) == resumen["total_distritos"]
+
+    for alerta in client.get("/api/v1/alertas").json()["alertas"]:
+        assert alerta["nivel_riesgo"] in NIVELES
+        assert alerta["cap_severidad"] == cap_severity(alerta["nivel_riesgo"])

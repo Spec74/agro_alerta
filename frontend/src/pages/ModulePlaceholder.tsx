@@ -33,7 +33,9 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import { isAxiosError } from 'axios'
 import { EmptyState, PageHeader, Panel, StatusBadge } from '../components/ui'
+import { SenamhiCsvImport } from '../components/SenamhiCsvImport'
 import {
   formatObservationSource,
   intelligenceApi,
@@ -1205,17 +1207,22 @@ function DatasetsWorkspace() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
   const [syncError, setSyncError] = useState(false)
+  // Clave de operador: solo en memoria durante la sesión; nunca se guarda.
+  const [operatorKey, setOperatorKey] = useState('')
 
   const cargarTodo = async () => {
     setLoading(true)
     setLoadError(false)
     try {
-      const [ds, st] = await Promise.all([intelligenceApi.getDatasets(), intelligenceApi.getSyncStatus()])
-      setDatasets(ds)
-      setSyncInfo(st)
-    } catch (cause) {
-      console.error('No se pudo cargar el catálogo de datasets.', cause)
-      setLoadError(true)
+      // Cada consulta se muestra aunque la otra falle (p. ej. estado de sincronización sin BD).
+      const [ds, st] = await Promise.allSettled([intelligenceApi.getDatasets(), intelligenceApi.getSyncStatus()])
+      if (ds.status === 'fulfilled') setDatasets(ds.value)
+      else {
+        console.error('No se pudo cargar el catálogo de datasets.', ds.reason)
+        setLoadError(true)
+      }
+      if (st.status === 'fulfilled') setSyncInfo(st.value)
+      else console.error('No se pudo consultar el estado de sincronización.', st.reason)
     } finally {
       setLoading(false)
     }
@@ -1226,11 +1233,16 @@ function DatasetsWorkspace() {
   }, [])
 
   const handleSyncNow = async () => {
+    if (!operatorKey.trim()) {
+      setSyncError(true)
+      setSyncMsg('Escribe la clave de operador (panel de importación) para sincronizar.')
+      return
+    }
     setSyncing(true)
     setSyncMsg(null)
     setSyncError(false)
     try {
-      const res = await intelligenceApi.triggerSync()
+      const res = await intelligenceApi.triggerSync(operatorKey)
       setSyncMsg(
         `Sincronización completada hasta ${res.fecha_cierre_sinoptico}: ${res.registros_procesados} registros validados (${(res.fuentes_utilizadas || []).join(', ') || 'al día'}).`,
       )
@@ -1238,7 +1250,11 @@ function DatasetsWorkspace() {
     } catch (cause) {
       console.error('Falló la sincronización de datasets.', cause)
       setSyncError(true)
-      setSyncMsg('No se pudo completar la sincronización remota en este momento.')
+      setSyncMsg(
+        isAxiosError(cause) && cause.response?.status === 401
+          ? 'Clave de operador incorrecta.'
+          : 'No se pudo completar la sincronización en este momento.',
+      )
     } finally {
       setSyncing(false)
     }
@@ -1266,15 +1282,15 @@ function DatasetsWorkspace() {
             <span className="dataset-stat-icon"><RefreshCw aria-hidden="true" className="h-5 w-5" /></span>
           </div>
           <p className="mt-1 text-lg font-bold text-primary">
-            {syncInfo?.hora_programada ?? '07:30 America/Lima'}
+            {syncInfo?.hora_programada ?? '—'}
           </p>
           <p className="mt-1 text-xs text-muted">
-            Próxima ejecución: {syncInfo?.proxima_ejecucion ?? 'Programada'}
+            Próxima ejecución: {syncInfo?.proxima_ejecucion ?? '—'}
           </p>
         </div>
         <div className="dataset-stat-card dataset-stat-card-2 rounded-panel border border-border bg-surface p-4 shadow-panel">
           <div className="flex items-start justify-between gap-3">
-            <p className="text-xs font-bold text-secondary">Fuentes oficiales integradas</p>
+            <p className="text-xs font-bold text-secondary">Fuentes de datos</p>
             <span className="dataset-stat-icon"><Layers aria-hidden="true" className="h-5 w-5" /></span>
           </div>
           <p className="mt-1 text-lg font-bold text-content">
@@ -1282,7 +1298,7 @@ function DatasetsWorkspace() {
               .map(formatObservationSource)
               .join(' · ') || 'Fuente por verificar'}
           </p>
-          <p className="mt-1 text-xs text-muted">Procedencia real por estación; la cobertura temporal se indica en la tabla.</p>
+          <p className="mt-1 text-xs text-muted">Procedencia por estación en la tabla. Open-Meteo calibrado solo cubre días sin dato oficial.</p>
         </div>
       </div>
 
@@ -1291,6 +1307,13 @@ function DatasetsWorkspace() {
           {syncMsg}
         </div>
       )}
+
+      <Panel
+        title="Importar datos oficiales de SENAMHI"
+        subtitle="El portal de SENAMHI exige verificación humana: descarga el CSV y súbelo aquí"
+      >
+        <SenamhiCsvImport operatorKey={operatorKey} onOperatorKeyChange={setOperatorKey} onImported={() => void cargarTodo()} />
+      </Panel>
 
       <Panel
         title="Catálogo de datasets validados"
@@ -1303,7 +1326,7 @@ function DatasetsWorkspace() {
             className="inline-flex items-center gap-2 rounded-control bg-primary px-3.5 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-60"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-            {syncing ? 'Sincronizando SENAMHI...' : 'Sincronizar ahora (SENAMHI / Open-Meteo)'}
+            {syncing ? 'Sincronizando…' : 'Sincronizar ahora'}
           </button>
         }
       >

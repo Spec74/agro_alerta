@@ -238,47 +238,6 @@ def test_map_rejects_invalid_crop_with_422() -> None:
     assert TestClient(app).get("/api/v1/mapa", params={"cultivo": "cebolla"}).status_code == 422
 
 
-# ---------------------------------------------------------------------------
-# 4. Ingesta SENAMHI (parser del worker Playwright)
-# ---------------------------------------------------------------------------
-def test_senamhi_parser_handles_latin1_sd_dashes_and_trace() -> None:
-    pytest.importorskip("bs4")
-    sys.path.insert(0, str(REPO_ROOT / "scripts"))
-    import senamhi_playwright_sync as worker
-
-    today = date.today()
-    d1, d2, d3 = (today - timedelta(days=i) for i in (3, 2, 1))
-    html = (
-        "<table><tr><th>Fecha</th><th>Temperatura Máxima</th><th>Temperatura Mínima</th>"
-        "<th>Humedad Relativa</th><th>Precipitación</th></tr>"
-        f"<tr><td>{d1:%d/%m/%Y}</td><td>21.4</td><td>-1.2</td><td>55</td><td>T</td></tr>"
-        f"<tr><td>{d2:%d/%m/%Y}</td><td>S/D</td><td>2.0</td><td>60</td><td>0.0</td></tr>"
-        f"<tr><td>{d3:%d/%m/%Y}</td><td>19.0</td><td>3.1</td><td>---</td><td>4,2</td></tr>"
-        "</table>"
-    ).encode("latin-1").decode("latin-1")
-    records = worker.parse_senamhi_html("664", html)
-    by_date = {r["fecha"]: r for r in records}
-    assert set(by_date) == {d1.isoformat(), d3.isoformat()}  # S/D en Tmax -> descartado por QC
-    assert by_date[d1.isoformat()]["pp_mm"] == 0.05            # traza "T"
-    assert by_date[d3.isoformat()]["hr_pct"] is None           # "---"
-    assert by_date[d3.isoformat()]["pp_mm"] == 4.2              # coma decimal
-    assert all(r["estacion_id"] == "000664" and r["fuente"] == "SENAMHI_REAL" for r in records)
-
-
-def test_senamhi_worker_fails_fast_without_secrets(monkeypatch) -> None:
-    pytest.importorskip("bs4")
-    sys.path.insert(0, str(REPO_ROOT / "scripts"))
-    import senamhi_playwright_sync as worker
-
-    monkeypatch.delenv("RAILWAY_BACKEND_URL", raising=False)
-    monkeypatch.delenv("SYNC_API_KEY", raising=False)
-    monkeypatch.setattr(sys, "argv", ["senamhi_playwright_sync.py"])
-    called = []
-    monkeypatch.setattr(worker, "extract_with_playwright", lambda **_: called.append(True) or [])
-    assert worker.main() == 1
-    assert called == []  # no abre Chromium si faltan secretos
-
-
 def test_map_and_alert_levels_use_the_unified_scale_and_match_cap(engine_with_fake_nwp) -> None:
     from app.services.risk_scale import NIVELES, cap_severity
 

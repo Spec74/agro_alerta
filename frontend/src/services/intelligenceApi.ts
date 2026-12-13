@@ -352,5 +352,39 @@ export const intelligenceApi = {
   getUrlExportarCsv: (estacionId: string) =>
     `${api.defaults.baseURL}/reportes/exportar?estacion_id=${estacionId}`,
   getSyncStatus: () => api.get("/sync-status").then((r) => r.data),
-  triggerSync: () => api.post("/sync").then((r) => r.data),
+  triggerSync: (operatorKey: string) =>
+    api.post("/sync", null, { headers: { "X-Sync-Key": operatorKey }, timeout: 600000 }).then((r) => r.data),
+  /** Vista previa (no guarda) de un CSV exportado del portal de estaciones de SENAMHI. */
+  previewSenamhiCsv: (csvText: string) =>
+    api
+      .post<SenamhiCsvImportResponse>("/ingest/senamhi-csv", csvText, {
+        params: { confirmar: false },
+        headers: { "Content-Type": "text/csv" },
+      })
+      .then((r) => r.data),
+  /** Guarda como SENAMHI_REAL las filas válidas del CSV (requiere la clave de operador). */
+  importSenamhiCsv: (csvText: string, operatorKey: string) =>
+    api
+      .post<SenamhiCsvImportResponse>("/ingest/senamhi-csv", csvText, {
+        params: { confirmar: true },
+        headers: { "Content-Type": "text/csv", "X-Sync-Key": operatorKey },
+      })
+      .then((r) => r.data),
 };
+
+export interface SenamhiCsvImportResponse {
+  modo: "VISTA_PREVIA" | "IMPORTADO";
+  formato: "CONVENCIONAL_DIARIA" | "EMA_HORARIA";
+  estacion_csv: { nombre?: string; codigo?: string; provincia?: string; distrito?: string; tipo?: string };
+  estacion_id: string;
+  regla_emparejamiento: string;
+  registros_validos: Array<{
+    fecha: string;
+    tmin_c: number;
+    tmax_c: number;
+    pp_mm: number;
+    hr_pct: number | null;
+  }>;
+  rechazados: Array<{ fecha: string; motivo: string }>;
+  resultado_ingesta: { registros_insertados: number; registros_actualizados: number } | null;
+}

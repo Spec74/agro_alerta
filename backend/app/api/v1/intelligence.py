@@ -1,8 +1,9 @@
 import hmac
-from datetime import date
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -10,6 +11,7 @@ from app.core.config import settings
 from app.services.agro_physics import CROP_CONFIG
 from app.services.ml_engine import ml_engine
 from app.services.risk_scale import scale_description
+from app.services.senamhi_csv import parse_senamhi_csv
 from app.services.weather_ingestion import (
     get_senamhi_diagnostics,
     get_sync_status,
@@ -223,3 +225,85 @@ def ingest_senamhi_batch_route(
         return ingest_senamhi_batch([record.model_dump() for record in payload.records])
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+MAX_CSV_BYTES = 2 * 1024 * 1024
+
+
+def _lima_today() -> date:
+    return datetime.now(ZoneInfo("America/Lima")).date()
+
+INGEST_WINDOW_DAYS = 29
+
+
+@router.post("/ingest/senamhi-csv")
+async def import_senamhi_csv(
+    request: Request,
+    confirmar: bool = Query(False, description="false = vista previa sin guardar; true = importar"),
+    sync_key: Optional[str] = Header(default=None, alias="X-Sync-Key"),
+):
+    """Importa un CSV exportado manualmente del portal de estaciones de SENAMHI.
+
+    Sin `confirmar` devuelve una vista previa (no escribe). Con `confirmar=true` exige la clave
+    de sincronización y guarda las filas válidas como SENAMHI_REAL (UPSERT idempotente).
+    """
+    body = await request.body()
+    if not body:
+        raise HTTPException(status_code=422, detail="El archivo está vacío.")
+    if len(body) > MAX_CSV_BYTES:
+        raise HTTPException(status_code=413, detail="El archivo supera 2 MB.")
+    try:
+        text = body.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = body.decode("latin-1")
+    try:
+        parsed = parse_senamhi_csv(text, ml_engine.estaciones)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if parsed["estacion_id"] is None:
+        meta = parsed["estacion_csv"]
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"La estación {meta.get('nombre', '?')} (código {meta.get('codigo', '?')}) "
+                "no corresponde a ninguna de las 5 estaciones de AgroAlerta."
+            ),
+        )
+
+    today = _lima_today()
+    earliest = today - timedelta(days=INGEST_WINDOW_DAYS)
+    in_window, rejected = [], list(parsed["rechazados"])
+    for record in parsed["registros_validos"]:
+        if earliest <= record["fecha"] <= today:
+            in_window.append(record)
+        else:
+            rejected.append(
+                {
+                    "fecha": record["fecha"].isoformat(),
+                    "motivo": f"Fuera de la ventana de importación ({earliest.isoformat()} a {today.isoformat()})",
+                }
+            )
+    rejected.sort(key=lambda item: item["fecha"])
+
+    result = None
+    if confirmar:
+        require_sync_key(sync_key)
+        if not in_window:
+            raise HTTPException(status_code=422, detail="No hay filas válidas para importar.")
+        try:
+            result = ingest_senamhi_batch(in_window)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    return {
+        "modo": "IMPORTADO" if confirmar else "VISTA_PREVIA",
+        "estacion_csv": parsed["estacion_csv"],
+        "formato": parsed["formato"],
+        "estacion_id": parsed["estacion_id"],
+        "regla_emparejamiento": parsed["regla_emparejamiento"],
+        "registros_validos": [
+            {**record, "fecha": record["fecha"].isoformat()} for record in in_window
+        ],
+        "rechazados": rejected,
+        "resultado_ingesta": result,
+    }

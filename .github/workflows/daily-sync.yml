@@ -1,3 +1,6 @@
+# Sincronizacion diaria: el backend completa los dias sin dato oficial con Open-Meteo calibrado
+# (Quantile Mapping) y aplica el control OMM-488. Los datos oficiales de SENAMHI se cargan
+# importando el CSV del portal (Datasets > Importar), porque el portal exige verificacion humana.
 name: Daily agroclimatic sync
 
 on:
@@ -8,7 +11,7 @@ on:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 12
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -27,26 +30,7 @@ jobs:
           esac
           exit $missing
 
-      - name: Setup Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install Playwright worker dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install playwright httpx beautifulsoup4
-          python -m playwright install --with-deps chromium
-
-      - name: Extract SENAMHI official observations (Playwright Headless)
-        continue-on-error: true
-        env:
-          RAILWAY_BACKEND_URL: ${{ secrets.RAILWAY_BACKEND_URL || secrets.BACKEND_URL }}
-          SYNC_API_KEY: ${{ secrets.SYNC_API_KEY }}
-        run: |
-          python scripts/senamhi_playwright_sync.py --lookback-days 29
-
-      - name: Trigger Railway calibrated fallback & QC sync
+      - name: Run backend sync (Open-Meteo calibrated fallback + OMM-488 QC)
         env:
           RAILWAY_BACKEND_URL: ${{ secrets.RAILWAY_BACKEND_URL || secrets.BACKEND_URL }}
           SYNC_API_KEY: ${{ secrets.SYNC_API_KEY }}

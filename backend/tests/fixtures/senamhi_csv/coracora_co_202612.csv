@@ -1,0 +1,19 @@
+﻿Fuente: SENAMHI / DRD * Datos sin control de calidad. * El uso de estos datos será de entera responsabilidad del usuario.,Leyenda: * S/D = Sin Datos. * T = Trazas (Precipitación < 0.1 mm/día).
+Estación : CORACORA
+Departamento :,AYACUCHO,Provincia :,PARINACOCHAS,Distrito :,CORACORA
+Latitud :,15°0'43'',Longitud :,73°46'46.01'',Altitud :,3149 msnm.
+Tipo :,CO - Meteorológica,Código :,000743
+AÑO / MES / DÍA,TEMPERATURA (°C),HUMEDAD RELATIVA (%),PRECIPITACIÓN (mm/día)
+MAX,MIN,TOTAL
+2026-12-01,22.8,8.4,59.8,0.0
+2026-12-02,S/D,8.2,S/D,S/D
+2026-12-03,22.2,7.6,70.8,0.0
+2026-12-04,S/D,7.6,57.8,0.0
+2026-12-05,21.6,9.6,67.1,0.0
+2026-12-06,22,6.8,65.6,0.0
+2026-12-07,22.8,7.6,60.0,0.0
+2026-12-08,24.8,7.2,55.8,0.0
+2026-12-09,23.2,5.6,50.7,0.0
+2026-12-10,25,5.2,55.6,0.0
+2026-12-11,24,8,56.9,0.0
+2026-12-12,25,7.8,60.7,0.0

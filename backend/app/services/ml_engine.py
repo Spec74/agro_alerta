@@ -1100,9 +1100,23 @@ class AgroIntelligenceEngine:
                 str(station_id): rows.sort_values("fecha").iloc[-1]
                 for station_id, rows in valid_observations.groupby("estacion_id")
             }
+            # Último dato OFICIAL de SENAMHI (real o histórico) por estación, para que el
+            # usuario sepa qué tan reciente es la fuente oficial frente al respaldo calibrado.
+            official = valid_observations[
+                valid_observations.get("fuente", pd.Series(dtype=str)).astype(str).str.startswith("SENAMHI")
+            ] if "fuente" in valid_observations.columns else pd.DataFrame()
+            latest_official_dates = (
+                {
+                    str(station_id): rows["fecha"].max().strftime("%Y-%m-%d")
+                    for station_id, rows in official.groupby("estacion_id")
+                }
+                if not official.empty
+                else {}
+            )
         else:
             valid_observations = pd.DataFrame()
             latest_observations = {}
+            latest_official_dates = {}
 
         latest_date = (
             valid_observations["fecha"].max().date()
@@ -1279,6 +1293,10 @@ class AgroIntelligenceEngine:
                 "lon": _safe_round(station.get("lon"), 6, None),
                 "altitud_msnm": _safe_int(station.get("altitud"), 0),
                 "fecha_obs": observation["fecha"].strftime("%Y-%m-%d") if observation is not None else None,
+                "fuente_obs": (
+                    str(observation.get("fuente")) if observation is not None and observation.get("fuente") else None
+                ),
+                "fecha_ultimo_dato_senamhi": latest_official_dates.get(station_id),
                 "tmin_actual_c": tmin,
                 "tmax_actual_c": tmax,
                 "amplitud_termica_c": amplitude,

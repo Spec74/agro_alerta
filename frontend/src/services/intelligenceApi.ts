@@ -139,6 +139,10 @@ export interface MapStation {
   altitud: number;
   altitud_msnm: number;
   fecha_obs: string | null;
+  /** Fuente de la última observación (SENAMHI_REAL, OPEN_METEO_CALIBRATED…). */
+  fuente_obs?: string | null;
+  /** Fecha del último dato oficial de SENAMHI (real o histórico). */
+  fecha_ultimo_dato_senamhi?: string | null;
   tmin_actual_c: number | null;
   tmax_actual_c: number | null;
   amplitud_termica_c: number | null;

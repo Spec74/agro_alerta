@@ -326,3 +326,11 @@ def test_campaign_risk_is_scored_by_the_model_not_a_default() -> None:
     ).json()
     assert pred["riesgo_campana"]["datos_dra_disponibles"] is True
     assert pred["riesgo_campana"]["probabilidad_perdida_pct"] != 32.0
+
+
+def test_map_stations_expose_source_and_official_senamhi_date(engine_with_fake_nwp) -> None:
+    stations = TestClient(app).get("/api/v1/mapa").json()["estaciones"]
+    for station in stations:
+        assert "fuente_obs" in station and "fecha_ultimo_dato_senamhi" in station
+        if station["fecha_ultimo_dato_senamhi"] and station["fecha_obs"]:
+            assert station["fecha_ultimo_dato_senamhi"] <= station["fecha_obs"]

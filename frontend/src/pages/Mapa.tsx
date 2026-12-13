@@ -44,6 +44,7 @@ import {
   YAxis,
 } from 'recharts'
 import {
+  formatObservationSource,
   intelligenceApi,
   type MapDistrict,
   type MapResponse,
@@ -427,6 +428,50 @@ function WeatherRasterLayer({
   }, [bounds, collection, enabled, map, samples, variable])
 
   return null
+}
+
+const SENAMHI_PORTAL_URL = 'https://www.senamhi.gob.pe/mapas/mapa-estaciones-2/'
+
+/** Días transcurridos desde una fecha AAAA-MM-DD (hora de Lima). */
+function ageInDays(isoDate: string | null | undefined, now: number): number | null {
+  if (!isoDate) return null
+  const then = new Date(`${isoDate}T12:00:00-05:00`).getTime()
+  return Number.isFinite(then) ? Math.max(0, Math.floor((now - then) / 86_400_000)) : null
+}
+
+/** Procedencia del dato y vigencia de la fuente oficial, con enlace al portal de SENAMHI. */
+function OfficialSourceNote({ station }: { station: MapStation }) {
+  const [now] = useState(() => Date.now())
+  const officialAge = ageInDays(station.fecha_ultimo_dato_senamhi, now)
+  const officialStale = officialAge === null || officialAge > 3
+  return (
+    <div className="map-drawer-note space-y-1">
+      <p>
+        Última observación: <strong>{station.fecha_obs ?? 'sin datos'}</strong>
+        {station.fuente_obs ? ` · ${formatObservationSource(station.fuente_obs)}` : ''}
+      </p>
+      <p className={officialStale ? 'text-amber-300' : undefined}>
+        Último dato oficial SENAMHI: <strong>{station.fecha_ultimo_dato_senamhi ?? 'sin registros'}</strong>
+        {officialAge !== null ? ` (hace ${officialAge} ${officialAge === 1 ? 'día' : 'días'})` : ''}
+      </p>
+      {officialStale && (
+        <p>
+          Para actualizarlo, importa el CSV de esta estación en{' '}
+          <Link to="/datasets" className="font-semibold text-cyan-300 hover:underline">Datasets</Link>.
+        </p>
+      )}
+      <a
+        href={SENAMHI_PORTAL_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1 font-semibold text-cyan-300 hover:underline"
+      >
+        Ver estación {station.estacion_id} en el portal de SENAMHI
+        <span aria-hidden="true">↗</span>
+        <span className="sr-only">(se abre en una pestaña nueva)</span>
+      </a>
+    </div>
+  )
 }
 
 function stationIcon(level: MapStation['nivel_riesgo_actual'], name: string) {
@@ -850,7 +895,7 @@ function StationDrawer({ station, onClose }: { station: MapStation; onClose: () 
         <Metric label="SPI-3" value={station.spi3} unit="" tone="drought" />
         <Metric label="Días secos" value={station.dias_secos_consecutivos} unit="d" tone="risk" />
       </div>
-      <p className="map-drawer-note">Última observación válida: {station.fecha_obs ?? 'Sin observaciones'}</p>
+      <OfficialSourceNote station={station} />
       <h3 className="map-drawer-section-title"><Snowflake aria-hidden="true" /> Pronóstico de heladas (Conformal P10–P90)</h3>
       <div className="space-y-2">
         {(['+1d', '+2d', '+3d'] as const).map((horizon) => {

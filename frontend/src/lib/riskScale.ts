@@ -70,6 +70,14 @@ export function frostRiskLevel(probabilityPct: number | null | undefined, tminC:
   return 'BAJO'
 }
 
+/** Riesgo de pérdida de campaña (probabilidad histórica %), mismos cortes que el backend. */
+export function campaignRiskLevel(probabilityPct: number): RiskLevel {
+  if (probabilityPct >= 75) return 'CRITICO'
+  if (probabilityPct >= 55) return 'ALTO'
+  if (probabilityPct >= 35) return 'MODERADO'
+  return 'BAJO'
+}
+
 export function emptyRiskCounts(): Record<RiskLevel, number> {
   return { CRITICO: 0, ALTO: 0, MODERADO: 0, BAJO: 0 }
 }

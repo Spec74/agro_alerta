@@ -15,11 +15,11 @@ jobs:
 
       - name: Validate required secrets
         env:
-          RAILWAY_BACKEND_URL: ${{ secrets.RAILWAY_BACKEND_URL }}
+          RAILWAY_BACKEND_URL: ${{ secrets.RAILWAY_BACKEND_URL || secrets.BACKEND_URL }}
           SYNC_API_KEY: ${{ secrets.SYNC_API_KEY }}
         run: |
           missing=0
-          if [ -z "$RAILWAY_BACKEND_URL" ]; then echo "::error::Missing GitHub secret RAILWAY_BACKEND_URL"; missing=1; fi
+          if [ -z "$RAILWAY_BACKEND_URL" ]; then echo "::error::Missing GitHub secret RAILWAY_BACKEND_URL (or BACKEND_URL)"; missing=1; fi
           if [ -z "$SYNC_API_KEY" ]; then echo "::error::Missing GitHub secret SYNC_API_KEY"; missing=1; fi
           case "$RAILWAY_BACKEND_URL" in
             http://*|https://*) ;;
@@ -41,18 +41,18 @@ jobs:
       - name: Extract SENAMHI official observations (Playwright Headless)
         continue-on-error: true
         env:
-          RAILWAY_BACKEND_URL: ${{ secrets.RAILWAY_BACKEND_URL }}
+          RAILWAY_BACKEND_URL: ${{ secrets.RAILWAY_BACKEND_URL || secrets.BACKEND_URL }}
           SYNC_API_KEY: ${{ secrets.SYNC_API_KEY }}
         run: |
           python scripts/senamhi_playwright_sync.py --lookback-days 29
 
       - name: Trigger Railway calibrated fallback & QC sync
         env:
-          RAILWAY_BACKEND_URL: ${{ secrets.RAILWAY_BACKEND_URL }}
+          RAILWAY_BACKEND_URL: ${{ secrets.RAILWAY_BACKEND_URL || secrets.BACKEND_URL }}
           SYNC_API_KEY: ${{ secrets.SYNC_API_KEY }}
         run: |
           if [ -z "$RAILWAY_BACKEND_URL" ]; then
-            echo "Missing GitHub secret RAILWAY_BACKEND_URL" >&2
+            echo "Missing GitHub secret RAILWAY_BACKEND_URL (or BACKEND_URL)" >&2
             exit 1
           fi
           if [ -z "$SYNC_API_KEY" ]; then

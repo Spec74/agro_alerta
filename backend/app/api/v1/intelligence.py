@@ -114,13 +114,16 @@ def get_prediccion(
     tmin_simulada: Optional[float] = Query(None),
     hr_simulada: Optional[float] = Query(None),
 ):
-    return ml_engine.predecir_integral(
-        distrito=distrito,
-        provincia=provincia,
-        cultivo=cultivo,
-        tmin_simulada=tmin_simulada,
-        hr_simulada=hr_simulada,
-    )
+    try:
+        return ml_engine.predecir_integral(
+            distrito=distrito,
+            provincia=provincia,
+            cultivo=cultivo,
+            tmin_simulada=tmin_simulada,
+            hr_simulada=hr_simulada,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @router.get("/prediccion/heladas")

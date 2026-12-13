@@ -44,6 +44,7 @@ import {
 } from '../services/intelligenceApi'
 import {
   RISK_LEVELS_DESC,
+  campaignRiskLevel,
   compareRiskDesc,
   emptyRiskCounts,
   isRiskLevel,
@@ -508,15 +509,7 @@ function MapWorkspace() {
                   </td>
                   <td className="px-3 py-2.5 text-right tabular-nums text-secondary">{d.pct_perdida_prom}%</td>
                   <td className="px-3 py-2.5 text-right">
-                    <StatusBadge
-                      status={
-                        d.prob_riesgo_campana >= 0.55
-                          ? 'danger'
-                          : d.prob_riesgo_campana >= 0.35
-                            ? 'watch'
-                            : 'success'
-                      }
-                    >
+                    <StatusBadge status={riskTone(campaignRiskLevel(d.prob_riesgo_campana * 100))}>
                       {(d.prob_riesgo_campana * 100).toFixed(1)}%
                     </StatusBadge>
                   </td>
@@ -1102,13 +1095,21 @@ function PredictiveWorkspace() {
                 <div>
                   <p className="text-xs font-semibold uppercase text-secondary">Probabilidad de siniestro agrícola</p>
                   <p className="mt-2 text-3xl font-bold tabular-nums text-content">
-                    {pred.riesgo_campana.probabilidad_perdida_pct}%
+                    {pred.riesgo_campana.probabilidad_perdida_pct === null
+                      ? 'Sin dato'
+                      : `${pred.riesgo_campana.probabilidad_perdida_pct}%`}
                   </p>
                 </div>
                 <div className="mt-3">
-                  <StatusBadge status={riskToBadgeStatus(pred.riesgo_campana.nivel_riesgo)}>
-                    Riesgo de campaña {pred.riesgo_campana.nivel_riesgo}
-                  </StatusBadge>
+                  {pred.riesgo_campana.nivel_riesgo ? (
+                    <StatusBadge status={riskToBadgeStatus(pred.riesgo_campana.nivel_riesgo)}>
+                      Riesgo de campaña {riskLabel(pred.riesgo_campana.nivel_riesgo)}
+                    </StatusBadge>
+                  ) : (
+                    <p className="text-xs text-secondary">
+                      La DRA Ayacucho no registra campañas para este distrito; no se estima la pérdida.
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -1428,7 +1429,9 @@ function RecommendationsWorkspace() {
               </div>
               <div>
                 <span className="text-secondary">Riesgo campaña</span>
-                <span className="font-semibold text-content">{pred.riesgo_campana.probabilidad_perdida_pct}%</span>
+                <span className="font-semibold text-content">
+                  {pred.riesgo_campana.probabilidad_perdida_pct === null ? 'Sin datos DRA' : `${pred.riesgo_campana.probabilidad_perdida_pct}%`}
+                </span>
               </div>
             </div>
           )}

@@ -292,3 +292,16 @@ def test_map_and_alert_levels_use_the_unified_scale_and_match_cap(engine_with_fa
     for alerta in client.get("/api/v1/alertas").json()["alertas"]:
         assert alerta["nivel_riesgo"] in NIVELES
         assert alerta["cap_severidad"] == cap_severity(alerta["nivel_riesgo"])
+
+
+def test_integral_prediction_never_substitutes_another_district(engine_with_fake_nwp) -> None:
+    client = TestClient(app)
+    # Distrito oficial sin registros DRA: debe usar su propia estación cercana y no inventar el riesgo.
+    sin_dra = client.get("/api/v1/prediccion/integral", params={"distrito": "SIVIA", "provincia": "HUANTA"})
+    if sin_dra.status_code == 200:
+        body = sin_dra.json()
+        assert body["riesgo_campana"]["probabilidad_perdida_pct"] is None
+        assert body["riesgo_campana"]["datos_dra_disponibles"] is False
+    else:
+        assert sin_dra.status_code == 404
+    assert client.get("/api/v1/prediccion/integral", params={"distrito": "NO EXISTE"}).status_code == 404

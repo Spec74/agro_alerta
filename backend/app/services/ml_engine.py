@@ -1853,6 +1853,54 @@ class AgroIntelligenceEngine:
             },
         }
 
+    def _district_without_dra(self, distrito: str, provincia: Optional[str]) -> Optional[Dict[str, Any]]:
+        """Distrito oficial sin registros DRA: centroide del catálogo y estación más cercana."""
+        target = _normalize_admin_name(distrito)
+        target_prov = _normalize_admin_name(provincia) if provincia else None
+        candidates: list[Dict[str, Any]] = []
+        centroids_path = ARTIFACTS_DIR / "ayacucho_distrito_centroids.json"
+        if centroids_path.exists():
+            with centroids_path.open("r", encoding="utf-8") as file:
+                candidates.extend(json.load(file))
+        topography = getattr(self, "topografia", pd.DataFrame())
+        if not topography.empty:
+            for _, row in topography[topography["tipo_entidad"] == "DISTRITO"].iterrows():
+                candidates.append(
+                    {
+                        "distrito_norm": row.get("nombre"),
+                        "provincia_norm": None,
+                        "centroide_lat": row.get("lat"),
+                        "centroide_lon": row.get("lon"),
+                    }
+                )
+        for candidate in candidates:
+            if _normalize_admin_name(candidate.get("distrito_norm")) != target:
+                continue
+            if target_prov and candidate.get("provincia_norm") and (
+                _normalize_admin_name(candidate["provincia_norm"]) != target_prov
+            ):
+                continue
+            lat = _safe_float(candidate.get("centroide_lat"), None)
+            lon = _safe_float(candidate.get("centroide_lon"), None)
+            if lat is None or lon is None:
+                continue
+            nearest = min(
+                (
+                    (_haversine_km(lat, lon, float(st["lat"]), float(st["lon"])), st["estacion_id"])
+                    for _, st in self.estaciones.iterrows()
+                ),
+                default=None,
+            )
+            if nearest is None:
+                return None
+            return {
+                "estacion_id": nearest[1],
+                "distrito_norm": target,
+                "provincia_norm": candidate.get("provincia_norm") or (target_prov or ""),
+                "prob_riesgo_campana": None,
+            }
+        return None
+
     def predecir_integral(
         self,
         distrito: str,
@@ -1869,9 +1917,14 @@ class AgroIntelligenceEngine:
                 match = match_prov
 
         if match.empty:
-            match = self.riesgo_distrital.iloc[[0]]
-
-        d_row = match.iloc[0]
+            # Sin registros DRA: NO se sustituye por otro distrito. Se usa la estación más
+            # cercana al distrito real (catálogo de centroides / DEM) y el riesgo de campaña
+            # queda explícitamente sin dato.
+            d_row = self._district_without_dra(dist_clean, provincia)
+            if d_row is None:
+                raise ValueError(f"Distrito no encontrado en Ayacucho: {distrito!r}")
+        else:
+            d_row = match.iloc[0]
         eid = str(d_row["estacion_id"]).zfill(6)
         est = self._get_station_row(eid)
         eid = est["estacion_id"]
@@ -1884,9 +1937,9 @@ class AgroIntelligenceEngine:
         fecha_base = fecha_max.strftime("%Y-%m-%d") if pd.notna(fecha_max) else "2026-01-01"
 
         pronostico = self._predict_horizons(eid, tmin_simulada, hr_simulada)
-        prob_campana = _safe_float(d_row.get("prob_riesgo_campana"), 0.32)
-        prob_camp_pct = round(prob_campana * 100.0, 1)
-        nivel_camp = campaign_risk_level(prob_camp_pct)
+        prob_campana = _safe_float(d_row.get("prob_riesgo_campana"), None)
+        prob_camp_pct = round(prob_campana * 100.0, 1) if prob_campana is not None else None
+        nivel_camp = campaign_risk_level(prob_camp_pct) if prob_camp_pct is not None else None
 
         idx_est = self.indices[self.indices["estacion_id"] == eid]
         dias_helada_camp = _safe_int(idx_est["dias_helada_0c"].tail(8).sum(), 4) if not idx_est.empty else 4
@@ -1995,6 +2048,7 @@ class AgroIntelligenceEngine:
                 "campana_evaluada": "Campaña vigente (2026-2027 · Sep-Abr)",
                 "probabilidad_perdida_pct": prob_camp_pct,
                 "nivel_riesgo": nivel_camp,
+                "datos_dra_disponibles": prob_camp_pct is not None,
                 "indicadores_fenologicos": {
                     "dias_helada_sep_abr": dias_helada_camp,
                     "tmin_absoluta_c": tmin_abs,

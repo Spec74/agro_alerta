@@ -4,7 +4,8 @@ Es la única fuente de verdad para los niveles de riesgo de helada que ven los u
 los resúmenes regionales y las alertas CAP. Cada nivel tiene un color de estado del
 espectro verde → amarillo → naranja → rojo (ISO 22324) y una severidad CAP equivalente,
 de modo que el color del mapa, la etiqueta del panel y el `severity` del XML CAP
-nunca se contradigan.
+nunca se contradigan. `nivel_aviso` (1-4) sigue la numeración de los avisos de SENAMHI
+(blanco/amarillo/naranja/rojo); SENAMHI usa blanco donde ISO 22324 y Meteoalarm usan verde.
 
 Umbrales de helada (probabilidad conformal de Tmin ≤ 0 °C y Tmin pronosticada):
     CRITICO  : prob ≥ 75 %  o  Tmin ≤ -4 °C   -> rojo     -> CAP Extreme
@@ -21,6 +22,8 @@ NIVELES: tuple[str, ...] = ("BAJO", "MODERADO", "ALTO", "CRITICO")
 
 RISK_SCALE: dict[str, dict[str, Any]] = {
     "BAJO": {
+        "nivel_aviso": 1,
+        "equivalente_senamhi": "Nivel 1 · sin aviso (blanco SENAMHI)",
         "orden": 0,
         "etiqueta": "Bajo",
         "color_iso22324": "verde",
@@ -29,6 +32,8 @@ RISK_SCALE: dict[str, dict[str, Any]] = {
         "accion": "Vigilancia normal.",
     },
     "MODERADO": {
+        "nivel_aviso": 2,
+        "equivalente_senamhi": "Nivel 2 · aviso amarillo SENAMHI",
         "orden": 1,
         "etiqueta": "Moderado",
         "color_iso22324": "amarillo",
@@ -37,6 +42,8 @@ RISK_SCALE: dict[str, dict[str, Any]] = {
         "accion": "Esté atento: prepare las medidas de protección.",
     },
     "ALTO": {
+        "nivel_aviso": 3,
+        "equivalente_senamhi": "Nivel 3 · aviso naranja SENAMHI",
         "orden": 2,
         "etiqueta": "Alto",
         "color_iso22324": "naranja",
@@ -45,6 +52,8 @@ RISK_SCALE: dict[str, dict[str, Any]] = {
         "accion": "Prepárese: aplique la protección antes del anochecer.",
     },
     "CRITICO": {
+        "nivel_aviso": 4,
+        "equivalente_senamhi": "Nivel 4 · aviso rojo SENAMHI",
         "orden": 3,
         "etiqueta": "Crítico",
         "color_iso22324": "rojo",

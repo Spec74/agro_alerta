@@ -27,6 +27,7 @@ import {
   GeoJSON,
   MapContainer,
   Marker,
+  ScaleControl,
   TileLayer,
   useMap,
   useMapEvents,
@@ -98,11 +99,13 @@ const basemaps: Record<Basemap, { label: string; url: string; attribution: strin
     attribution: '&copy; OpenStreetMap contributors',
     maxZoom: 19,
   },
+  // CARTO exige API key desde 2025 (marca "API KEY REQUIRED"); Esri Canvas no requiere clave.
   dark: {
-    label: 'CartoDB Dark Matter',
-    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
-    maxZoom: 19,
+    label: 'Esri Dark Gray Canvas',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    referenceUrl: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri — Esri, HERE, Garmin, &copy; OpenStreetMap contributors',
+    maxZoom: 16,
   },
   topographic: {
     label: 'Relieve topográfico',
@@ -657,7 +660,7 @@ function CheckControl({
   label: string
 }) {
   return (
-    <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700">
+    <label className="flex cursor-pointer items-center gap-2 text-xs text-[color:var(--map-text)]">
       <input
         type="checkbox"
         checked={checked}
@@ -921,7 +924,7 @@ export default function Mapa() {
   const [basemap, setBasemap] = useState<Basemap>(theme)
   const [timelineIndex, setTimelineIndex] = useState(OBSERVED_INDEX)
   const [playing, setPlaying] = useState(false)
-  const [controlsOpen, setControlsOpen] = useState(() => !window.matchMedia('(max-width: 640px)').matches)
+  const [controlsOpen, setControlsOpen] = useState(() => !window.matchMedia('(max-width: 1100px)').matches)
   const [fieldEnabled, setFieldEnabled] = useState(true)
   const [districtsVisible, setDistrictsVisible] = useState(true)
   const [stationsVisible, setStationsVisible] = useState(true)
@@ -1138,11 +1141,8 @@ export default function Mapa() {
   const formattedDate = currentDate
     ? new Intl.DateTimeFormat('es-PE', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'America/Lima' }).format(new Date(`${currentDate}T12:00:00`))
     : 'Fecha sin dato'
-  const mapAttribution = basemap === 'light' || basemap === 'dark'
-    ? 'OpenStreetMap contributors'
-    : basemap === 'topographic'
-      ? 'OpenStreetMap · OpenTopoMap'
-      : 'Esri · Maxar'
+  // Atribución exigida por cada proveedor (texto plano del campo `attribution`).
+  const mapAttribution = basemaps[basemap].attribution.replace(/&copy;/g, '©')
   const quickSteps = [
     { index: 0, label: '-6d' },
     { index: 3, label: '-3d' },
@@ -1167,6 +1167,8 @@ export default function Mapa() {
         .map-control-button + .map-control-button { border-left: 1px solid var(--map-border); }
         .map-control-button:hover { background: var(--bg-elevated); }
         .weather-map-root .leaflet-control-attribution { bottom: 7rem; }
+        .weather-map-root .leaflet-control-scale { margin-bottom: 15rem; margin-right: .75rem; }
+        .weather-map-root .leaflet-control-scale-line { background: var(--map-panel); color: var(--map-text); border-color: var(--map-text); font-size: 11px; }
         @media (max-width: 640px) {
           .weather-controls-panel { max-height: 38vh; }
           .map-search-toolbar { top: 3.5rem; left: .75rem; right: .75rem; width: auto; }
@@ -1240,9 +1242,11 @@ export default function Mapa() {
         <MapCursor onChange={setCursor} />
         <MapViewport feature={selectedFeature} province={selectedProvince} collection={geoData} station={selectedStation} />
         <MapControls bounds={bounds} />
+        {/* Barra de escala métrica (buena práctica cartográfica, ISO 19117). */}
+        <ScaleControl position="bottomright" imperial={false} />
       </MapContainer>
 
-      <div className="absolute left-3 top-3 z-[1000] w-80 max-w-[calc(100vw-1.5rem)]">
+      <div className={`absolute left-3 top-3 w-80 max-w-[calc(100vw-1.5rem)] ${controlsOpen ? 'z-[1003]' : 'z-[1000]'}`}>
         {controlsOpen ? (
           <GlassPanel className="weather-controls-panel max-h-[calc(100vh-15rem)] overflow-y-auto p-4">
             <div className="mb-3 flex items-center justify-between">
@@ -1369,7 +1373,8 @@ export default function Mapa() {
         </div>
       </div>
 
-      <div className="absolute bottom-[9.5rem] left-3 z-[1000] flex flex-col gap-2">
+      {/* El HUD solo se muestra con el panel de control contraído: abierto, lo tapaba. */}
+      <div className={`absolute bottom-[9.5rem] left-3 z-[1000] flex-col gap-2 ${controlsOpen ? 'hidden' : 'flex'}`}>
         <GlassPanel className="min-w-48 px-3 py-2">
           <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-cyan-300"><Crosshair className="h-3 w-3" /> Telemetría HUD</p>
           <p className="mt-1 font-mono text-[11px] tabular-nums text-slate-200">{cursor ? `Lat ${cursor.lat.toFixed(4)} · Lon ${cursor.lon.toFixed(4)}` : 'Mueva el cursor sobre el mapa'}</p>
@@ -1388,7 +1393,7 @@ export default function Mapa() {
               {activeStep?.mae_c !== null && activeStep?.mae_c !== undefined && <span className="text-[11px] text-slate-400">±{numberFormat.format(activeStep.mae_c)} °C</span>}
             </div>
             <p className="mt-0.5 text-[11px] text-slate-400">{activeStep?.etiqueta} · {activeStep?.es_pronostico ? 'Modelo meteorológico' : 'Observación de estación · procedencia en Datasets'}</p>
-            <p className="mt-0.5 text-[11px] text-slate-400">Cartografía: {mapAttribution}</p>
+            <p className="mt-0.5 text-[11px] text-slate-400">Cartografía: {mapAttribution} · WGS 84 / Web Mercator (EPSG:3857)</p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
             <button type="button" onClick={() => setTimelineIndex(OBSERVED_INDEX)} className="hidden rounded-lg px-2 py-1.5 text-[11px] font-semibold text-slate-400 hover:bg-white/10 sm:inline-flex" title="Volver a Hoy"><TimerReset className="mr-1 h-3.5 w-3.5" />Hoy</button>

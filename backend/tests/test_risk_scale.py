@@ -43,3 +43,8 @@ def test_risk_scale_endpoint_publishes_the_scale() -> None:
     body = TestClient(app).get("/api/v1/escala-riesgo").json()
     assert [n["nivel"] for n in body["niveles"]] == list(NIVELES)
     assert all(n["color_hex"].startswith("#") for n in body["niveles"])
+
+
+def test_scale_maps_to_senamhi_warning_levels() -> None:
+    assert [RISK_SCALE[n]["nivel_aviso"] for n in NIVELES] == [1, 2, 3, 4]
+    assert "rojo SENAMHI" in RISK_SCALE["CRITICO"]["equivalente_senamhi"]

@@ -91,8 +91,9 @@ export interface PrediccionIntegralResponse {
   };
   riesgo_campana: {
     campana_evaluada: string;
-    probabilidad_perdida_pct: number;
-    nivel_riesgo: RiskLevel;
+    probabilidad_perdida_pct: number | null;
+    nivel_riesgo: RiskLevel | null;
+    datos_dra_disponibles?: boolean;
     indicadores_fenologicos: {
       dias_helada_sep_abr: number;
       tmin_absoluta_c: number;

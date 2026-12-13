@@ -2443,6 +2443,25 @@ select:focus-visible,
   white-space: nowrap;
 }
 
+/* Tema oscuro: las tarjetas de cultivo usaban los fondos claros del tema claro. */
+:root[data-theme='dark'] .crop-priority-card {
+  --crop-soft: color-mix(in srgb, var(--crop-accent, var(--tile-accent)) 16%, var(--bg-surface));
+}
+
+:root[data-theme='dark'] .crop-priority-card h3 {
+  color: var(--text-content);
+}
+
+:root[data-theme='dark'] .crop-priority-card p,
+:root[data-theme='dark'] .crop-priority-threshold span {
+  color: var(--text-secondary);
+}
+
+:root[data-theme='dark'] .crop-priority-threshold strong,
+:root[data-theme='dark'] .crop-priority-stage {
+  color: color-mix(in srgb, var(--crop-accent, var(--tile-accent)) 45%, #ffffff);
+}
+
 .crop-priority-stages-label {
   margin-bottom: -0.35rem;
   color: var(--text-muted);
@@ -2916,14 +2935,15 @@ select:focus-visible,
   }
 }
 
+/* El color de impresión (#111827) se fuerza en @media print; en pantalla sigue el tema. */
 .report-sheet {
-  color: #172033;
+  color: var(--text-content);
 }
 
 .report-sheet h3,
 .report-sheet h4,
 .report-sheet strong {
-  color: #172033;
+  color: var(--text-content);
 }
 
 @media (max-width: 760px) {

@@ -337,6 +337,18 @@ class AgroIntelligenceEngine:
     ) -> Dict[str, Any]:
         tmin_value = _safe_float(tmin, None)
         humidity = _safe_float(weather.get("humidity_pct"), None)
+        humidity_source = "OPEN_METEO_FORECAST" if humidity is not None else None
+        if (
+            humidity is None
+            and observations is not None
+            and not observations.empty
+            and "hr_pct" in observations.columns
+        ):
+            # Respaldo: HR media de las 3 últimas observaciones válidas de la estación.
+            recent_hr = pd.to_numeric(observations["hr_pct"], errors="coerce").dropna().tail(3)
+            if not recent_hr.empty:
+                humidity = float(np.clip(recent_hr.mean(), 1.0, 100.0))
+                humidity_source = "OBSERVACION_RECIENTE"
         altitude = _safe_float(altitude_m, None)
         wet_bulb = None
         frost_type = None
@@ -372,6 +384,7 @@ class AgroIntelligenceEngine:
             "tipo_helada": frost_type,
             "anomalia_topografica_cad_c": _safe_round(anomaly, 2, None),
             "fenologia": phenology,
+            "fuente_humedad_tw": humidity_source if wet_bulb is not None else None,
         }
 
     def _clean_obs_df(self, df: pd.DataFrame) -> pd.DataFrame:

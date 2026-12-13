@@ -7,6 +7,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core.config import settings
+from app.services.agro_physics import CROP_CONFIG
 from app.services.ml_engine import ml_engine
 from app.services.weather_ingestion import (
     get_senamhi_diagnostics,
@@ -37,6 +38,19 @@ class SenamhiBatchRecord(BaseModel):
 
 class SenamhiBatchPayload(BaseModel):
     records: list[SenamhiBatchRecord] = Field(min_length=1, max_length=5000)
+
+
+def _normalize_crop(cultivo: Optional[str]) -> Optional[str]:
+    """Normaliza el cultivo y responde 422 si no está en CROP_CONFIG (agro_physics)."""
+    if cultivo is None:
+        return None
+    key = cultivo.strip().lower()
+    if key not in CROP_CONFIG:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Cultivo no soportado: {cultivo!r}. Opciones: {sorted(CROP_CONFIG)}",
+        )
+    return key
 
 
 def require_sync_key(sync_key: Optional[str] = Header(default=None, alias="X-Sync-Key")) -> None:
@@ -74,8 +88,15 @@ def get_alertas_cap(formato: Literal["json", "xml"] = Query("json")):
 
 
 @router.get("/mapa")
-def get_mapa():
-    return ml_engine.get_datos_mapa()
+def get_mapa(
+    cultivo: Optional[str] = Query(None, description="papa, maiz, quinua, cebada o haba"),
+    fecha_siembra: Optional[date] = Query(None),
+):
+    cultivo = _normalize_crop(cultivo)
+    try:
+        return ml_engine.get_datos_mapa(cultivo=cultivo, fecha_siembra=fecha_siembra)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/prediccion/integral")
@@ -97,11 +118,16 @@ def get_prediccion(
 
 @router.get("/prediccion/heladas")
 def get_prediccion_heladas(
-    cultivo: Literal["papa", "maiz", "quinua", "cebada", "haba"] = Query("papa"),
+    cultivo: str = Query("papa", description="papa, maiz, quinua, cebada o haba"),
     fecha_siembra: Optional[date] = Query(None),
     estacion_id: Optional[str] = Query(None, pattern=r"^\d{1,16}$"),
 ):
-    response = ml_engine.get_datos_mapa(cultivo=cultivo, fecha_siembra=fecha_siembra)
+    cultivo = _normalize_crop(cultivo)
+    try:
+        response = ml_engine.get_datos_mapa(cultivo=cultivo, fecha_siembra=fecha_siembra)
+    except ValueError as exc:
+        # evaluate_phenological_risk / CROP_CONFIG rechazan cultivos no soportados.
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     if estacion_id is None:
         return response
 

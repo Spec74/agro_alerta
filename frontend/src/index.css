@@ -11,15 +11,15 @@
   --text-content: #1d2b20;
   --text-secondary: #46594a;
   --text-muted: #647568;
-  --text-subtle: #748678;
+  --text-subtle: #5c6c5f;
   --color-primary: #287a3e;
   --color-primary-hover: #206733;
   --color-primary-soft: #e7f4e9;
   --color-success: #21834d;
   --color-success-soft: #e8f6ed;
-  --color-watch: #ad6d11;
+  --color-watch: #8a5508;
   --color-watch-soft: #fff3dc;
-  --color-danger: #c34645;
+  --color-danger: #a83433;
   --color-danger-soft: #fdeeed;
   --accent-cyan: #287a3e;
   --accent-emerald: #21834d;
@@ -41,9 +41,9 @@
   --metric-green-soft: #e7f4e9;
   --metric-blue: #2876c5;
   --metric-blue-soft: #eaf3ff;
-  --metric-amber: #ad6d11;
+  --metric-amber: #8a5508;
   --metric-amber-soft: #fff3dc;
-  --metric-rose: #c34645;
+  --metric-rose: #a83433;
   --metric-rose-soft: #fdeeed;
   --metric-violet: #7452b7;
   --metric-violet-soft: #f1edfc;
@@ -54,7 +54,7 @@
   --map-panel: rgb(255 255 255 / 0.96);
   --map-border: #e2e6df;
   --map-text: #202820;
-  --map-muted: #737d73;
+  --map-muted: #5f695f;
   --font-display: 'Manrope', ui-sans-serif, system-ui, sans-serif;
   --font-sans: 'Manrope', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'Manrope', ui-sans-serif, system-ui, sans-serif;
@@ -70,7 +70,7 @@
   --text-content: #e8ece6;
   --text-secondary: #bdc6bb;
   --text-muted: #929d90;
-  --text-subtle: #6f7c6d;
+  --text-subtle: #8f9b8d;
   --color-primary: #a1b99d;
   --color-primary-hover: #b7cbb2;
   --color-primary-soft: #29372a;
@@ -164,8 +164,29 @@ select {
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
-select:focus-visible {
+select:focus-visible,
+[role='radio']:focus-visible,
+[tabindex]:focus-visible {
   @apply outline-none ring-2 ring-primary ring-offset-2 ring-offset-app;
+}
+
+/* WCAG 2.2 SC 2.4.1: enlace para saltar la navegación, visible solo con teclado. */
+.skip-link {
+  position: absolute;
+  left: 0.75rem;
+  top: -4rem;
+  z-index: 2000;
+  border-radius: 0.5rem;
+  background: var(--color-primary);
+  color: #fff;
+  padding: 0.5rem 0.875rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  transition: top 0.15s ease;
+}
+
+.skip-link:focus {
+  top: 0.75rem;
 }
 
 .tabular-nums,

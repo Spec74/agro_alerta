@@ -10,7 +10,15 @@ Ejecutar UNA vez desde la raíz del repositorio (rutas relativas):
 
 PRERREQUISITO: backend/app/data/ayacucho_distritos.geojson (polígonos de distritos).
 Dependencias (solo offline, no van al contenedor): numpy pandas scipy rasterio geopandas httpx pyarrow
-Procesa el mosaico por bloques para mantener acotado el uso de RAM.
+Procesa el mosaico por bloques para mantener acotado el uso de RAM (pico objetivo < 2.2 GB):
+- todo el cálculo opera en float32 y cada temporal se libera con `del` + `gc.collect()`;
+- la pendiente usa diferencias finitas centrales en float32 (np.gradient promueve a float64);
+- si la RAM libre al iniciar es < 2.5 GB, el mosaico se lee a mitad de resolución (~60 m).
+
+Catálogo distrital: el GeoJSON trae 124 polígonos (INEI), pero el sistema monitorea los
+116 distritos agrícolas del catálogo DRA (intelligence/artifacts/ayacucho_distrito_centroids.json).
+Los 8 restantes (VRAEM: Sivia, Llochegua, Canayre, Putis, Ayna, Santa Rosa, Unión Progreso,
+Río Magdalena) no tienen registros de campaña y se excluyen del parquet.
 
 CAD (versión implementada, sin área de captación D8):
     CAD = [ max(0, -TPI_2500 / S_2500) + 0.5 * max(0, -TPI_500 / S_500) ] * exp(-pendiente / 5°)
@@ -21,8 +29,10 @@ TPI: vecindario CUADRADO de lado 2R+1 píxeles (R = 500 m y 2500 m).
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import math
+import os
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -37,6 +47,7 @@ GEOJSON_PATH = DATA_DIR / "ayacucho_distritos.geojson"
 OUT_PARQUET = DATA_DIR / "ayacucho_topography_30m.parquet"
 OUT_CSV = DATA_DIR / "ayacucho_topography_30m.csv"
 OUT_META = DATA_DIR / "ayacucho_topography_30m.meta.json"
+CATALOGO_DISTRITOS = Path("intelligence/artifacts/ayacucho_distrito_centroids.json")
 
 BASE_URL = "https://copernicus-dem-30m.s3.amazonaws.com"
 R_MICRO_M = 500.0
@@ -45,7 +56,8 @@ TPI2500_SCALE_M = 100.0   # escala fija (no depende del tamaño del mosaico)
 TPI500_SCALE_M = 15.0
 SLOPE_SCALE_DEG = 5.0
 BUFFER_DEG = 0.05          # > R_MESO para evitar efecto de borde
-EXPECTED_DISTRITOS: int | None = 124    # Capa distrital INEI 2023 de Ayacucho
+EXPECTED_DISTRITOS: int | None = 116    # Catálogo agrícola DRA de Ayacucho (ver docstring)
+MIN_FREE_RAM_GB = 2.5      # por debajo de esto se procesa a ~60 m (factor 2)
 TOL_ALT_M = 30.0           # tolerancia DEM vs altitud oficial de estación
 DEFAULT_CHUNK_ROWS = 512
 DEFAULT_CHUNK_COLS = 1024
@@ -108,45 +120,139 @@ def download_tile(client, name: str) -> Path | None:
 # ---------------------------------------------------------------------------
 # Índices topográficos (solo NumPy/SciPy: se puede probar sin rasterio)
 # ---------------------------------------------------------------------------
+def available_ram_gb() -> float | None:
+    """RAM física libre en GB (psutil si existe; si no, /proc/meminfo o la API de Windows)."""
+    try:
+        import psutil
+
+        return psutil.virtual_memory().available / 2**30
+    except ImportError:
+        pass
+    try:
+        with open("/proc/meminfo", encoding="ascii") as fh:
+            for line in fh:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) / 2**20
+    except OSError:
+        pass
+    if os.name == "nt":
+        import ctypes
+
+        class _MemStatus(ctypes.Structure):
+            _fields_ = [
+                ("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+            ]
+
+        status = _MemStatus()
+        status.dwLength = ctypes.sizeof(_MemStatus)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            return status.ullAvailPhys / 2**30
+    return None
+
+
+def peak_ram_gb() -> float | None:
+    """Pico de memoria residente del proceso (si psutil está disponible)."""
+    try:
+        import psutil
+
+        info = psutil.Process().memory_info()
+        return getattr(info, "peak_wset", info.rss) / 2**30
+    except ImportError:
+        try:
+            import resource
+
+            return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2**20
+        except ImportError:
+            return None
+
+
 def masked_mean_filter(arr: np.ndarray, valid: np.ndarray, size: int) -> np.ndarray:
-    """Media móvil cuadrada que ignora píxeles sin dato."""
-    num = uniform_filter(np.where(valid, arr, 0.0).astype(np.float32), size=size, mode="nearest")
-    den = uniform_filter(valid.astype(np.float32), size=size, mode="nearest")
-    return np.where(den > 0.05, num / np.maximum(den, 1e-6), np.nan).astype(np.float32)
+    """Media móvil cuadrada (float32) que ignora píxeles sin dato."""
+    masked = np.where(valid, arr, np.float32(0.0)).astype(np.float32, copy=False)
+    num = uniform_filter(masked, size=size, mode="nearest")
+    del masked
+    weights = valid.astype(np.float32)
+    den = uniform_filter(weights, size=size, mode="nearest")
+    del weights
+    out = num
+    np.divide(num, np.maximum(den, np.float32(1e-6)), out=out)
+    out[den <= 0.05] = np.nan
+    del den
+    return out
+
+
+def slope_degrees_float32(z: np.ndarray, dx_m: float, dy_m: float) -> np.ndarray:
+    """Pendiente (grados) con diferencias finitas centrales en float32 (bordes unilaterales)."""
+    rows, cols = z.shape
+    gx = np.zeros((rows, cols), dtype=np.float32)
+    gy = np.zeros((rows, cols), dtype=np.float32)
+    if cols > 1:
+        np.subtract(z[:, 2:], z[:, :-2], out=gx[:, 1:-1])
+        gx[:, 1:-1] *= np.float32(0.5 / dx_m)
+        gx[:, 0] = (z[:, 1] - z[:, 0]) * np.float32(1.0 / dx_m)
+        gx[:, -1] = (z[:, -1] - z[:, -2]) * np.float32(1.0 / dx_m)
+    if rows > 1:
+        np.subtract(z[2:, :], z[:-2, :], out=gy[1:-1, :])
+        gy[1:-1, :] *= np.float32(0.5 / dy_m)
+        gy[0, :] = (z[1, :] - z[0, :]) * np.float32(1.0 / dy_m)
+        gy[-1, :] = (z[-1, :] - z[-2, :]) * np.float32(1.0 / dy_m)
+    np.hypot(gx, gy, out=gx)
+    del gy
+    np.arctan(gx, out=gx)
+    np.degrees(gx, out=gx)
+    return gx
 
 
 def compute_topographic_indices(dem: np.ndarray, dx_m: float, dy_m: float) -> dict[str, np.ndarray]:
+    """TPI 500/2500 m, pendiente y CAD en float32, liberando cada temporal apenas se usa."""
+    dem = np.asarray(dem, dtype=np.float32)
     valid = np.isfinite(dem) & (dem > -100)
     if not valid.any():
         raise ValueError("El DEM no tiene píxeles válidos.")
-    ref = float(np.median(dem[valid]))
-    dem_c = np.where(valid, dem - ref, 0.0).astype(np.float32)  # centrado: evita pérdida de precisión
+    ref = np.float32(np.median(dem[valid]))
+    dem_c = np.where(valid, dem - ref, np.float32(0.0)).astype(np.float32, copy=False)  # centrado
 
     res_m = 0.5 * (dx_m + dy_m)
     s500 = 2 * int(round(R_MICRO_M / res_m)) + 1
     s2500 = 2 * int(round(R_MESO_M / res_m)) + 1
 
-    tpi_500 = np.where(valid, dem_c - masked_mean_filter(dem_c, valid, s500), np.nan).astype(np.float32)
-    tpi_2500 = np.where(valid, dem_c - masked_mean_filter(dem_c, valid, s2500), np.nan).astype(np.float32)
+    tpi_500 = masked_mean_filter(dem_c, valid, s500)
+    np.subtract(dem_c, tpi_500, out=tpi_500)
+    tpi_500[~valid] = np.nan
+    gc.collect()
 
-    gy, gx = np.gradient(dem_c, dy_m, dx_m)
-    slope = np.degrees(np.arctan(np.hypot(gx, gy))).astype(np.float32)
-    del gx, gy
+    tpi_2500 = masked_mean_filter(dem_c, valid, s2500)
+    np.subtract(dem_c, tpi_2500, out=tpi_2500)
+    tpi_2500[~valid] = np.nan
+    gc.collect()
+
+    slope = slope_degrees_float32(dem_c, dx_m, dy_m)
+    del dem_c
     interior = uniform_filter(valid.astype(np.float32), size=3, mode="nearest") > 0.99
-    slope = np.where(interior, slope, np.nan).astype(np.float32)
+    slope[~interior] = np.nan
+    del interior
+    gc.collect()
 
-    concav = (
-        np.clip(-tpi_2500 / TPI2500_SCALE_M, 0.0, 3.0)
-        + 0.5 * np.clip(-tpi_500 / TPI500_SCALE_M, 0.0, 2.0)
-    )
-    cad = (concav * np.exp(-slope / SLOPE_SCALE_DEG)).astype(np.float32)
+    concav = np.clip(-tpi_2500 / np.float32(TPI2500_SCALE_M), 0.0, 3.0).astype(np.float32, copy=False)
+    concav += np.float32(0.5) * np.clip(-tpi_500 / np.float32(TPI500_SCALE_M), 0.0, 2.0)
+    decay = np.exp(-slope / np.float32(SLOPE_SCALE_DEG)).astype(np.float32, copy=False)
+    np.multiply(concav, decay, out=concav)
+    del decay
 
+    elev = dem.copy()
+    elev[~valid] = np.nan
+    del valid
+    gc.collect()
     return {
-        "elev": np.where(valid, dem, np.nan).astype(np.float32),
+        "elev": elev,
         "tpi_500": tpi_500,
         "tpi_2500": tpi_2500,
         "slope_deg": slope,
-        "cad_index": cad,
+        "cad_index": concav,
         "_window_px": np.array([s500, s2500]),
     }
 
@@ -212,14 +318,19 @@ def zonal_district(layers, transform, geom, rowcol, geometry_mask, Window, windo
 class TileMosaic:
     """Lee ventanas pequeñas de los tiles sin materializar el mosaico completo."""
 
-    def __init__(self, tiles: list[Path], bounds: tuple[float, float, float, float]):
+    def __init__(
+        self,
+        tiles: list[Path],
+        bounds: tuple[float, float, float, float],
+        resolution_factor: int = 1,
+    ):
         import rasterio
         from rasterio.transform import from_origin
 
         self._datasets = [rasterio.open(path) for path in tiles]
         first = self._datasets[0]
         minx, miny, maxx, maxy = bounds
-        xres, yres = first.res
+        xres, yres = (r * resolution_factor for r in first.res)
         minx = math.floor(minx / xres) * xres
         maxx = math.ceil(maxx / xres) * xres
         miny = math.floor(miny / yres) * yres
@@ -349,6 +460,7 @@ def build_topography_raster(
                         window=output_window,
                     )
                 del dem, layers
+                gc.collect()
             print(f"[INFO] Bloque topográfico: filas {row_start + 1}-{row_end}/{height}")
 
 
@@ -422,6 +534,41 @@ def zonal_district_raster(source, transform, geom, rowcol, geometry_mask, Window
     return results
 
 
+def _normalize_name(value: object) -> str:
+    import unicodedata
+
+    text = unicodedata.normalize("NFKD", str(value or "")).encode("ascii", "ignore").decode("ascii")
+    return " ".join(text.upper().replace("-", " ").split())
+
+
+def filter_agricultural_catalog(gdf):
+    """Conserva solo los distritos del catálogo DRA (116). Empareja por UBIGEO y, si falta,
+    por nombre dentro de la provincia (prefijo UBIGEO de 4 dígitos)."""
+    if not CATALOGO_DISTRITOS.exists():
+        print(f"[AVISO] No existe {CATALOGO_DISTRITOS}; se usan todos los polígonos del GeoJSON.")
+        return gdf
+    catalogo = json.loads(CATALOGO_DISTRITOS.read_text(encoding="utf-8"))
+    ubigeos = {str(c["ubigeo"]).zfill(6) for c in catalogo if c.get("ubigeo")}
+    provincia_prefijo: dict[str, str] = {}
+    for c in catalogo:
+        if c.get("ubigeo"):
+            provincia_prefijo[_normalize_name(c["provincia_norm"])] = str(c["ubigeo"]).zfill(6)[:4]
+    sin_ubigeo = {
+        (provincia_prefijo.get(_normalize_name(c["provincia_norm"])), _normalize_name(c["distrito_norm"]))
+        for c in catalogo
+        if not c.get("ubigeo")
+    }
+    por_nombre = np.array(
+        [(str(u)[:4], _normalize_name(n)) in sin_ubigeo for u, n in zip(gdf["ubigeo"], gdf["nombre"])],
+        dtype=bool,
+    )
+    keep = gdf["ubigeo"].isin(ubigeos).to_numpy(dtype=bool) | por_nombre
+    excluidos = gdf.loc[~keep, "nombre"].tolist()
+    if excluidos:
+        print(f"[INFO] Excluidos (sin registros DRA): {', '.join(map(str, excluidos))}")
+    return gdf[keep].reset_index(drop=True)
+
+
 # ---------------------------------------------------------------------------
 def main() -> None:
     # Importaciones pesadas aquí para poder probar compute_topographic_indices sin ellas.
@@ -440,6 +587,11 @@ def main() -> None:
         type=int,
         default=DEFAULT_CHUNK_ROWS,
         help=f"filas procesadas por bloque (predeterminado: {DEFAULT_CHUNK_ROWS})",
+    )
+    parser.add_argument(
+        "--force-60m",
+        action="store_true",
+        help="procesa a mitad de resolución (~60 m) aunque haya RAM suficiente",
     )
     parser.add_argument(
         "--chunk-cols",
@@ -463,14 +615,16 @@ def main() -> None:
     else:
         gdf = gdf.to_crs(4326)
     print(f"[INFO] Distritos en el geojson: {len(gdf)}")
-    if EXPECTED_DISTRITOS and len(gdf) != EXPECTED_DISTRITOS:
-        raise ValueError(
-            f"Se esperaban {EXPECTED_DISTRITOS} distritos de Ayacucho y hay {len(gdf)}."
-        )
     if not {"ubigeo", "nombre"}.issubset(gdf.columns):
         raise ValueError("El GeoJSON debe incluir las propiedades 'ubigeo' y 'nombre'.")
     gdf["ubigeo"] = gdf["ubigeo"].astype("string").str.zfill(6)
     gdf["nombre"] = gdf["nombre"].astype("string").str.strip()
+    gdf = filter_agricultural_catalog(gdf)
+    print(f"[INFO] Distritos del catálogo agrícola DRA: {len(gdf)}")
+    if EXPECTED_DISTRITOS and len(gdf) != EXPECTED_DISTRITOS:
+        raise ValueError(
+            f"Se esperaban {EXPECTED_DISTRITOS} distritos de Ayacucho y hay {len(gdf)}."
+        )
     if gdf["ubigeo"].isna().any() or gdf["ubigeo"].duplicated().any():
         raise ValueError("El GeoJSON contiene códigos UBIGEO nulos o duplicados.")
     if gdf["nombre"].isna().any() or gdf["nombre"].eq("").any():
@@ -487,9 +641,17 @@ def main() -> None:
     if not tiles:
         raise RuntimeError("No se descargó ningún tile.")
 
+    free_gb = available_ram_gb()
+    resolution_factor = 2 if (args.force_60m or (free_gb is not None and free_gb < MIN_FREE_RAM_GB)) else 1
+    print(
+        f"[INFO] RAM libre al iniciar: {free_gb:.2f} GB" if free_gb is not None else "[INFO] RAM libre: desconocida"
+    )
+    if resolution_factor > 1:
+        print(f"[AVISO] RAM libre < {MIN_FREE_RAM_GB} GB: se procesa a mitad de resolución (~60 m).")
+
     topography_path = CACHE_TILES / "ayacucho_topography_layers.tif"
     with rasterio.Env(GDAL_CACHEMAX=64 * 1024 * 1024, GDAL_NUM_THREADS="1"):
-        source = TileMosaic(tiles, bounds)
+        source = TileMosaic(tiles, bounds, resolution_factor=resolution_factor)
         try:
             transform = source.transform
             lat_c = 0.5 * (bounds[1] + bounds[3])
@@ -557,6 +719,10 @@ def main() -> None:
         "fuente_dem": "Copernicus DEM GLO-30 (AWS Open Data)",
         "tiles": [p.name for p in tiles],
         "ventana_tpi_500_px": s500, "ventana_tpi_2500_px": s2500,
+        "resolucion_efectiva_m": round(0.5 * (dx_m + dy_m), 1),
+        "factor_resolucion": resolution_factor,
+        "pico_ram_gb": round(peak_ram_gb() or 0.0, 3),
+        "catalogo_distrital": str(CATALOGO_DISTRITOS).replace("\\", "/"),
         "chunk_rows": args.chunk_rows,
         "chunk_cols": args.chunk_cols,
         "vecindario": "cuadrado",
@@ -568,6 +734,9 @@ def main() -> None:
     }, indent=2, ensure_ascii=False), encoding="utf-8")
     if topography_path.exists():
         topography_path.unlink()
+    pico = peak_ram_gb()
+    if pico is not None:
+        print(f"[INFO] Pico de RAM del proceso: {pico:.2f} GB")
 
 
 if __name__ == "__main__":

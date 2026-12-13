@@ -424,9 +424,13 @@ function stationIcon(level: MapStation['nivel_riesgo_actual'], name: string) {
   marker.className = `station-marker ${alert ? 'station-marker-alert' : ''}`
   marker.style.setProperty('--station-color', color)
   marker.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="21" height="21" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v10" stroke="white" stroke-width="2.5" stroke-linecap="round"/><circle cx="12" cy="17" r="4" fill="var(--station-color)" stroke="white" stroke-width="2"/><circle cx="12" cy="5" r="2" fill="var(--station-color)" stroke="white" stroke-width="1.5"/></svg>'
+  const levelText = level === 'ALTO' ? 'riesgo alto' : level === 'MODERADO' ? 'riesgo moderado' : 'riesgo bajo'
+  marker.setAttribute('role', 'img')
+  marker.setAttribute('aria-label', `Estación ${name}: ${levelText} de helada`)
+  marker.title = `${name} · ${levelText}`
   const label = document.createElement('span')
   label.className = 'station-marker-label'
-  label.textContent = name
+  label.textContent = level === 'BAJO' ? name : `${name} · ${level === 'ALTO' ? '▲ ALTO' : '● MOD.'}`
   marker.append(label)
   return L.divIcon({
     className: 'weather-station-icon',
@@ -436,25 +440,51 @@ function stationIcon(level: MapStation['nivel_riesgo_actual'], name: string) {
   })
 }
 
+export type ThermalScenario = 'centroide' | 'fondo_valle' | 'ladera_media'
+
+const HORIZON_KEYS = ['+1d', '+2d', '+3d'] as const
+
+/**
+ * Diferencial térmico (°C) del escenario topográfico respecto al centroide del distrito.
+ * Usa el horizonte del paso activo (+24/+48/+72 h); en días observados aplica el de +24 h,
+ * porque el contraste valle-ladera es un rasgo nocturno persistente del relieve.
+ */
+function scenarioOffset(district: MapDistrict, index: number, scenario: ThermalScenario) {
+  if (scenario === 'centroide') return 0
+  const horizon = HORIZON_KEYS[Math.min(Math.max(index - OBSERVED_INDEX - 1, 0), 2)]
+  const profileTmin = district[scenario]?.pronostico?.[horizon]?.tmin_estimada_c
+  const centroidTmin = district.pronostico_topografico?.[horizon]?.tmin_estimada_c
+  if (profileTmin === null || profileTmin === undefined || centroidTmin === null || centroidTmin === undefined) return 0
+  return profileTmin - centroidTmin
+}
+
 function valueForDistrict(
   district: MapDistrict | undefined,
   stations: MapStation[],
   index: number,
   variable: WeatherVariable,
+  scenario: ThermalScenario = 'centroide',
 ) {
   if (!district) return null
   const station = stations.find((item) => item.estacion_id === district.estacion_id)
   if (!station) return null
   const value = pointValue(station, index, variable)
-  return variable === 'temperature' && value !== null ? value + district.delta_termico_c : value
+  return variable === 'temperature' && value !== null
+    ? value + district.delta_termico_c + scenarioOffset(district, index, scenario)
+    : value
 }
 
-function riskAt(district: MapDistrict, stations: MapStation[], index: number): Exclude<RiskLevel, 'TODOS'> {
+function riskAt(
+  district: MapDistrict,
+  stations: MapStation[],
+  index: number,
+  scenario: ThermalScenario = 'centroide',
+): Exclude<RiskLevel, 'TODOS'> {
   const station = stations.find((item) => item.estacion_id === district.estacion_id)
   const point = station?.serie_10d[index]
   const temperature = point?.tmin_c === null || point?.tmin_c === undefined
     ? null
-    : point.tmin_c + district.delta_termico_c
+    : point.tmin_c + district.delta_termico_c + scenarioOffset(district, index, scenario)
   const probability = point?.prob_helada_pct
   if ((probability !== null && probability !== undefined && probability >= 50) || (temperature !== null && temperature <= -2)) {
     return 'ALTO'
@@ -482,6 +512,7 @@ function DistrictLayer({
   selectedKey,
   showFogasa,
   enabled,
+  scenario,
   onSelect,
   onHover,
 }: {
@@ -489,6 +520,7 @@ function DistrictLayer({
   districts: Map<string, MapDistrict>
   stations: MapStation[]
   variable: WeatherVariable
+  scenario: ThermalScenario
   timelineIndex: number
   riskFilter: RiskLevel
   selectedKey: string | null
@@ -503,8 +535,8 @@ function DistrictLayer({
     const key = district ? districtKey(district.provincia_norm, district.distrito_norm) : ''
     const selected = key !== '' && key === selectedKey
     const isEligible = showFogasa && district?.alerta_fogasa_sac === true
-    const matchesRisk = riskFilter === 'TODOS' || (district && riskAt(district, stations, timelineIndex) === riskFilter)
-    const value = valueForDistrict(district, stations, timelineIndex, variable)
+    const matchesRisk = riskFilter === 'TODOS' || (district && riskAt(district, stations, timelineIndex, scenario) === riskFilter)
+    const value = valueForDistrict(district, stations, timelineIndex, variable, scenario)
     return {
       color: isEligible ? '#fbbf24' : selected ? '#f8fafc' : 'rgba(255,255,255,0.28)',
       weight: isEligible || selected ? 1.8 : 0.8,
@@ -512,14 +544,14 @@ function DistrictLayer({
       fillColor: colorForDistrict(variable, value),
       fillOpacity: matchesRisk ? (enabled ? 0.025 : 0.26) : 0.01,
     }
-  }, [districts, enabled, riskFilter, selectedKey, showFogasa, stations, timelineIndex, variable])
+  }, [districts, enabled, riskFilter, scenario, selectedKey, showFogasa, stations, timelineIndex, variable])
 
   const onEachFeature = useCallback((feature: DistrictFeature, layer: Layer) => {
     const district = getFeatureDistrict(feature, districts)
     const title = escapeHtml(`${feature.properties.distrito_norm} · ${feature.properties.provincia_norm}`)
-    const currentTmin = valueForDistrict(district, stations, timelineIndex, 'temperature')
+    const currentTmin = valueForDistrict(district, stations, timelineIndex, 'temperature', scenario)
     layer.bindTooltip(
-      `<strong>${title}</strong>${feature.properties.geometria_fallback ? '<br>Punto poblado referencial; no representa el límite distrital.' : ''}<br>Tmin ajustada: ${currentTmin === null ? '—' : `${numberFormat.format(currentTmin)} °C`}`,
+      `<strong>${title}</strong>${feature.properties.geometria_fallback ? '<br>Punto poblado referencial; no representa el límite distrital.' : ''}<br>Tmin ajustada${scenario === 'centroide' ? '' : ` (${scenario === 'fondo_valle' ? 'fondo de valle' : 'ladera media'})`}: ${currentTmin === null ? '—' : `${numberFormat.format(currentTmin)} °C`}`,
       { sticky: true, className: 'weather-map-tooltip' },
     )
     layer.on({
@@ -533,12 +565,12 @@ function DistrictLayer({
         onHover(null)
       },
     })
-  }, [districts, onHover, onSelect, stations, style, timelineIndex])
+  }, [districts, onHover, onSelect, scenario, stations, style, timelineIndex])
 
   const pointToLayer = useCallback((feature: DistrictFeature, latlng: L.LatLng) => {
     const district = getFeatureDistrict(feature, districts)
     const isEligible = showFogasa && district?.alerta_fogasa_sac === true
-    const matchesRisk = riskFilter === 'TODOS' || (district && riskAt(district, stations, timelineIndex) === riskFilter)
+    const matchesRisk = riskFilter === 'TODOS' || (district && riskAt(district, stations, timelineIndex, scenario) === riskFilter)
     return L.circleMarker(latlng, {
       radius: 4,
       color: isEligible ? '#fbbf24' : 'rgba(255,255,255,0.65)',
@@ -546,7 +578,7 @@ function DistrictLayer({
       fillColor: '#64748b',
       fillOpacity: matchesRisk ? 0.9 : 0.2,
     })
-  }, [districts, riskFilter, showFogasa, stations, timelineIndex])
+  }, [districts, riskFilter, scenario, showFogasa, stations, timelineIndex])
 
   if (!enabled) return null
   return <GeoJSON data={collection} style={style} onEachFeature={onEachFeature} pointToLayer={pointToLayer} />
@@ -690,18 +722,18 @@ function DistrictDrawer({
     <aside className="map-drawer absolute inset-y-0 right-0 z-[1002] w-full overflow-y-auto border-l border-white/10 bg-slate-950/95 p-4 text-slate-100 sm:w-[390px]">
       <div className="mb-5 flex items-start justify-between gap-3">
         <div>
-          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-cyan-700">Diagnóstico distrital</p>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-cyan-700">Diagnóstico distrital</p>
           <h2 className="mt-1 text-xl font-bold">{district.distrito_norm}</h2>
-          <p className="mt-1 text-xs text-slate-500">{district.provincia_norm} · {district.estacion_nombre ?? 'Sin estación de referencia'}</p>
+          <p className="mt-1 text-xs text-slate-400">{district.provincia_norm} · {district.estacion_nombre ?? 'Sin estación de referencia'}</p>
         </div>
         <button type="button" className="rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-white" onClick={onClose} aria-label="Cerrar diagnóstico">
           <X className="h-5 w-5" />
         </button>
       </div>
       <div className="mb-4 flex flex-wrap gap-2">
-        <span className="rounded-full border border-amber-400/20 bg-amber-400/10 px-2.5 py-1 text-[10px] font-semibold text-amber-300">CAP 1.2 · OASIS</span>
-        <span className="rounded-full border border-cyan-400/20 bg-cyan-400/10 px-2.5 py-1 text-[10px] font-semibold text-cyan-300">Serie observada · 7 días</span>
-        {district.alerta_fogasa_sac && <span className="rounded-full border border-yellow-400/20 bg-yellow-400/10 px-2.5 py-1 text-[10px] font-semibold text-yellow-300">Zona elegible FOGASA / SAC</span>}
+        <span className="rounded-full border border-amber-400/20 bg-amber-400/10 px-2.5 py-1 text-[11px] font-semibold text-amber-300">CAP 1.2 · OASIS</span>
+        <span className="rounded-full border border-cyan-400/20 bg-cyan-400/10 px-2.5 py-1 text-[11px] font-semibold text-cyan-300">Serie observada · 7 días</span>
+        {district.alerta_fogasa_sac && <span className="rounded-full border border-yellow-400/20 bg-yellow-400/10 px-2.5 py-1 text-[11px] font-semibold text-yellow-300">Zona elegible FOGASA / SAC</span>}
       </div>
       <p className="mb-4 rounded-xl border border-white/10 bg-white/[0.04] p-3 text-sm text-slate-300">{district.cap_evento}</p>
       <section className="mb-5">
@@ -712,7 +744,7 @@ function DistrictDrawer({
           <Metric label="Tmin +24h ajustada" value={district.tmin_pronosticada_24h_c} unit="°C" />
           <Metric label="Gradiente altitudinal" value={district.delta_termico_c} unit="°C" />
         </div>
-        <p className="mt-2 text-[10px] leading-4 text-slate-500">Ajuste térmico estimado respecto a la estación de referencia; gradiente andino −0.65 °C/100 m + downscaling DEM 30 m.</p>
+        <p className="mt-2 text-[11px] leading-4 text-slate-400">Ajuste térmico estimado respecto a la estación de referencia; gradiente andino −0.65 °C/100 m + downscaling DEM 30 m.</p>
         <div className="mt-3"><DistrictChart district={district} station={station} timeline={timeline} /></div>
       </section>
       {(district.fondo_valle || district.ladera_media || district.pronostico_topografico) && (
@@ -723,16 +755,16 @@ function DistrictDrawer({
           <div className="grid grid-cols-2 gap-2">
             {district.fondo_valle && (
               <div className="rounded-xl border border-cyan-500/25 bg-cyan-500/[0.06] p-2.5">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-cyan-300">Fondo de valle (P10)</p>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-cyan-300">Fondo de valle (P10)</p>
                 <p className="mt-1 text-lg font-bold tabular-nums text-white">
                   {formatNumber(district.fondo_valle.pronostico?.['+1d']?.tmin_estimada_c ?? null, '°C')}
                 </p>
-                <p className="mt-0.5 text-[10px] text-slate-400">
+                <p className="mt-0.5 text-[11px] text-slate-400">
                   Alt: {formatNumber(district.fondo_valle.altitud_valle_p10_m ?? null, 'm')} · ΔCAD:{' '}
                   {formatNumber(district.fondo_valle.pronostico?.['+1d']?.anomalia_topografica_cad_c ?? null, '°C')}
                 </p>
                 {district.fondo_valle.pronostico?.['+1d']?.tipo_helada && (
-                  <p className="mt-1 text-[10px] font-semibold text-amber-300">
+                  <p className="mt-1 text-[11px] font-semibold text-amber-300">
                     {district.fondo_valle.pronostico['+1d'].tipo_helada.replace('_', ' ')} · Tw{' '}
                     {formatNumber(district.fondo_valle.pronostico['+1d'].temp_bulbo_humedo_c, '°C')}
                   </p>
@@ -741,16 +773,16 @@ function DistrictDrawer({
             )}
             {district.ladera_media && (
               <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] p-2.5">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">Ladera media (P85)</p>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">Ladera media (P85)</p>
                 <p className="mt-1 text-lg font-bold tabular-nums text-white">
                   {formatNumber(district.ladera_media.pronostico?.['+1d']?.tmin_estimada_c ?? null, '°C')}
                 </p>
-                <p className="mt-0.5 text-[10px] text-slate-400">
+                <p className="mt-0.5 text-[11px] text-slate-400">
                   Alt: {formatNumber(district.ladera_media.altitud_ladera_p85_m ?? null, 'm')} · ΔTPI:{' '}
                   {formatNumber(district.ladera_media.pronostico?.['+1d']?.anomalia_topografica_cad_c ?? null, '°C')}
                 </p>
                 {district.ladera_media.pronostico?.['+1d']?.tipo_helada && (
-                  <p className="mt-1 text-[10px] font-semibold text-emerald-300">
+                  <p className="mt-1 text-[11px] font-semibold text-emerald-300">
                     {district.ladera_media.pronostico['+1d'].tipo_helada.replace('_', ' ')} · Tw{' '}
                     {formatNumber(district.ladera_media.pronostico['+1d'].temp_bulbo_humedo_c, '°C')}
                   </p>
@@ -758,7 +790,7 @@ function DistrictDrawer({
               </div>
             )}
           </div>
-          <p className="mt-2 text-[10px] leading-4 text-slate-400">
+          <p className="mt-2 text-[11px] leading-4 text-slate-400">
             TPI 2500 m: <strong className="text-slate-200">{formatNumber(district.tpi_2500_m ?? null, 'm')}</strong> · Índice CAD:{' '}
             <strong className="text-slate-200">{formatNumber(district.cad_index ?? null, '')}</strong>
           </p>
@@ -829,7 +861,7 @@ function StationDrawer({ station, onClose }: { station: MapStation; onClose: () 
               </span>
               <span className={`map-risk-chip map-risk-chip-${item.nivel_riesgo.toLowerCase()}`}>{item.nivel_riesgo}</span>
               {item.temp_bulbo_humedo_c !== null && item.temp_bulbo_humedo_c !== undefined && (
-                <span className="w-full text-[10px] text-slate-400">
+                <span className="w-full text-[11px] text-slate-400">
                   Bulbo húmedo Tw: {formatNumber(item.temp_bulbo_humedo_c, '°C')}
                   {item.tipo_helada ? ` · ${item.tipo_helada.replace('_', ' ')}` : ''}
                 </span>
@@ -891,6 +923,8 @@ export default function Mapa() {
   const [districtsVisible, setDistrictsVisible] = useState(true)
   const [stationsVisible, setStationsVisible] = useState(true)
   const [fogasaVisible, setFogasaVisible] = useState(false)
+  const [scenario, setScenario] = useState<ThermalScenario>('centroide')
+  const [loadedAt] = useState(() => Date.now())
   const [riskFilter, setRiskFilter] = useState<RiskLevel>('TODOS')
   const [search, setSearch] = useState('')
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
@@ -974,6 +1008,18 @@ export default function Mapa() {
     ? geoData?.features.find((feature) => districtKey(feature.properties.provincia_norm, feature.properties.distrito_norm) === selectedKey)
     : undefined
   const activeStep = timeline[timelineIndex]
+  // ISO/IEC 25010:2023 (seguridad: advertencia de peligro / fallo seguro): no presentar como
+  // vigentes observaciones con más de 48 h de antigüedad.
+  const staleInfo = useMemo(() => {
+    const dates = (data?.estaciones ?? [])
+      .map((station) => station.fecha_obs)
+      .filter((value): value is string => Boolean(value))
+      .sort()
+    const latest = dates.at(-1)
+    if (!latest) return { stale: true, latest: null as string | null, ageDays: null as number | null }
+    const ageDays = Math.floor((loadedAt - new Date(`${latest}T12:00:00-05:00`).getTime()) / 86_400_000)
+    return { stale: ageDays > 2, latest, ageDays }
+  }, [data, loadedAt])
   const activeSamples = useMemo(
     () => data ? getSamples(data.estaciones, timelineIndex, variable) : [],
     [data, timelineIndex, variable],
@@ -994,9 +1040,9 @@ export default function Mapa() {
 
   const riskCounts = useMemo<RiskCounts>(() => {
     const counts: RiskCounts = { ALTO: 0, MODERADO: 0, BAJO: 0 }
-    for (const district of data?.distritos_riesgo ?? []) counts[riskAt(district, data?.estaciones ?? [], timelineIndex)] += 1
+    for (const district of data?.distritos_riesgo ?? []) counts[riskAt(district, data?.estaciones ?? [], timelineIndex, scenario)] += 1
     return counts
-  }, [data, timelineIndex])
+  }, [data, scenario, timelineIndex])
 
   const chooseFeature = (feature: DistrictFeature) => {
     const key = districtKey(feature.properties.provincia_norm, feature.properties.distrito_norm)
@@ -1161,6 +1207,7 @@ export default function Mapa() {
           districts={districts}
           stations={data.estaciones}
           variable={variable}
+          scenario={scenario}
           timelineIndex={timelineIndex}
           riskFilter={riskFilter}
           selectedKey={selectedKey}
@@ -1197,15 +1244,15 @@ export default function Mapa() {
           <GlassPanel className="weather-controls-panel max-h-[calc(100vh-15rem)] overflow-y-auto p-4">
             <div className="mb-3 flex items-center justify-between">
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-cyan-300">Visor agrometeorológico · Ayacucho</p>
+                <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-cyan-300">Visor agrometeorológico · Ayacucho</p>
                 <h1 className="mt-1 text-sm font-bold">Mapa vivo de Ayacucho</h1>
-                <p className="mt-1 text-[10px] leading-4 text-muted">
+                <p className="mt-1 text-[11px] leading-4 text-muted">
                   {data.modelo_version ?? 'Hybrid-MOS-Regional-v2'} · {data.topografia_disponible ? 'DEM 30 m (TPI/CAD)' : 'IDW altitudinal'}
                 </p>
               </div>
               <button type="button" onClick={() => setControlsOpen(false)} className="rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-white" aria-label="Contraer controles"><ChevronUp className="h-4 w-4" /></button>
             </div>
-            <label className="mb-3 block text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+            <label className="mb-3 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               Cartografía base
               <select value={basemap} onChange={(event) => setBasemap(event.target.value as Basemap)} className="map-select mt-1 block h-9 w-full rounded-lg border border-border bg-surface px-2 text-xs font-medium normal-case tracking-normal text-content">
                 {Object.entries(basemaps).map(([key, item]) => <option key={key} value={key}>{item.label}</option>)}
@@ -1226,7 +1273,7 @@ export default function Mapa() {
                   <input type="radio" name="weather-variable" value={id} checked={variable === id} onChange={() => setVariable(id)} />
                   <Icon className="h-4 w-4" />
                   {label}
-                  {id === 'drought' && <span className="ml-auto text-[9px] text-slate-500">último SPI-3</span>}
+                  {id === 'drought' && <span className="ml-auto text-[11px] text-slate-400">último SPI-3</span>}
                 </label>
               ))}
             </div>
@@ -1237,13 +1284,40 @@ export default function Mapa() {
               <CheckControl checked={stationsVisible} onChange={setStationsVisible} label={`Estaciones SENAMHI (${data.estaciones.length})`} />
               <CheckControl checked={fogasaVisible} onChange={setFogasaVisible} label="Zonas elegibles FOGASA / SAC" />
             </div>
+            <div className="my-3 border-t border-white/10" />
+            <h2 className="mb-2 text-xs font-bold">Escenario térmico (DEM 30 m)</h2>
+            <div role="radiogroup" aria-label="Escenario térmico" className="grid grid-cols-3 gap-1 rounded-lg bg-white/5 p-1">
+              {([
+                ['centroide', 'Centroide'],
+                ['fondo_valle', 'Fondo valle'],
+                ['ladera_media', 'Ladera'],
+              ] as const).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={scenario === id}
+                  onClick={() => setScenario(id)}
+                  className={`rounded-md px-1.5 py-1 text-[11px] font-semibold transition ${scenario === id ? 'bg-cyan-400/15 text-cyan-200' : 'text-slate-400 hover:text-slate-200'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="mt-1.5 text-[11px] leading-4 text-slate-400">
+              {scenario === 'fondo_valle'
+                ? 'Cota baja (P10), TPI cóncavo y drenaje de aire frío (CAD P90): inversión nocturna.'
+                : scenario === 'ladera_media'
+                  ? 'Cota de ladera cultivable (P85) con exposición convexa: cinturón térmico.'
+                  : 'Altitud mediana del distrito con gradiente de −0.65 °C/100 m.'}
+            </p>
             <div className="mt-4 border-t border-white/10 pt-3">
-              <div className="mb-2 flex items-center justify-between text-[10px] text-slate-500">
+              <div className="mb-2 flex items-center justify-between text-[11px] text-slate-400">
                 <span className="flex items-center gap-1.5 text-slate-300"><VariableIcon className="h-3.5 w-3.5 text-cyan-300" />{variableInfo.shortLabel} · {variableInfo.unit}</span>
                 <span>{formatNumber(displayedRange[0])} — {formatNumber(displayedRange[1])}</span>
               </div>
               <div className="h-2 rounded-full" style={{ background: colorGradient(variable) }} />
-              <p className="mt-2 text-[9px] leading-4 text-slate-500">
+              <p className="mt-2 text-[11px] leading-4 text-slate-400">
                 {variable === 'drought' ? 'SPI-3 estático: última lectura disponible.' : 'Interpolación IDW desde estaciones; zonas sin observaciones no se inventan.'}
               </p>
             </div>
@@ -1262,10 +1336,10 @@ export default function Mapa() {
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Buscar distrito o provincia…"
-            className="min-w-0 flex-1 bg-transparent text-xs text-slate-100 outline-none placeholder:text-slate-500"
+            className="min-w-0 flex-1 bg-transparent text-xs text-slate-100 outline-none placeholder:text-slate-400"
             aria-label="Buscar distrito o provincia"
           />
-          {search && <button type="button" onClick={() => { setSearch(''); setSelectedProvince(null) }} aria-label="Limpiar búsqueda" className="text-slate-500 hover:text-white"><X className="h-4 w-4" /></button>}
+          {search && <button type="button" onClick={() => { setSearch(''); setSelectedProvince(null) }} aria-label="Limpiar búsqueda" className="text-slate-400 hover:text-white"><X className="h-4 w-4" /></button>}
         </GlassPanel>
         {(results.features.length > 0 || results.provinces.length > 0) && search.trim() && (
           <GlassPanel className="max-h-44 w-full overflow-auto p-2">
@@ -1273,7 +1347,7 @@ export default function Mapa() {
             {results.features.map((feature) => <button key={districtKey(feature.properties.provincia_norm, feature.properties.distrito_norm)} type="button" className="block w-full rounded-lg px-2 py-1.5 text-left text-xs text-slate-300 hover:bg-white/[0.06]" onClick={() => chooseFeature(feature)}>{feature.properties.distrito_norm} · {feature.properties.provincia_norm}</button>)}
           </GlassPanel>
         )}
-        <div className="flex max-w-full gap-1 overflow-x-auto rounded-full border border-white/10 bg-slate-950/90 p-1 text-[10px] shadow-xl backdrop-blur-md">
+        <div className="flex max-w-full gap-1 overflow-x-auto rounded-full border border-white/10 bg-slate-950/90 p-1 text-[11px] shadow-xl backdrop-blur-md">
           {([
             ['TODOS', `Todos ${data.resumen_regional.total_distritos}`],
             ['ALTO', `Alto ${riskCounts.ALTO}`],
@@ -1287,9 +1361,9 @@ export default function Mapa() {
 
       <div className="absolute bottom-[9.5rem] left-3 z-[1000] flex flex-col gap-2">
         <GlassPanel className="min-w-48 px-3 py-2">
-          <p className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-[0.18em] text-cyan-300"><Crosshair className="h-3 w-3" /> Telemetría HUD</p>
-          <p className="mt-1 font-mono text-[10px] tabular-nums text-slate-200">{cursor ? `Lat ${cursor.lat.toFixed(4)} · Lon ${cursor.lon.toFixed(4)}` : 'Mueva el cursor sobre el mapa'}</p>
-          <p className="mt-1 max-w-56 truncate text-[10px] text-slate-500">{hoveredDistrict ? `${hoveredDistrict.distrito_norm} · ${hoveredDistrict.provincia_norm}` : 'Distrito: —'}</p>
+          <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-cyan-300"><Crosshair className="h-3 w-3" /> Telemetría HUD</p>
+          <p className="mt-1 font-mono text-[11px] tabular-nums text-slate-200">{cursor ? `Lat ${cursor.lat.toFixed(4)} · Lon ${cursor.lon.toFixed(4)}` : 'Mueva el cursor sobre el mapa'}</p>
+          <p className="mt-1 max-w-56 truncate text-[11px] text-slate-400">{hoveredDistrict ? `${hoveredDistrict.distrito_norm} · ${hoveredDistrict.provincia_norm}` : 'Distrito: —'}</p>
         </GlassPanel>
       </div>
 
@@ -1298,16 +1372,16 @@ export default function Mapa() {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="font-mono text-xs font-bold tabular-nums text-slate-100">{formattedDate}</span>
-              <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold tracking-wide ${activeStep?.es_pronostico ? 'bg-amber-400/10 text-amber-300' : 'bg-emerald-400/10 text-emerald-300'}`}>
+              <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold tracking-wide ${activeStep?.es_pronostico ? 'bg-amber-400/10 text-amber-300' : 'bg-emerald-400/10 text-emerald-300'}`}>
                 {activeStep?.es_pronostico ? 'PRONÓSTICO' : 'OBSERVADO'}
               </span>
-              {activeStep?.mae_c !== null && activeStep?.mae_c !== undefined && <span className="text-[9px] text-slate-500">±{numberFormat.format(activeStep.mae_c)} °C</span>}
+              {activeStep?.mae_c !== null && activeStep?.mae_c !== undefined && <span className="text-[11px] text-slate-400">±{numberFormat.format(activeStep.mae_c)} °C</span>}
             </div>
-            <p className="mt-0.5 text-[10px] text-slate-400">{activeStep?.etiqueta} · {activeStep?.es_pronostico ? 'Modelo meteorológico' : 'Observación de estación · procedencia en Datasets'}</p>
-            <p className="mt-0.5 text-[9px] text-slate-500">Cartografía: {mapAttribution}</p>
+            <p className="mt-0.5 text-[11px] text-slate-400">{activeStep?.etiqueta} · {activeStep?.es_pronostico ? 'Modelo meteorológico' : 'Observación de estación · procedencia en Datasets'}</p>
+            <p className="mt-0.5 text-[11px] text-slate-400">Cartografía: {mapAttribution}</p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            <button type="button" onClick={() => setTimelineIndex(OBSERVED_INDEX)} className="hidden rounded-lg px-2 py-1.5 text-[10px] font-semibold text-slate-400 hover:bg-white/10 sm:inline-flex" title="Volver a Hoy"><TimerReset className="mr-1 h-3.5 w-3.5" />Hoy</button>
+            <button type="button" onClick={() => setTimelineIndex(OBSERVED_INDEX)} className="hidden rounded-lg px-2 py-1.5 text-[11px] font-semibold text-slate-400 hover:bg-white/10 sm:inline-flex" title="Volver a Hoy"><TimerReset className="mr-1 h-3.5 w-3.5" />Hoy</button>
             <button type="button" onClick={() => setPlaying((value) => !value)} className="grid h-9 w-9 place-items-center rounded-full bg-cyan-500 text-slate-950 transition hover:bg-cyan-400" aria-label={playing ? 'Pausar reproducción' : 'Iniciar reproducción'}>
               {playing ? <Pause className="h-4 w-4" /> : <Play className="ml-0.5 h-4 w-4" />}
             </button>
@@ -1325,7 +1399,7 @@ export default function Mapa() {
         />
         <div className="mt-1 flex justify-between gap-1">
           {quickSteps.map(({ index, label }) => (
-            <button key={label} type="button" onClick={() => setTimelineIndex(index)} className={`rounded px-1 text-[9px] ${timelineIndex === index ? 'font-bold text-cyan-300' : 'text-slate-500 hover:text-slate-200'}`}>{label}</button>
+            <button key={label} type="button" onClick={() => setTimelineIndex(index)} className={`rounded px-1 text-[11px] ${timelineIndex === index ? 'font-bold text-cyan-300' : 'text-slate-400 hover:text-slate-200'}`}>{label}</button>
           ))}
         </div>
       </GlassPanel>
@@ -1333,13 +1407,21 @@ export default function Mapa() {
       {selectedDistrict && <DistrictDrawer district={selectedDistrict} station={data.estaciones.find((station) => station.estacion_id === selectedDistrict.estacion_id)} timeline={timeline} onClose={closeDrawer} />}
       {selectedStation && <StationDrawer station={selectedStation} onClose={closeDrawer} />}
 
-      <div className="map-dark-surface pointer-events-none absolute bottom-[9.5rem] right-3 z-[999] hidden items-center gap-1 rounded-full border border-white/10 bg-slate-950/85 px-3 py-1.5 text-[9px] text-slate-400 sm:flex">
+      <div className="map-dark-surface pointer-events-none absolute bottom-[9.5rem] right-3 z-[999] hidden items-center gap-1 rounded-full border border-white/10 bg-slate-950/85 px-3 py-1.5 text-[11px] text-slate-400 sm:flex">
         <Wind className="h-3 w-3" /> SPI-3 · ASIS / FAO-56
       </div>
-      <div className="map-dark-surface pointer-events-none absolute bottom-[12rem] right-3 z-[999] hidden rounded-full border border-white/10 bg-slate-950/85 px-3 py-1.5 text-[9px] text-slate-400 sm:block">
+      <div className="map-dark-surface pointer-events-none absolute bottom-[12rem] right-3 z-[999] hidden rounded-full border border-white/10 bg-slate-950/85 px-3 py-1.5 text-[11px] text-slate-400 sm:block">
         <MapPin className="mr-1 inline h-3 w-3" />IGN / OCHA ROLAC · 114 polígonos + 2 puntos referenciales
       </div>
-      {loading && data && <div className="absolute right-4 top-28 z-[1001] rounded-full border border-white/10 bg-slate-950/90 px-3 py-2 text-[10px] text-slate-300 shadow-md"><Activity className="mr-2 inline h-3 w-3 animate-pulse text-cyan-300" />Actualizando datos</div>}
+      {data && staleInfo.stale && (
+        <div role="status" aria-live="polite" className="absolute left-1/2 top-16 z-[1001] max-w-[92vw] -translate-x-1/2 rounded-lg border border-amber-300/40 bg-amber-950/95 px-3 py-2 text-xs font-semibold text-amber-100 shadow-xl">
+          <span aria-hidden="true">⚠ </span>
+          {staleInfo.latest
+            ? `Datos observados desactualizados: última observación ${staleInfo.latest} (hace ${staleInfo.ageDays} días). Verifique la sincronización antes de decidir.`
+            : 'Sin observaciones recientes de estaciones: el pronóstico no está respaldado por datos actuales.'}
+        </div>
+      )}
+      {loading && data && <div className="absolute right-4 top-28 z-[1001] rounded-full border border-white/10 bg-slate-950/90 px-3 py-2 text-[11px] text-slate-300 shadow-md"><Activity className="mr-2 inline h-3 w-3 animate-pulse text-cyan-300" />Actualizando datos</div>}
     </section>
   )
 }

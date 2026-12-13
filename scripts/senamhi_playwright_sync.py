@@ -341,6 +341,14 @@ def main() -> int:
 
     backend_url = os.getenv("RAILWAY_BACKEND_URL", "").strip()
     sync_api_key = os.getenv("SYNC_API_KEY", "").strip()
+    if not args.dry_run:
+        # Validar secretos ANTES de abrir Chromium: evita minutos de scraping inútil.
+        if not backend_url or not sync_api_key:
+            logger.error("Faltan variables de entorno RAILWAY_BACKEND_URL o SYNC_API_KEY.")
+            return 1
+        if not backend_url.startswith(("https://", "http://")):
+            logger.error("RAILWAY_BACKEND_URL debe incluir el esquema (https://...).")
+            return 1
 
     records = extract_with_playwright(lookback_days=min(max(args.lookback_days, 1), 29))
     logger.info("Total registros SENAMHI_REAL extraídos y validados (WMO-488): %d", len(records))
@@ -352,10 +360,6 @@ def main() -> int:
     if not records:
         logger.warning("No se obtuvieron registros SENAMHI_REAL en esta ejecución.")
         return 0
-
-    if not backend_url or not sync_api_key:
-        logger.error("Faltan variables de entorno RAILWAY_BACKEND_URL o SYNC_API_KEY.")
-        return 1
 
     result = push_batch_to_backend(records, backend_url, sync_api_key)
     logger.info("Respuesta de /api/v1/ingest/batch: %s", result)

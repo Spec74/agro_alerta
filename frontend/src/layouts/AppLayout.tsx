@@ -125,6 +125,7 @@ export default function AppLayout() {
 
   return (
     <div className="min-h-screen bg-app">
+      <a href="#contenido-principal" className="skip-link">Saltar al contenido principal</a>
       {open && (
         <button
           className="fixed inset-0 z-30 bg-content/20 backdrop-blur-sm lg:hidden"
@@ -172,7 +173,7 @@ export default function AppLayout() {
         <nav aria-label="Navegación principal" className="flex-1 space-y-6 overflow-y-auto px-2.5 py-5">
           {navigation.map(({ section, links }) => (
             <section key={section}>
-              <h2 className={`mb-2 px-2.5 text-[9px] font-semibold uppercase tracking-[0.17em] text-muted ${collapsed ? 'lg:hidden' : ''}`}>
+              <h2 className={`mb-2 px-2.5 text-[11px] font-semibold uppercase tracking-[0.17em] text-muted ${collapsed ? 'lg:hidden' : ''}`}>
                 {section}
               </h2>
               <div className="space-y-1">
@@ -236,12 +237,12 @@ export default function AppLayout() {
               <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-primary" />
               <span className="hidden truncate sm:inline">Buscar distrito o estación…</span>
               <span className="truncate sm:hidden">Buscar…</span>
-              <kbd className="ml-auto hidden shrink-0 items-center gap-0.5 rounded border border-border px-1.5 py-0.5 font-mono text-[9px] text-muted md:inline-flex">
+              <kbd className="ml-auto hidden shrink-0 items-center gap-0.5 rounded border border-border px-1.5 py-0.5 font-mono text-[11px] text-muted md:inline-flex">
                 <Command className="h-2.5 w-2.5" /> K
               </kbd>
             </button>
 
-            <div className="flex shrink-0 items-center gap-2 rounded-full border border-border bg-surface px-2.5 py-1.5 text-[9px] text-secondary sm:px-3 sm:text-[10px]" aria-live="polite">
+            <div className="flex shrink-0 items-center gap-2 rounded-full border border-border bg-surface px-2.5 py-1.5 text-[11px] text-secondary sm:px-3 sm:text-[10px]" aria-live="polite">
               <span className={`h-1.5 w-1.5 rounded-full ${apiStatus === 'online' ? 'bg-primary' : apiStatus === 'offline' ? 'bg-subtle' : 'animate-pulse bg-primary'}`} />
               <span className="hidden sm:inline">{apiStatus === 'online' ? 'API' : apiStatus === 'offline' ? 'API sin conexión' : 'API verificando'}</span>
               <span className="hidden text-muted md:inline">·</span>
@@ -328,7 +329,7 @@ export default function AppLayout() {
           </div>
         </header>
 
-        <main className={immersiveMap
+        <main id="contenido-principal" tabIndex={-1} className={immersiveMap
           ? 'h-[calc(100vh-3.5rem)] w-full max-w-none overflow-hidden p-0'
           : 'mx-auto w-full max-w-[1440px] px-3 py-5 sm:px-5 lg:px-6 lg:py-6'}
         >

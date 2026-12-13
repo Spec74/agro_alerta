@@ -13,6 +13,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Validate required secrets
+        env:
+          RAILWAY_BACKEND_URL: ${{ secrets.RAILWAY_BACKEND_URL }}
+          SYNC_API_KEY: ${{ secrets.SYNC_API_KEY }}
+        run: |
+          missing=0
+          if [ -z "$RAILWAY_BACKEND_URL" ]; then echo "::error::Missing GitHub secret RAILWAY_BACKEND_URL"; missing=1; fi
+          if [ -z "$SYNC_API_KEY" ]; then echo "::error::Missing GitHub secret SYNC_API_KEY"; missing=1; fi
+          case "$RAILWAY_BACKEND_URL" in
+            http://*|https://*) ;;
+            *) [ -n "$RAILWAY_BACKEND_URL" ] && { echo "::error::RAILWAY_BACKEND_URL must start with https://"; missing=1; } ;;
+          esac
+          exit $missing
+
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
         with:
@@ -22,7 +36,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install playwright httpx beautifulsoup4
-          playwright install chromium
+          python -m playwright install --with-deps chromium
 
       - name: Extract SENAMHI official observations (Playwright Headless)
         continue-on-error: true

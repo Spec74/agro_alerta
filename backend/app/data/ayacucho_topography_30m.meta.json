@@ -1,5 +1,5 @@
 {
-  "generado_utc": "2026-12-08T05:25:36+00:00",
+  "generado_utc": "2026-12-13T12:43:29+00:00",
   "fuente_dem": "Copernicus DEM GLO-30 (AWS Open Data)",
   "tiles": [
     "Copernicus_DSM_COG_10_S16_00_W076_00_DEM.tif",
@@ -21,6 +21,10 @@
   ],
   "ventana_tpi_500_px": 33,
   "ventana_tpi_2500_px": 165,
+  "resolucion_efectiva_m": 30.4,
+  "factor_resolucion": 1,
+  "pico_ram_gb": 0.254,
+  "catalogo_distrital": "intelligence/artifacts/ayacucho_distrito_centroids.json",
   "chunk_rows": 512,
   "chunk_cols": 1024,
   "vecindario": "cuadrado",
@@ -28,6 +32,6 @@
   "tpi500_scale_m": 15.0,
   "slope_scale_deg": 5.0,
   "cad": "concavidad(TPI2500,TPI500) * exp(-pendiente/5), sin area de captacion D8",
-  "distritos": 124,
+  "distritos": 116,
   "estaciones": 5
 }

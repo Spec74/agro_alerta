@@ -474,7 +474,7 @@ def test_get_map_route_returns_200(monkeypatch) -> None:
         "distritos_riesgo": [],
         "resumen_regional": {},
     }
-    monkeypatch.setattr(ml_engine_module.ml_engine, "get_datos_mapa", lambda: payload)
+    monkeypatch.setattr(ml_engine_module.ml_engine, "get_datos_mapa", lambda **_: payload)
 
     response = TestClient(app).get("/api/v1/mapa")
 
@@ -787,7 +787,7 @@ def test_cached_dashboard_is_copied_and_invalidated_after_observation_reload() -
 
 def test_large_map_response_uses_gzip(monkeypatch) -> None:
     payload = {"payload": "x" * 2048}
-    monkeypatch.setattr(ml_engine_module.ml_engine, "get_datos_mapa", lambda: payload)
+    monkeypatch.setattr(ml_engine_module.ml_engine, "get_datos_mapa", lambda **_: payload)
 
     response = TestClient(app).get(
         "/api/v1/mapa",

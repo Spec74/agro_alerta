@@ -18,6 +18,7 @@ from sqlalchemy import text
 from app.core.config import get_artifacts_dir
 from app.services.agro_physics import (
     CROP_CONFIG,
+    crop_threshold_profile,
     classify_frost_type,
     compute_i_rad,
     compute_topographic_thermal_offset,
@@ -1673,26 +1674,8 @@ class AgroIntelligenceEngine:
             )
 
             crop_rules = getattr(self, "reglas", {})
-            default_crop_thresholds = {
-                "PAPA": 0.0,
-                "MAIZ AMILACEO": 1.0,
-                "HABA": 0.0,
-                "CEBADA": -1.0,
-                "TRIGO": -1.0,
-                "QUINUA": -2.0,
-            }
             vulnerable_crop_details = [
-                {
-                    "cultivo": crop,
-                    "umbral_critico_c": _safe_round(
-                        crop_rules.get(crop, {}).get(
-                            "umbral_helada_c",
-                            default_crop_thresholds[crop],
-                        ),
-                        1,
-                        default_crop_thresholds[crop],
-                    ),
-                }
+                {"cultivo": crop, "umbral_critico_c": self._crop_threshold(crop)}
                 for crop in vulnerable_crops
             ]
             action_group = "HELADA_ALTO" if frost_expected else "SEQUIA_ALTO" if water_stress != "NORMAL" else None
@@ -1901,6 +1884,42 @@ class AgroIntelligenceEngine:
             }
         return None
 
+    def _crop_threshold(self, cultivo: str) -> float:
+        """Umbral de alerta (etapa más sensible) desde la Tabla 4; reglas solo para cultivos sin GDD."""
+        profile = crop_threshold_profile(cultivo)
+        if profile is not None:
+            return float(profile["umbral_helada_c"])
+        rule = getattr(self, "reglas", {}).get(str(cultivo).strip().upper(), {})
+        return float(_safe_float(rule.get("umbral_helada_c"), 0.0) or 0.0)
+
+    def _crop_catalog(self) -> Dict[str, Any]:
+        """Catálogo de cultivos priorizados con umbrales unificados (Tabla 4) y acciones DRA."""
+        catalog: Dict[str, Any] = {}
+        for name, rule in getattr(self, "reglas", {}).items():
+            profile = crop_threshold_profile(name)
+            entry = dict(rule)
+            if profile is not None:
+                entry.update(
+                    {
+                        "umbral_helada_c": profile["umbral_helada_c"],
+                        "umbral_dano_c": profile["umbral_dano_c"],
+                        "etapas_criticas": profile["etapas_criticas"],
+                        "etapa_mas_sensible": profile["etapa_mas_sensible"],
+                        "etapas": profile["etapas"],
+                        "fuente_umbral": profile["fuente"],
+                        "fenologia_gdd": True,
+                    }
+                )
+            else:
+                entry.update(
+                    {
+                        "fuente_umbral": "Referencial (reglas agronómicas DRA); sin parámetros GDD por etapa",
+                        "fenologia_gdd": False,
+                    }
+                )
+            catalog[name] = entry
+        return catalog
+
     def predecir_integral(
         self,
         distrito: str,
@@ -1949,44 +1968,10 @@ class AgroIntelligenceEngine:
 
         cultivo_key = cultivo.strip().upper()
         default_ficha = {"umbral_helada_c": 0.0, "etapas_criticas": ["Floración", "Llenado"], "acciones": {}}
-        ficha = self.reglas.get(cultivo_key, next(iter(self.reglas.values()), default_ficha))
+        ficha = self.reglas.get(cultivo_key, default_ficha)
         acciones_cfg = ficha.get("acciones") if isinstance(ficha.get("acciones"), dict) else {}
-        umbral = _safe_float(ficha.get("umbral_helada_c"), 0.0)
-
-        acciones = []
         p24 = pronostico["+1d"]["probabilidad_helada_pct"]
         tmin24 = pronostico["+1d"]["tmin_estimada_c"]
-        if p24 >= 25.0 or tmin24 <= umbral:
-            acciones.append(
-                {
-                    "amenaza": f"HELADA PROYECTADA ({tmin24} °C)",
-                    "recomendacion": acciones_cfg.get(
-                        "helada",
-                        "Aplicar riego ligero nocturno por aspersión o gravedad y activar barreras de humo/cobertura antes de las 17:00 h.",
-                    ),
-                }
-            )
-        if spi3_min <= -1.0 or cdd_max >= 15:
-            acciones.append(
-                {
-                    "amenaza": f"DÉFICIT HÍDRICO (CDD {cdd_max}d)",
-                    "recomendacion": acciones_cfg.get(
-                        "sequia",
-                        "Priorizar riego suplementario en etapas críticas y aplicar cobertura orgánica (mulching) para reducir evaporación.",
-                    ),
-                }
-            )
-        if not acciones:
-            acciones.append(
-                {
-                    "amenaza": "CONDICIONES ESTABLES",
-                    "recomendacion": acciones_cfg.get(
-                        "normal",
-                        "Continuar con el manejo agronómico habitual, monitoreo fitosanitario preventivo y registro de humedad del suelo.",
-                    ),
-                }
-            )
-
         tmin_abs = _safe_round(obs_estacion["tmin_c"].tail(180).min(), 1, 0.0)
         hr_ref = (
             float(hr_simulada)
@@ -2023,6 +2008,52 @@ class AgroIntelligenceEngine:
             except Exception:
                 fenologia_gdd = None
 
+        threshold_profile = crop_threshold_profile(
+            cultivo_key,
+            _safe_float((fenologia_gdd or {}).get("gdd_acumulado"), None),
+        )
+        # Umbral unificado: etapa fenológica actual (Tabla 4); sin GDD, la etapa más sensible.
+        umbral = (
+            float(threshold_profile["umbral_helada_c"]) if threshold_profile else self._crop_threshold(cultivo_key)
+        )
+
+        acciones = []
+        if p24 >= 25.0 or tmin24 <= umbral:
+            etapa_txt = (
+                f" · umbral {umbral} °C ({threshold_profile['etapa_referencia']})"
+                if threshold_profile
+                else f" · umbral referencial {umbral} °C"
+            )
+            acciones.append(
+                {
+                    "amenaza": f"HELADA PROYECTADA ({tmin24} °C{etapa_txt})",
+                    "recomendacion": acciones_cfg.get(
+                        "helada",
+                        "Aplicar riego ligero nocturno por aspersión o gravedad y activar barreras de humo/cobertura antes de las 17:00 h.",
+                    ),
+                }
+            )
+        if spi3_min <= -1.0 or cdd_max >= 15:
+            acciones.append(
+                {
+                    "amenaza": f"DÉFICIT HÍDRICO (CDD {cdd_max}d)",
+                    "recomendacion": acciones_cfg.get(
+                        "sequia",
+                        "Priorizar riego suplementario en etapas críticas y aplicar cobertura orgánica (mulching) para reducir evaporación.",
+                    ),
+                }
+            )
+        if not acciones:
+            acciones.append(
+                {
+                    "amenaza": "CONDICIONES ESTABLES",
+                    "recomendacion": acciones_cfg.get(
+                        "normal",
+                        "Continuar con el manejo agronómico habitual, monitoreo fitosanitario preventivo y registro de humedad del suelo.",
+                    ),
+                }
+            )
+
         return {
             "modelo_version": getattr(self, "modelo_version", "Legacy-ExtraTrees-Calibrado-1.3d"),
             "intervalos_conformales_disponibles": bool(
@@ -2058,8 +2089,15 @@ class AgroIntelligenceEngine:
             },
             "recomendaciones": {
                 "cultivo": cultivo_key,
-                "umbral_helada_c": umbral,
-                "etapas_criticas": ficha.get("etapas_criticas", ["Floración", "Llenado"]),
+                "umbral_helada_c": threshold_profile["umbral_helada_c"] if threshold_profile else umbral,
+                "umbral_dano_c": threshold_profile["umbral_dano_c"] if threshold_profile else None,
+                "criterio_umbral": threshold_profile["criterio_umbral"] if threshold_profile else "referencial",
+                "etapa_referencia": threshold_profile["etapa_referencia"] if threshold_profile else None,
+                "etapas_criticas": (
+                    threshold_profile["etapas_criticas"]
+                    if threshold_profile
+                    else ficha.get("etapas_criticas", ["Floración", "Llenado"])
+                ),
                 "acciones": acciones,
             },
         }
@@ -2226,7 +2264,7 @@ class AgroIntelligenceEngine:
             )
 
         return {
-            "cultivos_priorizados": self.reglas,
+            "cultivos_priorizados": self._crop_catalog(),
             "catalogo_distritos": catalogo_distritos,
             "estadisticas_provinciales_dra": stats_prov,
         }

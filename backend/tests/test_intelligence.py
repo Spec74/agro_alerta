@@ -450,8 +450,9 @@ def test_map_keeps_official_districts_without_dra_metrics(tmp_path, monkeypatch)
         crop["cultivo"]: crop["umbral_critico_c"]
         for crop in district_a["cultivos_vulnerables_detalle"]
     }
-    assert crop_thresholds["PAPA"] == 0.0
-    assert crop_thresholds["QUINUA"] == -2.0
+    # Tabla 4 (agro_physics.CROP_CONFIG): umbral de alerta de la etapa más sensible.
+    assert crop_thresholds["PAPA"] == 1.0   # Floración e inicio tuberización
+    assert crop_thresholds["QUINUA"] == -1.0  # Antesis y grano lechoso
     assert district_b["datos_dra_disponibles"] is False
     assert district_b["sup_sembrada_prom_ha"] == 0.0
     assert response["resumen_regional"]["distritos_sin_datos_dra"] == 2

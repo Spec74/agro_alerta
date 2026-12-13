@@ -105,6 +105,10 @@ export interface PrediccionIntegralResponse {
     cultivo: string;
     etapas_criticas: string[];
     umbral_helada_c: number;
+    /** Umbral de daño severo de la misma etapa (Tabla 4); null si el cultivo no tiene GDD. */
+    umbral_dano_c?: number | null;
+    criterio_umbral?: "etapa_actual" | "etapa_mas_sensible" | "referencial";
+    etapa_referencia?: string | null;
     acciones: Array<{ amenaza: string; recomendacion: string }>;
   };
 }

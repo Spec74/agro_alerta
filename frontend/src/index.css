@@ -2462,6 +2462,47 @@ select:focus-visible,
   color: color-mix(in srgb, var(--crop-accent, var(--tile-accent)) 45%, #ffffff);
 }
 
+.crop-stage-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.crop-stage-table th,
+.crop-stage-table td {
+  border-bottom: 1px solid var(--border-hairline);
+  padding: 0.3rem 0.25rem;
+  text-align: right;
+  color: var(--text-secondary);
+}
+
+.crop-stage-table thead th {
+  color: var(--text-muted);
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.crop-stage-table th[scope='row'],
+.crop-stage-table thead th:first-child {
+  text-align: left;
+  font-weight: 600;
+}
+
+.crop-stage-table th[scope='row'] small {
+  display: block;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.crop-stage-table .crop-stage-critical th,
+.crop-stage-table .crop-stage-critical td {
+  color: var(--text-content);
+  font-weight: 800;
+}
+
 .crop-priority-stages-label {
   margin-bottom: -0.35rem;
   color: var(--text-muted);

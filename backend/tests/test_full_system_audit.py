@@ -305,3 +305,31 @@ def test_integral_prediction_never_substitutes_another_district(engine_with_fake
     else:
         assert sin_dra.status_code == 404
     assert client.get("/api/v1/prediccion/integral", params={"distrito": "NO EXISTE"}).status_code == 404
+
+
+def test_crop_thresholds_are_unified_with_table_4(engine_with_fake_nwp) -> None:
+    from app.services.agro_physics import CROP_CONFIG, crop_threshold_profile
+
+    # Etapa más sensible de la Tabla 4 del informe.
+    expected = {"PAPA": 1.0, "MAIZ AMILACEO": 1.5, "QUINUA": -1.0, "CEBADA": -1.5, "HABA": 0.0}
+    for name, threshold in expected.items():
+        assert crop_threshold_profile(name)["umbral_helada_c"] == threshold
+    # Con GDD conocido se usa la etapa actual (papa, 300 GDD -> Desarrollo vegetativo, -1.0 °C).
+    assert crop_threshold_profile("papa", 300.0)["umbral_helada_c"] == -1.0
+    assert crop_threshold_profile("TRIGO") is None
+
+    client = TestClient(app)
+    catalog = client.get("/api/v1/gestion-agricola").json()["cultivos_priorizados"]
+    for name, threshold in expected.items():
+        assert catalog[name]["umbral_helada_c"] == threshold
+        assert catalog[name]["fenologia_gdd"] is True
+        assert len(catalog[name]["etapas"]) == len(CROP_CONFIG[crop_threshold_profile(name)["cultivo_clave"]]["etapas"])
+    assert catalog["TRIGO"]["fenologia_gdd"] is False
+
+    pred = client.get("/api/v1/prediccion/integral", params={"distrito": "CHIARA", "cultivo": "PAPA"}).json()
+    reco, feno = pred["recomendaciones"], pred["fisica_andina"]["fenologia_gdd"]
+    if feno is not None:
+        # Predicción y fenología usan el mismo umbral de la etapa actual.
+        assert reco["criterio_umbral"] == "etapa_actual"
+        assert reco["umbral_helada_c"] == feno["umbral_alerta_lt10_c"]
+        assert reco["etapa_referencia"] == feno["etapa_fenologica"]

@@ -198,15 +198,28 @@ function CropIconBadge({ crop }: { crop: string }) {
   )
 }
 
+function thresholdCaption(criterio?: string, etapa?: string | null) {
+  if (criterio === 'etapa_actual' && etapa) return `Etapa actual: ${etapa}`
+  if (criterio === 'etapa_mas_sensible' && etapa) return `Etapa más sensible: ${etapa}`
+  if (criterio === 'referencial') return 'Referencial (sin fenología GDD)'
+  return null
+}
+
 function CropSelectionPreview({
   crop,
   threshold,
+  damageThreshold,
+  thresholdCriterion,
+  referenceStage,
   stages,
   loading,
   error,
 }: {
   crop: string
   threshold?: number
+  damageThreshold?: number | null
+  thresholdCriterion?: string
+  referenceStage?: string | null
   stages?: string[]
   loading: boolean
   error: boolean
@@ -229,8 +242,15 @@ function CropSelectionPreview({
       </div>
       <div className="crop-preview-details">
         <div className="crop-preview-threshold">
-          <span>Umbral crítico de helada</span>
+          <span>Umbral de alerta por helada</span>
           <strong>{threshold !== undefined ? `${threshold} °C` : error ? 'No disponible' : loading ? 'Consultando…' : 'Pendiente'}</strong>
+          {threshold !== undefined && (
+            <small className="block text-[11px] text-secondary">
+              {[thresholdCaption(thresholdCriterion, referenceStage), damageThreshold !== null && damageThreshold !== undefined ? `daño severo ${damageThreshold} °C` : null]
+                .filter(Boolean)
+                .join(' · ')}
+            </small>
+          )}
         </div>
         <div className="crop-preview-stages">
           <span>Etapas sensibles</span>
@@ -906,6 +926,9 @@ function PredictiveWorkspace() {
           <CropSelectionPreview
             crop={cultivo}
             threshold={selectedPrediction?.recomendaciones.umbral_helada_c}
+            damageThreshold={selectedPrediction?.recomendaciones.umbral_dano_c}
+            thresholdCriterion={selectedPrediction?.recomendaciones.criterio_umbral}
+            referenceStage={selectedPrediction?.recomendaciones.etapa_referencia}
             stages={selectedPrediction?.recomendaciones.etapas_criticas}
             loading={loading}
             error={error}
@@ -1299,7 +1322,10 @@ function RecommendationsWorkspace() {
               </div>
               <div className="prescription-context-item prescription-context-item-threshold">
                 <ThermometerSnowflake aria-hidden="true" />
-                <span><small>Umbral de {selectedCrop.name}</small><strong>{pred.recomendaciones.umbral_helada_c} °C</strong></span>
+                <span>
+                  <small>Umbral de {selectedCrop.name}{pred.recomendaciones.etapa_referencia ? ` · ${pred.recomendaciones.etapa_referencia}` : ''}</small>
+                  <strong>{pred.recomendaciones.umbral_helada_c} °C</strong>
+                </span>
               </div>
             </div>
 
@@ -1657,8 +1683,19 @@ function AgricultureWorkspace() {
       string,
       {
         umbral_helada_c: number
+        umbral_dano_c?: number
         etapas_criticas: string[]
         acciones: Record<string, string>
+        fenologia_gdd?: boolean
+        fuente_umbral?: string
+        etapa_mas_sensible?: { etapa: string }
+        etapas?: Array<{
+          etapa: string
+          gdd_min: number
+          gdd_max: number | null
+          umbral_alerta_c: number
+          umbral_dano_c: number
+        }>
       }
     >
     estadisticas_provinciales_dra: Array<{
@@ -1744,9 +1781,37 @@ function AgricultureWorkspace() {
                   </div>
                   <div className="crop-priority-threshold">
                     <ThermometerSnowflake aria-hidden="true" />
-                    <span>Umbral de helada</span>
+                    <span>
+                      {info.fenologia_gdd
+                        ? `Umbral de alerta · ${info.etapa_mas_sensible?.etapa ?? 'etapa más sensible'}`
+                        : 'Umbral referencial (sin GDD)'}
+                    </span>
                     <strong>{info.umbral_helada_c} °C</strong>
                   </div>
+                  {info.etapas && info.etapas.length > 0 && (
+                    <table className="crop-stage-table">
+                      <caption className="sr-only">Umbrales de helada por etapa fenológica de {crop.name}</caption>
+                      <thead>
+                        <tr>
+                          <th scope="col">Etapa (GDD)</th>
+                          <th scope="col">Alerta</th>
+                          <th scope="col">Daño</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {info.etapas.map((stage) => (
+                          <tr key={stage.etapa} className={stage.etapa === info.etapa_mas_sensible?.etapa ? 'crop-stage-critical' : undefined}>
+                            <th scope="row">
+                              {stage.etapa}
+                              <small>{stage.gdd_max === null ? `≥ ${stage.gdd_min}` : `${stage.gdd_min}–${stage.gdd_max}`}</small>
+                            </th>
+                            <td>{stage.umbral_alerta_c} °C</td>
+                            <td>{stage.umbral_dano_c} °C</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
                   <p className="crop-priority-stages-label">Etapas críticas</p>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {info.etapas_criticas.map((et) => (

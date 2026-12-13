@@ -119,6 +119,77 @@ CROP_CONFIG: dict[str, dict] = {
 }
 
 
+# Nombres de cultivo del catálogo DRA / reglas agronómicas -> clave de CROP_CONFIG.
+CROP_ALIASES: dict[str, str] = {
+    "PAPA": "papa",
+    "MAIZ": "maiz",
+    "MAIZ AMILACEO": "maiz",
+    "QUINUA": "quinua",
+    "CEBADA": "cebada",
+    "HABA": "haba",
+}
+
+
+def crop_config_key(cultivo: str | None) -> str | None:
+    """Clave de CROP_CONFIG para un nombre de cultivo (acepta 'PAPA', 'Maíz amiláceo', 'maiz')."""
+    if not cultivo:
+        return None
+    import unicodedata
+
+    text = unicodedata.normalize("NFKD", str(cultivo)).encode("ascii", "ignore").decode("ascii")
+    text = " ".join(text.upper().replace("_", " ").split())
+    if text.lower() in CROP_CONFIG:
+        return text.lower()
+    return CROP_ALIASES.get(text)
+
+
+def crop_threshold_profile(cultivo: str | None, gdd_acumulado: float | None = None) -> dict | None:
+    """
+    Umbrales de helada de un cultivo derivados de la Tabla 4 (`CROP_CONFIG`): fuente única para
+    todos los módulos. `umbral_helada_c` es el umbral de ALERTA de la etapa actual si se conoce
+    el GDD acumulado; si no, el de la etapa más sensible (el más alto, criterio conservador).
+    Devuelve None si el cultivo no tiene parámetros fenológicos (p. ej. trigo).
+    """
+    key = crop_config_key(cultivo)
+    if key is None:
+        return None
+    cfg = CROP_CONFIG[key]
+    etapas = [
+        {
+            "etapa": nombre,
+            "gdd_min": g_min,
+            "gdd_max": None if g_max >= 9999 else g_max,
+            "umbral_alerta_c": alerta,
+            "umbral_dano_c": severo,
+        }
+        for g_min, g_max, nombre, alerta, severo in cfg["etapas"]
+    ]
+    mas_sensible = max(etapas, key=lambda e: (e["umbral_alerta_c"], e["umbral_dano_c"]))
+    ordenadas = sorted(etapas, key=lambda e: (e["umbral_alerta_c"], e["umbral_dano_c"]), reverse=True)
+
+    etapa_actual = None
+    if gdd_acumulado is not None:
+        etapa_actual = next(
+            (e for e in etapas if e["gdd_min"] <= gdd_acumulado < (e["gdd_max"] or float("inf"))),
+            etapas[-1],
+        )
+    referencia = etapa_actual or mas_sensible
+    return {
+        "cultivo_clave": key,
+        "cultivo": cfg["nombre"],
+        "t_base_c": cfg["t_base"],
+        "t_sup_c": cfg["t_upper"],
+        "umbral_helada_c": referencia["umbral_alerta_c"],
+        "umbral_dano_c": referencia["umbral_dano_c"],
+        "criterio_umbral": "etapa_actual" if etapa_actual else "etapa_mas_sensible",
+        "etapa_referencia": referencia["etapa"],
+        "etapa_mas_sensible": mas_sensible,
+        "etapas_criticas": [e["etapa"] for e in ordenadas[:2]],
+        "etapas": etapas,
+        "fuente": "Tabla 4 · agro_physics.CROP_CONFIG (GDD, McMaster & Wilhelm 1997)",
+    }
+
+
 # ---------------------------------------------------------------------------
 # 1. Bulbo húmedo
 # ---------------------------------------------------------------------------

@@ -34,7 +34,7 @@ const shortDay = new Intl.DateTimeFormat('es-PE', { day: '2-digit', month: 'shor
 const formatDay = (iso: string, short = false) => (short ? shortDay : dayFormat).format(new Date(`${iso}T12:00:00Z`))
 const mm = (value: number | null) => (value === null ? '—' : `${value.toLocaleString('es-PE')} mm`)
 const pct = (value: number | null) => (value === null ? '—' : `${value} %`)
-const LOW_CONFIDENCE_MEMBERS = 60
+const LOW_CONFIDENCE_MODELS = 2
 
 export default function Forecast15() {
   const [locations, setLocations] = useState<ForecastLocation[]>([])
@@ -157,7 +157,7 @@ export default function Forecast15() {
 
       {loading && !data && (
         <p className="flex items-center gap-2 text-sm text-secondary" aria-busy="true">
-          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Calculando 82 escenarios del ensamble…
+          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Calculando el ensamble de 5 modelos…
         </p>
       )}
       {error && (
@@ -247,7 +247,7 @@ export default function Forecast15() {
                     <tr key={day.fecha} className="border-b border-border/60">
                       <th scope="row" className="px-3 py-2 font-semibold text-content">
                         {formatDay(day.fecha)}
-                        {day.miembros < LOW_CONFIDENCE_MEMBERS && <span className="block text-[11px] font-normal text-muted">menor confianza ({day.miembros} escenarios)</span>}
+                        {(day.modelos ?? 5) <= LOW_CONFIDENCE_MODELS && <span className="block text-[11px] font-normal text-muted">menor confianza ({day.modelos} {day.modelos === 1 ? 'modelo' : 'modelos'})</span>}
                       </th>
                       <td className="px-3 py-2 text-right tabular-nums">
                         {pct(day.lluvia.prob_ge_1mm_pct)}
@@ -272,7 +272,7 @@ export default function Forecast15() {
               </table>
             </div>
             <p className="mt-3 text-xs leading-5 text-muted">
-              Cómo leerlo: «70 % de lluvia» significa que 70 de cada 100 escenarios del modelo dan 1 mm o más ese día.
+              Cómo leerlo: «70 % de lluvia» significa que, en promedio entre los modelos, 70 de cada 100 escenarios dan lluvia ese día.
               {' '}Ubicación: {data.ubicacion.nombre} a {data.ubicacion.altitud_usada_m?.toLocaleString('es-PE') ?? '—'} m s. n. m.
               {' '}{data.nota}
             </p>

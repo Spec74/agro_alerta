@@ -438,6 +438,7 @@ export interface ForecastLocation {
 export interface ForecastDay {
   fecha: string;
   miembros: number;
+  modelos?: number;
   lluvia: {
     prob_ge_1mm_pct: number | null;
     prob_ge_1mm_sin_calibrar_pct?: number | null;

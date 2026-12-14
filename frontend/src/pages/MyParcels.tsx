@@ -372,7 +372,7 @@ export default function MyParcels() {
         title="Mis parcelas"
         icon={MapPin}
         description="El riesgo de cada parcela se calcula en su punto exacto, a su altitud y con el umbral de helada de su cultivo y etapa."
-        source="ECMWF + NOAA (82 escenarios) · Tabla 4 de cultivos · Copernicus DEM"
+        source="Ensamble de 5 modelos (ECMWF, NOAA, ECCC, UKMO) calibrado con SENAMHI · Tabla 4 de cultivos · Copernicus DEM"
       />
 
       {!user.acepta_alertas && (

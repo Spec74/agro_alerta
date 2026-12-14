@@ -122,7 +122,7 @@ def evaluate_parcel(parcel: Dict[str, Any], today: Optional[date] = None) -> Dic
     profile = crop_threshold_profile(parcel["cultivo"], gdd)
     thresholds = (float(profile["umbral_helada_c"]), float(profile["umbral_dano_c"]))
     calibration = climatology.monthly_calibration(parcel["ubigeo"]) if parcel.get("ubigeo") else {}
-    forecast = fetch_district_ensemble(parcel["lat"], parcel["lon"], parcel["altitud_m"], calibration, None, thresholds)
+    forecast = fetch_district_ensemble(parcel["lat"], parcel["lon"], parcel["altitud_m"], calibration, None, thresholds, station_id)
 
     events: List[Dict[str, Any]] = []
     upcoming = [d for d in forecast["dias"] if date.fromisoformat(d["fecha"]) > today][:HORIZON_DAYS]

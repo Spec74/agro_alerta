@@ -110,7 +110,7 @@ def test_parcels_with_gps_belong_to_their_owner(client):
 
 
 def _fake_forecast(tmin_value, rain_value=3.0):
-    def fake(lat, lon, elevation_m, calibration=None, topo=None, frost_thresholds=None):
+    def fake(lat, lon, elevation_m, calibration=None, topo=None, frost_thresholds=None, station_id=None):
         today = date.today()
         times = [(today + timedelta(days=i)).isoformat() for i in range(15)]
         daily = {"time": times}

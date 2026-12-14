@@ -336,8 +336,9 @@ def get_forecast_15_days(
             "cad_ref": terrain["mediana"]["cad"],
         }
     try:
+        reference = (climatology.get_location(id) or {}).get("estacion_referencia") or (id if location["tipo"] == "ESTACION" else None)
         forecast = fetch_district_ensemble(
-            location["lat"], location["lon"], altitude, climatology.monthly_calibration(id), topo
+            location["lat"], location["lon"], altitude, climatology.monthly_calibration(id), topo, None, reference
         )
     except Exception as exc:  # servicio externo caído o lento
         raise HTTPException(

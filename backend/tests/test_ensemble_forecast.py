@@ -42,7 +42,7 @@ def test_days_without_enough_members_are_dropped() -> None:
 def test_endpoint_uses_dem_altitude_of_the_requested_scenario(monkeypatch) -> None:
     received = {}
 
-    def fake_fetch(lat, lon, elevation_m, calibration=None, topo=None):
+    def fake_fetch(lat, lon, elevation_m, calibration=None, topo=None, frost_thresholds=None, station_id=None):
         received.update(elevation=elevation_m, topo=topo)
         return {"dias": [], "acumulados": [], "fuente": "test"}
 
@@ -130,3 +130,30 @@ def test_real_climatology_labels_frost_reference_station():
     # Lluvia sí es propia del distrito (promedio de su polígono CHIRPS).
     assert all(isinstance(m["lluvia_mm_p50"], float) for m in district["mensual"])
     assert "falso_inicio_pct" in district["inicio_lluvias"]
+
+
+def test_multimodel_bias_correction_and_equal_weights():
+    """Un modelo con muchos miembros no domina, y el sesgo de Tmin de cada modelo se corrige."""
+    from app.services.ensemble_forecast import summarize_ensemble
+
+    times = ["2026-07-10", "2026-07-11"]
+    daily = {"time": times}
+    for i in range(40):  # modelo A: 40 miembros, 3 °C más cálido de lo real
+        daily[f"temperature_2m_min_member{i:02d}_model_a"] = [2.0, 2.0]
+        daily[f"precipitation_sum_member{i:02d}_model_a"] = [0.0, 0.0]
+    for i in range(10):  # modelo B: 10 miembros, sin sesgo, todos con helada
+        daily[f"temperature_2m_min_member{i:02d}_model_b"] = [-1.0, -1.0]
+        daily[f"precipitation_sum_member{i:02d}_model_b"] = [5.0, 5.0]
+    raw = summarize_ensemble(daily)
+    # Sin calibración, cada modelo pesa 50 %: la helada es 50 % (no 20 % como al contar miembros).
+    assert raw["dias"][0]["helada"]["prob_tmin_le_0_pct"] == 50.0
+    assert raw["dias"][0]["lluvia"]["prob_ge_1mm_pct"] == 50.0
+    calibration = {
+        "model_a": {"anual": {"sesgo_tmin_c": 3.0, "umbral_lluvia_mm": 1.0, "factor_lluvia": 1.0}},
+        "model_b": {"anual": {"sesgo_tmin_c": 0.0, "umbral_lluvia_mm": 6.0, "factor_lluvia": 0.5}},
+    }
+    fixed = summarize_ensemble(daily, model_calibration=calibration)
+    day = fixed["dias"][0]
+    assert day["modelos"] == 2
+    assert day["helada"]["prob_tmin_le_0_pct"] == 100.0  # 2 - 3 = -1 °C en el modelo A
+    assert day["lluvia"]["prob_ge_1mm_pct"] == 0.0  # 5 mm del modelo B no alcanza su umbral calibrado de 6 mm

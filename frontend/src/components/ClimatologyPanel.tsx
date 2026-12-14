@@ -23,12 +23,14 @@ export function formatMonthDay(value: string | null | undefined) {
 }
 
 /**
- * Clima típico de la ubicación (CHIRPS 1991-2020, CHIRTS 1991-2016): sirve de referencia para
- * interpretar el pronóstico y para planificar la siembra.
+ * Clima típico de la ubicación: lluvia CHIRPS 1991-2020 del propio distrito y heladas de la estación
+ * SENAMHI de referencia (rotulada), para interpretar el pronóstico y planificar la siembra.
  */
 export function ClimatologyPanel({ data, placeName }: { data: ClimatologyResponse; placeName: string }) {
   const onset = data.inicio_lluvias
   const frost = data.heladas
+  const ref = frost.referencia
+  const frostPlace = ref && !ref.es_propia ? ` en ${ref.nombre} (${ref.altitud_m.toLocaleString('es-PE')} m)` : ''
   const chartData = data.mensual.map((month) => ({
     mes: MONTHS[month.mes - 1],
     lluvia: month.lluvia_mm_p50,
@@ -54,7 +56,7 @@ export function ClimatologyPanel({ data, placeName }: { data: ClimatologyRespons
           )}
         </div>
         <div className="rounded-control border border-border bg-app p-4">
-          <p className="flex items-center gap-2 text-xs font-bold text-secondary"><Snowflake aria-hidden="true" className="h-4 w-4 text-primary" />Temporada de heladas</p>
+          <p className="flex items-center gap-2 text-xs font-bold text-secondary"><Snowflake aria-hidden="true" className="h-4 w-4 text-primary" />Temporada de heladas{frostPlace}</p>
           <p className="mt-1 text-xl font-bold text-content">
             {frost.ultima_helada_jul_dic_p50 ? `Última hacia el ${formatMonthDay(frost.ultima_helada_jul_dic_p50)}` : 'Sin heladas de jul a dic'}
           </p>
@@ -66,10 +68,16 @@ export function ClimatologyPanel({ data, placeName }: { data: ClimatologyRespons
               ? `Las heladas vuelven hacia el ${formatMonthDay(frost.primera_helada_feb_jun_p50)} (temprano: ${formatMonthDay(frost.primera_helada_feb_jun_p20)}).`
               : 'No hubo heladas de febrero a junio en el registro.'}
           </p>
+          {ref && !ref.es_propia && (
+            <p className="mt-2 text-xs leading-5 text-secondary">
+              Son heladas medidas en la estación SENAMHI más cercana. {placeName} está a unos {ref.altitud_ubicacion_m.toLocaleString('es-PE')} m
+              y la helada cambia mucho con la altitud y el relieve. Para tu parcela, usa el pronóstico con el escenario de terreno.
+            </p>
+          )}
         </div>
       </div>
 
-      <div className="mt-4 h-64" role="img" aria-label="Gráfico mensual de lluvia típica y probabilidad de helada; valores en la tabla siguiente">
+      <div className="mt-4 h-64" role="img" aria-label={`Gráfico mensual de lluvia típica y de noches con helada${frostPlace}; valores en la tabla siguiente`}>
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={chartData} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
             <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
@@ -78,9 +86,9 @@ export function ClimatologyPanel({ data, placeName }: { data: ClimatologyRespons
             <YAxis yAxisId="pct" orientation="right" domain={[0, 100]} unit="%" tick={{ fontSize: 11, fill: 'var(--text-muted)' }} />
             <Tooltip
               contentStyle={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 12, color: 'var(--text-content)' }}
-              formatter={(value, name) => (name === 'lluvia' ? [`${value} mm`, 'Lluvia del mes (mediana)'] : [`${value} %`, 'Noches con helada'])}
+              formatter={(value, name) => (name === 'lluvia' ? [`${value} mm`, 'Lluvia del mes (mediana)'] : [`${value} %`, `Noches con helada${frostPlace}`])}
             />
-            <Legend formatter={(value) => (value === 'lluvia' ? 'Lluvia del mes (mm)' : 'Noches con helada (%)')} />
+            <Legend formatter={(value) => (value === 'lluvia' ? 'Lluvia del mes (mm)' : `Noches con helada${frostPlace} (%)`)} />
             <Bar yAxisId="mm" dataKey="lluvia" fill="var(--chart-precipitation)" radius={[4, 4, 0, 0]} />
             <Line yAxisId="pct" dataKey="helada" stroke="var(--chart-frost)" strokeWidth={2.5} dot={{ r: 3 }} />
           </ComposedChart>
@@ -97,8 +105,8 @@ export function ClimatologyPanel({ data, placeName }: { data: ClimatologyRespons
                 <th scope="col" className="px-2 py-1">Mes</th>
                 <th scope="col" className="px-2 py-1 text-right">Lluvia típica</th>
                 <th scope="col" className="px-2 py-1 text-right">Año seco – año lluvioso</th>
-                <th scope="col" className="px-2 py-1 text-right">Noches con helada</th>
-                <th scope="col" className="px-2 py-1 text-right">Tmin media</th>
+                <th scope="col" className="px-2 py-1 text-right">Noches con helada{ref && !ref.es_propia ? ` (${ref.nombre})` : ''}</th>
+                <th scope="col" className="px-2 py-1 text-right">Tmin media{ref && !ref.es_propia ? ` (${ref.nombre})` : ''}</th>
               </tr>
             </thead>
             <tbody>

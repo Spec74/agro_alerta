@@ -113,3 +113,20 @@ def test_climatology_endpoint_serves_location_or_404(monkeypatch) -> None:
     assert body["inicio_lluvias"]["fecha_p50"] == "11-20"
     assert climatology.monthly_calibration("000664")[12]["umbral_modelo_mm"] == 2.5
     assert client.get("/api/v1/climatologia", params={"id": "050105"}).status_code == 404
+
+
+def test_real_climatology_labels_frost_reference_station():
+    """Las heladas de un distrito no se extrapolan: vienen de una estación SENAMHI rotulada."""
+    from app.services import climatology
+
+    climatology._data = None
+    district = climatology.get_location("050101")  # Ayacucho (Huamanga)
+    station = climatology.get_location("000664")   # Wayllapampa
+    assert district is not None and station is not None
+    ref = district["heladas"]["referencia"]
+    assert ref["id"] == "000664" and ref["es_propia"] is False
+    assert station["heladas"]["referencia"]["es_propia"] is True
+    assert [m["prob_helada_dia_pct"] for m in district["mensual"]] == [m["prob_helada_dia_pct"] for m in station["mensual"]]
+    # Lluvia sí es propia del distrito (promedio de su polígono CHIRPS).
+    assert all(isinstance(m["lluvia_mm_p50"], float) for m in district["mensual"])
+    assert "falso_inicio_pct" in district["inicio_lluvias"]

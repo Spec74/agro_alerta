@@ -1,4 +1,7 @@
-"""Climatología por ubicación (CHIRPS v3 / CHIRTS / ERA5) generada por scripts/build_climatology.py."""
+"""Climatología por ubicación (lluvia CHIRPS, heladas de la estación SENAMHI de referencia, calibración ERA5).
+
+La genera scripts/build_climatology.py.
+"""
 from __future__ import annotations
 
 import json

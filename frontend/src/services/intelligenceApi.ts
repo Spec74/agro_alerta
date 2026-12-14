@@ -494,5 +494,7 @@ export interface ClimatologyResponse {
     primera_helada_feb_jun_p20: string | null;
     primera_helada_feb_jun_p50: string | null;
     anios_con_helada_feb_jun_pct: number;
+    /** Las heladas son de la estación SENAMHI de referencia, no del distrito (no se extrapolan). */
+    referencia?: { id: string; nombre: string; altitud_m: number; es_propia: boolean; altitud_ubicacion_m: number };
   };
 }

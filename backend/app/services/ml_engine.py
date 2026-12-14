@@ -2067,18 +2067,10 @@ class AgroIntelligenceEngine:
         return catalog
 
     def _district_ubigeo(self, distrito: str, provincia: Optional[str]) -> Optional[str]:
-        """UBIGEO del distrito (catálogo de pronóstico) a partir del nombre normalizado."""
-        def fold(text: Any) -> str:
-            return unicodedata.normalize("NFKD", str(text)).encode("ascii", "ignore").decode("ascii").strip().upper()
+        """UBIGEO INEI del distrito (catálogo de centroides; tolera espacios y tildes)."""
+        from app.services.district_catalog import ubigeo_for
 
-        target = fold(distrito)
-        candidates = [
-            loc for loc in self.get_forecast_locations()
-            if loc.get("tipo") == "DISTRITO" and fold(loc.get("nombre", "")) == target
-        ]
-        if provincia and len(candidates) > 1:
-            candidates = [c for c in candidates if str(c.get("provincia", "")).strip().upper() == provincia.strip().upper()] or candidates
-        return candidates[0]["id"] if candidates else None
+        return ubigeo_for(distrito, provincia)
 
     def predecir_integral(
         self,

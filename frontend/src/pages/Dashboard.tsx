@@ -410,7 +410,7 @@ export default function Dashboard() {
             }
             className="data-panel data-panel-alert"
             action={
-              <Link to="/alertas" className="text-xs font-semibold text-primary hover:underline">
+              <Link to="/reportes" className="text-xs font-semibold text-primary hover:underline">
                 Ver boletín
               </Link>
             }

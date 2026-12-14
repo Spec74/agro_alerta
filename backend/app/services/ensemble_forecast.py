@@ -262,8 +262,13 @@ def fetch_district_ensemble(
     topo: Optional[Dict[str, float]] = None,
     frost_thresholds: Optional[tuple[float, float]] = None,
     station_id: Optional[str] = None,
+    retries: int = 0,
 ) -> Dict[str, Any]:
-    """Pronóstico 15 días para un punto, con caché de 3 h. `station_id`: estación SENAMHI de referencia."""
+    """Pronóstico 15 días para un punto, con caché de 3 h. `station_id`: estación SENAMHI de referencia.
+
+    Sin ajuste de terreno solo se piden lluvia y mínima (la consulta pesa la mitad en la cuota de
+    Open-Meteo). `retries`: reintentos con espera creciente si el servicio responde 429.
+    """
     key = f"{lat:.4f},{lon:.4f},{elevation_m or 0:.0f},{bool(calibration)},{sorted((topo or {}).items())},{frost_thresholds},{station_id}"
     now = time.monotonic()
     with _lock:
@@ -274,7 +279,7 @@ def fetch_district_ensemble(
     params = {
         "latitude": lat,
         "longitude": lon,
-        "daily": "precipitation_sum,temperature_2m_min,cloud_cover_mean,wind_speed_10m_mean",
+        "daily": "precipitation_sum,temperature_2m_min" + (",cloud_cover_mean,wind_speed_10m_mean" if topo else ""),
         "wind_speed_unit": "ms",
         "models": MODELS,
         "forecast_days": FORECAST_DAYS,
@@ -282,7 +287,11 @@ def fetch_district_ensemble(
     }
     if elevation_m is not None and np.isfinite(elevation_m):
         params["elevation"] = round(float(elevation_m))
-    response = httpx.get(ENSEMBLE_URL, params=params, timeout=45.0)
+    for attempt in range(retries + 1):
+        response = httpx.get(ENSEMBLE_URL, params=params, timeout=45.0)
+        if response.status_code != 429 or attempt == retries:
+            break
+        time.sleep(30 * (attempt + 1))
     response.raise_for_status()
     payload = response.json()
     if payload.get("error"):

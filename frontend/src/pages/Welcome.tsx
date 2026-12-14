@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 
 const highlights = [
-  { icon: CloudSun, label: 'Lluvia y helada a 15 días', to: '/pronostico', tone: 'welcome-highlight-climate' },
+  { icon: CloudSun, label: 'Helada y lluvia en mi chacra', to: '/mi-campo', tone: 'welcome-highlight-climate' },
   { icon: MapPin, label: 'Alertas para mis parcelas', to: '/mis-parcelas', tone: 'welcome-highlight-alerts' },
   { icon: Sprout, label: 'Cuándo sembrar', to: '/siembra', tone: 'welcome-highlight-crops' },
 ]

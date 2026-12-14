@@ -345,7 +345,8 @@ export const intelligenceApi = {
     estacion_id?: string;
   }) => api.get<MapResponse>("/prediccion/heladas", { params, timeout: 60000 }).then((r) => r.data),
   getPrediccionIntegral: (params: {
-    distrito: string;
+    distrito?: string;
+    ubigeo?: string;
     cultivo: string;
     fecha_siembra?: string | null;
   }) =>
@@ -367,6 +368,10 @@ export const intelligenceApi = {
   getForecast15Days: (id: string, escenario: ForecastScenario) =>
     api
       .get<Forecast15DaysResponse>("/pronostico/15dias", { params: { id, escenario }, timeout: 45000 })
+      .then((r) => r.data),
+  getRegionalForecast: () =>
+    api
+      .get<RegionalForecast | { estado: "CALCULANDO"; progreso?: { hechos: number; total: number } }>("/pronostico/regional", { timeout: 30000 })
       .then((r) => r.data),
   getSeasonalOutlook: (id: string) =>
     api.get<SeasonalOutlookResponse>("/perspectiva-estacional", { params: { id } }).then((r) => r.data),
@@ -595,4 +600,38 @@ export interface PlantingAdviceResponse {
   mejor_ventana: { nivel: string | null; desde: string | null; hasta: string | null; fechas: string[] };
   metodo: string;
   enso: EnsoStatus | null;
+}
+
+export interface RegionalDay {
+  fecha: string;
+  modelos: number | null;
+  helada_nivel: string;
+  helada_prob: number | null;
+  tmin_p50: number | null;
+  tmin_p10: number | null;
+  lluvia_prob: number | null;
+  lluvia_mm: number | null;
+  lluvia_fuerte_prob: number | null;
+}
+
+export interface RegionalLocation {
+  id: string;
+  tipo: "DISTRITO" | "ESTACION";
+  nombre: string;
+  provincia: string | null;
+  lat: number | null;
+  lon: number | null;
+  altitud_m: number | null;
+  estacion_referencia: string | null;
+  dias: RegionalDay[];
+  acumulados: Array<{ desde: string; hasta: string; mm_p10: number | null; mm_p50: number | null; mm_p90: number | null; prob_ge_20mm_pct: number | null }>;
+}
+
+export interface RegionalForecast {
+  generado_utc: string;
+  fechas: string[];
+  ubicaciones: Record<string, RegionalLocation>;
+  sin_datos: string[];
+  fuente: string;
+  segundos_calculo?: number;
 }

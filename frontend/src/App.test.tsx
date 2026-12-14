@@ -1,9 +1,10 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { AuthProvider } from './lib/auth'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Dashboard from './pages/Dashboard'
 import Welcome from './pages/Welcome'
+import MyField from './pages/MyField'
 import Climate from './pages/Climate'
 import ModulePlaceholder from './pages/ModulePlaceholder'
 import { intelligenceApi } from './services/intelligenceApi'
@@ -68,7 +69,7 @@ describe('Bienvenida', () => {
 
     expect(screen.getByRole('heading', { name: /El clima cambia/ })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Registrar mis parcelas' })).toHaveAttribute('href', '/cuenta')
-    expect(screen.getByRole('link', { name: 'Lluvia y helada a 15 días' })).toHaveAttribute('href', '/pronostico')
+    expect(screen.getByRole('link', { name: 'Helada y lluvia en mi chacra' })).toHaveAttribute('href', '/mi-campo')
     expect(screen.getByRole('link', { name: 'Alertas para mis parcelas' })).toHaveAttribute('href', '/mis-parcelas')
     expect(screen.getByRole('link', { name: 'Cuándo sembrar' })).toHaveAttribute('href', '/siembra')
   })
@@ -193,43 +194,10 @@ describe('Climate', () => {
   })
 })
 
-describe('Módulos', () => {
-  it('permite identificar y activar un nivel de riesgo de alertas', async () => {
-    vi.spyOn(intelligenceApi, 'getAlertas').mockResolvedValueOnce([{
-      estacion_id: '000665',
-      estacion_nombre: 'Los Morochucos',
-      provincia: 'CANGALLO',
-      distrito: 'LOS MOROCHUCOS',
-      altitud_msnm: 3330,
-      fecha_emision: '2026-11-29',
-      fenomeno: 'HELADA',
-      probabilidad_24h_pct: 68,
-      tmin_pronosticada_24h_c: 0.8,
-      nivel_riesgo: 'ALTO',
-    }])
-
-    render(
-      <MemoryRouter>
-        <AuthProvider><ModulePlaceholder title="Alertas agroclimáticas" /></AuthProvider>
-      </MemoryRouter>,
-    )
-
-    const dangerFilter = await screen.findByRole('button', { name: 'Alerta / Alto (1)' })
-    expect(screen.getByRole('button', { name: 'Peligro / Crítico (0)' })).toBeInTheDocument()
-    expect(dangerFilter).toHaveAttribute('aria-pressed', 'false')
-    fireEvent.click(dangerFilter)
-    expect(dangerFilter).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByText('Estación Los Morochucos (000665)')).toBeInTheDocument()
-  })
-
-  it('renderiza una vista para cada módulo configurado', () => {
+describe('Módulos técnicos', () => {
+  it('renderiza Fuentes de datos, Cultivos y pérdidas y Boletín', () => {
     const pending = () => new Promise<never>(() => {})
     vi.spyOn(intelligenceApi, 'getGestionAgricola').mockImplementation(pending)
-    vi.spyOn(intelligenceApi, 'getMetricasModelos').mockResolvedValue(modelMetricsResponse)
-    vi.spyOn(intelligenceApi, 'getPrediccionIntegral')
-      .mockImplementation(pending)
-    vi.spyOn(intelligenceApi, 'getMapa').mockImplementation(pending)
-    vi.spyOn(intelligenceApi, 'getAlertas').mockImplementation(pending)
     vi.spyOn(intelligenceApi, 'getDatasets').mockImplementation(pending)
     vi.spyOn(intelligenceApi, 'getSyncStatus').mockImplementation(pending)
     vi.spyOn(intelligenceApi, 'getDashboard').mockImplementation(pending)
@@ -238,75 +206,44 @@ describe('Módulos', () => {
     vi.spyOn(intelligenceApi, 'getClimatology').mockImplementation(pending)
 
     const titles: Array<[string, string]> = [
-      ['Alertas agroclimáticas', 'Alertas agroclimáticas'],
-      ['Modelo predictivo', 'Predicción de heladas'],
-      ['Modelo prescriptivo', 'Recomendaciones'],
-      ['Gestión de datasets', 'Gestión de datasets'],
-      ['Gestión agrícola', 'Gestión agrícola'],
-      ['Reportes', 'Reportes'],
+      ['Gestión de datasets', 'Fuentes de datos'],
+      ['Gestión agrícola', 'Cultivos y pérdidas'],
+      ['Reportes', 'Boletín e informes'],
     ]
-
     for (const [title, heading] of titles) {
-      render(
-        <MemoryRouter>
-          <AuthProvider><ModulePlaceholder title={title} /></AuthProvider>
-        </MemoryRouter>,
-      )
-
+      render(<MemoryRouter><AuthProvider><ModulePlaceholder title={title} /></AuthProvider></MemoryRouter>)
       expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument()
       cleanup()
     }
   })
+})
 
-  it('preselecciona el distrito indicado en la URL del módulo predictivo', async () => {
-    vi.spyOn(intelligenceApi, 'getGestionAgricola').mockResolvedValue({
-      catalogo_distritos: [{ provincia_norm: 'HUAMANGA', distrito_norm: 'QUINUA' }],
+describe('Mi campo', () => {
+  it('resume helada y lluvia de la semana con palabra y número', async () => {
+    const day = (fecha: string, nivel: string, prob: number) => ({
+      fecha, modelos: 5, helada_nivel: nivel, helada_prob: prob, tmin_p50: -1.5, tmin_p10: -3,
+      lluvia_prob: 70, lluvia_mm: 3, lluvia_fuerte_prob: 5,
     })
-    vi.spyOn(intelligenceApi, 'getMetricasModelos').mockResolvedValue(modelMetricsResponse)
-    const predictionRequest = vi.spyOn(intelligenceApi, 'getPrediccionIntegral')
-      .mockImplementation(() => new Promise<never>(() => {}))
-
-    render(
-      <MemoryRouter initialEntries={['/prediccion?distrito=QUINUA']}>
-        <AuthProvider><ModulePlaceholder title="Modelo predictivo" /></AuthProvider>
-      </MemoryRouter>,
-    )
-
-    await waitFor(() => {
-      expect(predictionRequest).toHaveBeenCalledWith(
-        expect.objectContaining({ distrito: 'QUINUA' }),
-      )
+    vi.spyOn(intelligenceApi, 'getForecastLocations').mockResolvedValue([
+      { tipo: 'DISTRITO', id: '050108', nombre: 'QUINUA', provincia: 'HUAMANGA', lat: -13.05, lon: -74.14, altitudes_m: { mediana: 3300, fondo_valle: 3000, ladera_media: 3600 } },
+    ])
+    vi.spyOn(intelligenceApi, 'getRegionalForecast').mockResolvedValue({
+      generado_utc: 'x', fechas: ['2026-07-10'], sin_datos: [], fuente: 'prueba',
+      ubicaciones: { '050108': {
+        id: '050108', tipo: 'DISTRITO', nombre: 'QUINUA', provincia: 'HUAMANGA', lat: -13.05, lon: -74.14, altitud_m: 3300,
+        estacion_referencia: '000664',
+        dias: [day('2026-07-10', 'BAJO', 5), day('2026-07-11', 'ALTO', 72)],
+        acumulados: [{ desde: '2026-07-10', hasta: '2026-07-16', mm_p10: 1, mm_p50: 4, mm_p90: 9, prob_ge_20mm_pct: 0 }],
+      } },
     })
+    vi.spyOn(intelligenceApi, 'getPrediccionIntegral').mockImplementation(() => new Promise<never>(() => {}))
+    vi.spyOn(intelligenceApi, 'getClimatology').mockImplementation(() => new Promise<never>(() => {}))
+    window.localStorage.setItem('agroalerta.micampo', JSON.stringify({ tipo: 'distrito', id: '050108', cultivo: 'PAPA', siembra: null }))
 
-    fireEvent.change(screen.getByRole('combobox', { name: 'Cultivo' }), {
-      target: { value: 'QUINUA' },
-    })
+    render(<MemoryRouter><AuthProvider><MyField /></AuthProvider></MemoryRouter>)
 
-    expect(screen.getByRole('region', { name: 'Ficha del cultivo Quinua' })).toBeInTheDocument()
-    expect(screen.getByText('Grano andino · Ayacucho')).toBeInTheDocument()
-    await waitFor(() => {
-      expect(predictionRequest).toHaveBeenLastCalledWith(
-        expect.objectContaining({ distrito: 'QUINUA', cultivo: 'QUINUA' }),
-      )
-    })
-  })
-
-  it('Prescripción conserva el distrito de la URL y consulta el cultivo elegido', async () => {
-    vi.spyOn(intelligenceApi, 'getGestionAgricola').mockResolvedValue({
-      catalogo_distritos: [{ provincia_norm: 'HUAMANGA', distrito_norm: 'CHIARA' }],
-    })
-    const request = vi.spyOn(intelligenceApi, 'getPrediccionIntegral').mockImplementation(() => new Promise<never>(() => {}))
-
-    const { getByRole } = render(
-      <MemoryRouter initialEntries={['/prescriptivo?distrito=CHIARA']}>
-        <AuthProvider><ModulePlaceholder title="Modelo prescriptivo" /></AuthProvider>
-      </MemoryRouter>,
-    )
-
-    expect(getByRole('heading', { name: 'Distrito y cultivo' })).toBeInTheDocument()
-    fireEvent.change(getByRole('combobox', { name: 'Cultivo' }), { target: { value: 'HABA' } })
-    await waitFor(() => {
-      expect(request).toHaveBeenLastCalledWith(expect.objectContaining({ distrito: 'CHIARA', cultivo: 'HABA' }))
-    })
+    expect(await screen.findByText(/Helada el sábado, 11 jul.*probable \(72 %\)/)).toBeInTheDocument()
+    expect(screen.getByText(/Lluvia esperada esta semana: 4 mm/)).toBeInTheDocument()
+    window.localStorage.removeItem('agroalerta.micampo')
   })
 })

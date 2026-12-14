@@ -12,6 +12,7 @@ from app.api.v1.accounts import router as accounts_router
 from app.api.v1.intelligence import router as intelligence_router
 from app.core.config import settings
 from app.services.ml_engine import ml_engine
+from app.services.regional_forecast import scheduler_loop as regional_scheduler_loop
 from app.services.weather_ingestion import daily_scheduler_loop, init_db_and_seed, sync_if_stale
 
 logger = logging.getLogger("agroalerta.api")
@@ -32,12 +33,13 @@ async def lifespan(app: FastAPI):
     catchup_task = asyncio.create_task(startup_catchup())
     scheduler_task = asyncio.create_task(daily_scheduler_loop())
     alerts_task = asyncio.create_task(alerts_scheduler_loop())
+    regional_task = asyncio.create_task(regional_scheduler_loop())
     try:
         yield
     finally:
-        for task in (catchup_task, scheduler_task, alerts_task):
+        for task in (catchup_task, scheduler_task, alerts_task, regional_task):
             task.cancel()
-        await asyncio.gather(catchup_task, scheduler_task, alerts_task, return_exceptions=True)
+        await asyncio.gather(catchup_task, scheduler_task, alerts_task, regional_task, return_exceptions=True)
 
 
 app = FastAPI(

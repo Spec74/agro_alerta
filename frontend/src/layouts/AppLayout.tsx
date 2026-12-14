@@ -2,8 +2,6 @@ import { useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   Activity,
-  AlertTriangle,
-  BarChart3,
   Bell,
   ChevronLeft,
   ChevronRight,
@@ -17,7 +15,7 @@ import {
   Moon,
   Search,
   Sprout,
-  ClipboardCheck,
+  Home,
   Sun,
   ThermometerSun,
   CloudRain,
@@ -39,30 +37,23 @@ const RISK_BADGE_CLASS = {
 
 const navigation = [
   {
-    section: 'Monitoreo',
+    section: 'Para tu campo',
     links: [
-      { to: '/dashboard', label: 'Resumen', icon: LayoutDashboard },
+      { to: '/mi-campo', label: 'Mi campo', icon: Home },
       { to: '/pronostico', label: 'Pronóstico 15 días', icon: CloudRain },
+      { to: '/mapa', label: 'Mapa de riesgo', icon: Map },
       { to: '/siembra', label: 'Siembra y temporada', icon: Sprout },
       { to: '/mis-parcelas', label: 'Mis parcelas', icon: MapPin },
-      { to: '/clima', label: 'Clima', icon: ThermometerSun },
-      { to: '/mapa', label: 'Mapa vivo', icon: Map },
-      { to: '/alertas', label: 'Alertas', icon: AlertTriangle },
     ],
   },
   {
-    section: 'Análisis',
+    section: 'Datos y métodos',
     links: [
-      { to: '/predictivo', label: 'Predicción de heladas', icon: BarChart3 },
-      { to: '/prescriptivo', label: 'Recomendaciones', icon: ClipboardCheck },
-    ],
-  },
-  {
-    section: 'Gestión',
-    links: [
-      { to: '/datasets', label: 'Datasets', icon: Database },
-      { to: '/agricultura', label: 'Agricultura', icon: Wheat },
-      { to: '/reportes', label: 'Reportes', icon: FileText },
+      { to: '/dashboard', label: 'Resumen técnico', icon: LayoutDashboard },
+      { to: '/clima', label: 'Clima por estación', icon: ThermometerSun },
+      { to: '/datasets', label: 'Fuentes de datos', icon: Database },
+      { to: '/agricultura', label: 'Cultivos y pérdidas', icon: Wheat },
+      { to: '/reportes', label: 'Boletín e informes', icon: FileText },
     ],
   },
 ]
@@ -298,7 +289,7 @@ export default function AppLayout() {
                   <div className="mb-2 flex items-center justify-between border-b border-border pb-2">
                     <span className="text-xs font-bold text-content">Avisos térmicos (+24h)</span>
                     <Link
-                      to="/alertas"
+                      to="/mi-campo"
                       onClick={() => setAlertsOpen(false)}
                       className="text-[11px] font-semibold text-primary hover:underline"
                     >

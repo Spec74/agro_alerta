@@ -7,7 +7,8 @@ const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Welcome = lazy(() => import('./pages/Welcome'))
 const Climate = lazy(() => import('./pages/Climate'))
 const ModulePlaceholder = lazy(() => import('./pages/ModulePlaceholder'))
-const Mapa = lazy(() => import('./pages/Mapa'))
+const RiskMap = lazy(() => import('./pages/RiskMap'))
+const MyField = lazy(() => import('./pages/MyField'))
 const Forecast15 = lazy(() => import('./pages/Forecast15'))
 const Planting = lazy(() => import('./pages/Planting'))
 const Account = lazy(() => import('./pages/Account'))
@@ -40,9 +41,6 @@ function lazyElement(Page: ComponentType) {
 const modules = [
   ['clima', 'Monitoreo climático'],
   ['mapa', 'Mapa agrícola'],
-  ['alertas', 'Alertas agroclimáticas'],
-  ['predictivo', 'Modelo predictivo'],
-  ['prescriptivo', 'Modelo prescriptivo'],
   ['datasets', 'Gestión de datasets'],
   ['agricultura', 'Gestión agrícola'],
   ['reportes', 'Reportes'],
@@ -57,7 +55,7 @@ export default function App() {
           <Route path="/" element={lazyElement(Welcome)} />
           <Route path="/dashboard" element={lazyElement(Dashboard)} />
           <Route path="/clima" element={lazyElement(Climate)} />
-          <Route path="/mapa" element={lazyElement(Mapa)} />
+          <Route path="/mapa" element={lazyElement(RiskMap)} />
           <Route path="/pronostico" element={lazyElement(Forecast15)} />
           <Route path="/siembra" element={lazyElement(Planting)} />
           <Route path="/mis-parcelas" element={lazyElement(MyParcels)} />
@@ -66,11 +64,11 @@ export default function App() {
           <Route path="/verificar" element={<Suspense fallback={<PageSkeleton />}><AccountLink mode="verificar" /></Suspense>} />
           <Route path="/restablecer" element={<Suspense fallback={<PageSkeleton />}><AccountLink mode="restablecer" /></Suspense>} />
           <Route path="/baja" element={<Suspense fallback={<PageSkeleton />}><AccountLink mode="baja" /></Suspense>} />
-          <Route path="/prediccion" element={
-            <Suspense fallback={<PageSkeleton />}>
-              <ModulePlaceholder title="Modelo predictivo" />
-            </Suspense>
-          } />
+          <Route path="/mi-campo" element={lazyElement(MyField)} />
+          {/* Módulos reunidos en Mi campo: las direcciones antiguas siguen funcionando. */}
+          {['/alertas', '/predictivo', '/prescriptivo', '/prediccion'].map((path) => (
+            <Route key={path} path={path} element={<Navigate to="/mi-campo" replace />} />
+          ))}
           {modules.filter(([path]) => path !== 'clima' && path !== 'mapa').map(([path, title]) => (
             <Route
               key={path}

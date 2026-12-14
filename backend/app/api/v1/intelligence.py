@@ -3,7 +3,7 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -13,7 +13,7 @@ from app.services.ml_engine import ml_engine
 from app.services.risk_scale import scale_description
 from app.services.senamhi_csv import parse_senamhi_csv
 from app.services.ensemble_forecast import fetch_district_ensemble
-from app.services import climatology, planting_advisor, seasonal_outlook
+from app.services import climatology, planting_advisor, regional_forecast, seasonal_outlook
 from app.services.weather_ingestion import (
     get_senamhi_diagnostics,
     get_sync_status,
@@ -112,11 +112,21 @@ def get_mapa(
 
 @router.get("/prediccion/integral")
 def get_prediccion(
-    distrito: str = Query(..., description="Nombre del distrito en Ayacucho"),
+    distrito: Optional[str] = Query(None, description="Nombre del distrito en Ayacucho"),
     provincia: Optional[str] = Query(None),
+    ubigeo: Optional[str] = Query(None, pattern=r"^\d{6}$", description="Alternativa al nombre: UBIGEO INEI"),
     cultivo: str = Query("PAPA"),
     fecha_siembra: Optional[date] = Query(None, description="Si se omite: inicio típico de lluvias del distrito"),
 ):
+    if ubigeo:
+        from app.services.district_catalog import by_ubigeo
+
+        entry = by_ubigeo(ubigeo)
+        if entry is None:
+            raise HTTPException(status_code=404, detail=f"UBIGEO {ubigeo} no está en el catálogo de Ayacucho")
+        distrito, provincia = entry["distrito_norm"], entry["provincia_norm"]
+    if not distrito:
+        raise HTTPException(status_code=422, detail="Indique el distrito o su UBIGEO")
     try:
         return ml_engine.predecir_integral(
             distrito=distrito,
@@ -350,6 +360,15 @@ def get_forecast_15_days(
         **forecast,
     }
 
+
+
+@router.get("/pronostico/regional")
+def get_regional_forecast(response: Response):
+    """Helada y lluvia de hoy a +15 días en los 116 distritos y 5 estaciones (precalculado cada 6 h)."""
+    data = regional_forecast.current()
+    if data.get("estado") == "CALCULANDO":
+        response.status_code = 202
+    return data
 
 
 @router.get("/perspectiva-estacional")

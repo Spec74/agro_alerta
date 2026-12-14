@@ -81,3 +81,20 @@ def test_seas5_months_are_flagged_only_with_local_skill(tmp_path, monkeypatch):
     model = seasonal_outlook.model_outlook("050101")
     assert [m["util"] for m in model["meses"]] == [True, False]
     assert seasonal_outlook.model_outlook("059999") is None
+
+
+def test_regional_forecast_endpoint_and_likelihood_words():
+    from app.services import regional_forecast
+
+    assert regional_forecast.likelihood_word(95) == "Muy probable"
+    assert regional_forecast.likelihood_word(70) == "Probable"
+    assert regional_forecast.likelihood_word(30) == "Posible"
+    assert regional_forecast.likelihood_word(5) == "Poco probable"
+    client = TestClient(app)
+    regional_forecast.set_snapshot(None)
+    pending = client.get("/api/v1/pronostico/regional")
+    assert pending.status_code == 202 and pending.json()["estado"] == "CALCULANDO"
+    regional_forecast.set_snapshot({"generado_utc": "x", "fechas": ["2026-12-14"], "ubicaciones": {"050101": {"id": "050101"}}})
+    ready = client.get("/api/v1/pronostico/regional")
+    assert ready.status_code == 200 and "050101" in ready.json()["ubicaciones"]
+    regional_forecast.set_snapshot(None)

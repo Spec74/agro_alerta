@@ -1,0 +1,231 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { CircleMarker, GeoJSON, MapContainer, Polygon, TileLayer, Tooltip } from 'react-leaflet'
+import type { Feature, FeatureCollection, Geometry } from 'geojson'
+import type { Layer, PathOptions } from 'leaflet'
+import 'leaflet/dist/leaflet.css'
+import { CloudRain, Loader2, MapPin, Snowflake, X } from 'lucide-react'
+import { useAuth } from '../lib/auth'
+import { riskMapColor, riskShortLabel, riskSymbol, RISK_SCALE, type RiskLevel } from '../lib/riskScale'
+import { accountsApi, type Parcel } from '../services/accountsApi'
+import { intelligenceApi, type RegionalForecast, type RegionalLocation } from '../services/intelligenceApi'
+
+type Hazard = 'helada' | 'lluvia'
+
+const AYACUCHO_BOUNDS: [[number, number], [number, number]] = [[-15.9, -75.4], [-12.0, -72.6]]
+const LEVELS_DESC: RiskLevel[] = ['CRITICO', 'ALTO', 'MODERADO', 'BAJO']
+/** Probabilidad de lluvia: palabra (OMM/TD-N.º 1422) y escala azul; el rojo/naranja queda solo para riesgo. */
+const RAIN_CLASSES = [
+  { min: 90, word: 'Muy probable', color: '#1d4ed8' },
+  { min: 60, word: 'Probable', color: '#3b82f6' },
+  { min: 30, word: 'Posible', color: '#93c5fd' },
+  { min: 0, word: 'Poco probable', color: '#e2e8f0' },
+]
+const NO_DATA = '#475569'
+const dayFormat = new Intl.DateTimeFormat('es-PE', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+const formatDay = (iso: string) => dayFormat.format(new Date(`${iso}T12:00:00Z`))
+const rainClass = (pct: number | null | undefined) => RAIN_CLASSES.find((item) => (pct ?? 0) >= item.min) ?? RAIN_CLASSES[3]
+const likelihood = (pct: number | null | undefined) => (pct === null || pct === undefined ? '—' : `${rainClass(pct).word.toLowerCase()} (${Math.round(pct)} %)`)
+const titleCase = (text: string | null | undefined) => (text ?? '').toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase())
+
+function districtDay(location: RegionalLocation | undefined, date: string) {
+  return location?.dias.find((day) => day.fecha === date)
+}
+
+export default function RiskMap() {
+  const { user } = useAuth()
+  const [data, setData] = useState<RegionalForecast | null>(null)
+  const [progress, setProgress] = useState<string | null>(null)
+  const [error, setError] = useState(false)
+  const [geo, setGeo] = useState<FeatureCollection | null>(null)
+  const [hazard, setHazard] = useState<Hazard>('helada')
+  const [dayIndex, setDayIndex] = useState(0)
+  const [selected, setSelected] = useState<string | null>(null)
+  const [parcels, setParcels] = useState<Parcel[]>([])
+
+  useEffect(() => {
+    fetch('/geo/ayacucho_distritos.geojson').then((r) => r.json()).then(setGeo).catch(() => setError(true))
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    let timer: number | undefined
+    const load = () => {
+      intelligenceApi.getRegionalForecast()
+        .then((result) => {
+          if (!active) return
+          if ('ubicaciones' in result) { setData(result); setProgress(null) }
+          else {
+            setProgress(result.progreso?.total ? `${result.progreso.hechos} de ${result.progreso.total} distritos` : 'iniciando')
+            timer = window.setTimeout(load, 8000)
+          }
+        })
+        .catch(() => { if (active) setError(true) })
+    }
+    load()
+    return () => { active = false; window.clearTimeout(timer) }
+  }, [])
+
+  useEffect(() => {
+    if (!user) { setParcels([]); return }
+    accountsApi.parcels().then((result) => setParcels(result.parcelas.filter((p) => p.activa))).catch(() => setParcels([]))
+  }, [user])
+
+  const dates = data?.fechas ?? []
+  const date = dates[Math.min(dayIndex, Math.max(dates.length - 1, 0))]
+  const byId = data?.ubicaciones ?? {}
+  const stations = Object.values(byId).filter((loc) => loc.tipo === 'ESTACION')
+
+  const counts = useMemo(() => {
+    const result: Record<string, number> = {}
+    if (!date) return result
+    for (const loc of Object.values(byId)) {
+      if (loc.tipo !== 'DISTRITO') continue
+      const day = districtDay(loc, date)
+      if (!day) continue
+      const key = hazard === 'helada' ? day.helada_nivel : rainClass(day.lluvia_prob).word
+      result[key] = (result[key] ?? 0) + 1
+    }
+    return result
+  }, [byId, date, hazard])
+
+  const style = (feature?: Feature<Geometry, { ubigeo: string }>): PathOptions => {
+    const day = feature ? districtDay(byId[feature.properties.ubigeo], date) : undefined
+    const fill = !day ? NO_DATA : hazard === 'helada' ? riskMapColor(day.helada_nivel) : rainClass(day.lluvia_prob).color
+    const isSelected = feature?.properties.ubigeo === selected
+    return { fillColor: fill, fillOpacity: day ? 0.72 : 0.25, color: isSelected ? '#ffffff' : '#0f172a', weight: isSelected ? 3 : 0.6 }
+  }
+
+  const onEachFeature = (feature: Feature<Geometry, { ubigeo: string; nombre_fuente?: string; distrito_norm?: string }>, layer: Layer) => {
+    layer.on({ click: () => setSelected(feature.properties.ubigeo) })
+    const loc = byId[feature.properties.ubigeo]
+    const day = districtDay(loc, date)
+    const name = loc?.nombre ?? feature.properties.nombre_fuente ?? feature.properties.distrito_norm ?? feature.properties.ubigeo
+    const text = !day
+      ? `${titleCase(name)}: sin pronóstico (zona sin registros agrícolas)`
+      : hazard === 'helada'
+        ? `${titleCase(name)}: helada ${riskShortLabel(day.helada_nivel).toLowerCase()} · mínima ${day.tmin_p50} °C`
+        : `${titleCase(name)}: lluvia ${likelihood(day.lluvia_prob)}`
+    ;(layer as unknown as { bindTooltip: (t: string, o: object) => void }).bindTooltip(text, { sticky: true })
+  }
+
+  const selectedLoc = selected ? byId[selected] : undefined
+  const selectedDay = districtDay(selectedLoc, date)
+  const week = selectedLoc?.dias.slice(0, 7) ?? []
+  const worstWeek = week.reduce<RiskLevel>((worst, day) =>
+    (RISK_SCALE[day.helada_nivel as RiskLevel]?.rank ?? 0) > RISK_SCALE[worst].rank ? (day.helada_nivel as RiskLevel) : worst, 'BAJO')
+  const worstDay = week.find((day) => day.helada_nivel === worstWeek)
+  const firstWeekRain = selectedLoc?.acumulados?.[0]
+
+  return (
+    <div className="relative h-full w-full">
+      <MapContainer bounds={AYACUCHO_BOUNDS} minZoom={7} maxBounds={[[-16.6, -76.4], [-11.4, -71.6]]} className="h-full w-full" zoomControl={false}>
+        <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}" attribution="Mapa base &copy; Esri, HERE, Garmin, OpenStreetMap" maxZoom={16} />
+        {geo && data && (
+          <GeoJSON key={`${hazard}-${date}-${selected}`} data={geo} filter={(feature) => feature.geometry?.type !== "Point"} style={style as never} onEachFeature={onEachFeature as never} />
+        )}
+        <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}" maxZoom={16} />
+        {stations.map((station) => {
+          const ref = byId[station.id]
+          return ref ? (
+            <CircleMarker key={station.id} center={[ref.lat ?? 0, ref.lon ?? 0]} radius={5} pathOptions={{ color: '#ffffff', weight: 2, fillColor: '#0f172a', fillOpacity: 1 }}>
+              <Tooltip>{station.nombre}</Tooltip>
+            </CircleMarker>
+          ) : null
+        })}
+        {parcels.map((parcel) => (parcel.contorno
+          ? <Polygon key={parcel.id} positions={parcel.contorno.map(([lon, lat]) => [lat, lon] as [number, number])} pathOptions={{ color: '#ffffff', weight: 2, fillOpacity: 0 }}><Tooltip>Mi parcela: {parcel.nombre}</Tooltip></Polygon>
+          : <CircleMarker key={parcel.id} center={[parcel.lat, parcel.lon]} radius={7} pathOptions={{ color: '#ffffff', weight: 3, fillColor: '#16a34a', fillOpacity: 1 }}><Tooltip>Mi parcela: {parcel.nombre}</Tooltip></CircleMarker>))}
+      </MapContainer>
+
+      {/* Controles: peligro y día */}
+      <section aria-label="Qué mostrar en el mapa" className="absolute left-3 right-3 top-3 z-[500] rounded-panel border border-border bg-surface/95 p-3 shadow-panel sm:right-auto sm:w-[26rem]">
+        <h1 className="text-base font-bold text-content">Mapa de riesgo por distrito</h1>
+        <div role="radiogroup" aria-label="Peligro" className="mt-2 flex gap-1 rounded-control border border-border bg-app p-1">
+          {([['helada', 'Helada', Snowflake], ['lluvia', 'Lluvia', CloudRain]] as const).map(([value, label, Icon]) => (
+            <button key={value} type="button" role="radio" aria-checked={hazard === value} onClick={() => setHazard(value)}
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold ${hazard === value ? 'bg-primary text-on-primary' : 'text-secondary hover:text-content'}`}>
+              <Icon aria-hidden="true" className="h-4 w-4" />{label}
+            </button>
+          ))}
+        </div>
+        {dates.length > 0 && (
+          <label className="mt-3 block text-xs font-semibold text-secondary">
+            <span className="flex justify-between"><span>Día</span><span className="text-content">{dayIndex === 0 ? 'Hoy' : formatDay(date)}</span></span>
+            <input type="range" min={0} max={dates.length - 1} step={1} value={dayIndex} onChange={(e) => setDayIndex(Number(e.target.value))}
+              aria-valuetext={dayIndex === 0 ? 'Hoy' : formatDay(date)} className="mt-1 w-full accent-primary" />
+            <span className="flex justify-between text-[11px] font-normal text-muted"><span>Hoy</span><span>+{dates.length - 1} días</span></span>
+          </label>
+        )}
+        {!data && !error && (
+          <p className="mt-3 flex items-center gap-2 text-sm text-secondary" role="status">
+            <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />Calculando el pronóstico de los distritos{progress ? ` (${progress})` : ''}…
+          </p>
+        )}
+        {error && <p role="alert" className="mt-3 text-sm text-danger">No se pudo cargar el mapa. Inténtalo en unos minutos.</p>}
+      </section>
+
+      {/* Leyenda fija: color, símbolo y palabra (no solo color) */}
+      {data && (
+        <section aria-label="Leyenda" className="absolute bottom-3 left-3 z-[500] rounded-panel border border-border bg-surface/95 p-3 text-xs shadow-panel">
+          <p className="mb-1.5 font-bold text-content">{hazard === 'helada' ? `Riesgo de helada · ${dayIndex === 0 ? 'hoy' : formatDay(date)}` : `Lluvia (1 mm o más) · ${dayIndex === 0 ? 'hoy' : formatDay(date)}`}</p>
+          <ul className="space-y-1">
+            {hazard === 'helada'
+              ? LEVELS_DESC.map((level) => (
+                <li key={level} className="flex items-center gap-2">
+                  <span className="grid h-4 w-4 place-items-center rounded-sm text-[10px] font-bold text-slate-900" style={{ backgroundColor: riskMapColor(level) }} aria-hidden="true">{riskSymbol(level)}</span>
+                  <span className="text-content">{riskShortLabel(level)}</span>
+                  <span className="ml-auto tabular-nums text-muted">{counts[level] ?? 0}</span>
+                </li>))
+              : RAIN_CLASSES.map((item) => (
+                <li key={item.word} className="flex items-center gap-2">
+                  <span className="h-4 w-4 rounded-sm" style={{ backgroundColor: item.color }} aria-hidden="true" />
+                  <span className="text-content">{item.word}</span>
+                  <span className="ml-auto tabular-nums text-muted">{counts[item.word] ?? 0}</span>
+                </li>))}
+            <li className="flex items-center gap-2 text-muted"><span className="h-4 w-4 rounded-sm" style={{ backgroundColor: NO_DATA, opacity: 0.5 }} aria-hidden="true" />Sin pronóstico</li>
+          </ul>
+          <p className="mt-2 max-w-[15rem] text-[11px] leading-4 text-muted">Ensamble de 5 modelos calibrado con SENAMHI. Distritos en el número de la derecha.</p>
+        </section>
+      )}
+
+      {/* Panel del distrito elegido */}
+      {selectedLoc && (
+        <aside aria-label={`Pronóstico de ${titleCase(selectedLoc.nombre)}`} className="absolute bottom-3 right-3 z-[600] w-[calc(100%-1.5rem)] rounded-panel border border-border bg-surface p-4 shadow-panel sm:top-3 sm:bottom-auto sm:w-80">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-bold text-content">{titleCase(selectedLoc.nombre)}</h2>
+              <p className="text-xs text-secondary">{selectedLoc.provincia ? `${titleCase(selectedLoc.provincia)} · ` : ''}{selectedLoc.altitud_m ? `${Math.round(selectedLoc.altitud_m).toLocaleString('es-PE')} m` : ''}</p>
+            </div>
+            <button type="button" onClick={() => setSelected(null)} aria-label="Cerrar" className="rounded-md p-1 text-secondary hover:text-content"><X className="h-4 w-4" /></button>
+          </div>
+          {selectedDay && (
+            <div className="mt-3 space-y-2 text-sm">
+              <p className="text-xs font-semibold uppercase text-secondary">{dayIndex === 0 ? 'Hoy' : formatDay(date)}</p>
+              <p className="flex items-center gap-2 text-content">
+                <span className="grid h-5 w-5 place-items-center rounded-sm text-[11px] font-bold text-slate-900" style={{ backgroundColor: riskMapColor(selectedDay.helada_nivel) }} aria-hidden="true">{riskSymbol(selectedDay.helada_nivel)}</span>
+                Helada {riskShortLabel(selectedDay.helada_nivel).toLowerCase()}: mínima esperada {selectedDay.tmin_p50} °C
+              </p>
+              <p className="flex items-center gap-2 text-content"><CloudRain aria-hidden="true" className="h-4 w-4 text-primary" />Lluvia {likelihood(selectedDay.lluvia_prob)}</p>
+            </div>
+          )}
+          <div className="mt-3 rounded-control border border-border bg-app p-3 text-sm">
+            <p className="text-xs font-semibold uppercase text-secondary">Próximos 7 días</p>
+            <p className="mt-1 text-content">
+              {worstWeek === 'BAJO'
+                ? 'Sin riesgo de helada.'
+                : `Helada ${riskShortLabel(worstWeek).toLowerCase()} el ${worstDay ? formatDay(worstDay.fecha) : ''}.`}
+              {firstWeekRain?.mm_p50 !== undefined && firstWeekRain?.mm_p50 !== null ? ` Lluvia esperada en la semana: ${firstWeekRain.mm_p50} mm.` : ''}
+            </p>
+            {worstWeek !== 'BAJO' && <p className="mt-1 text-xs text-secondary">{RISK_SCALE[worstWeek].action}</p>}
+          </div>
+          <div className="mt-3 flex flex-wrap gap-3 text-xs font-semibold">
+            <Link to={`/pronostico?id=${selectedLoc.id}`} className="text-primary hover:underline">Pronóstico de 15 días</Link>
+            <Link to="/siembra" className="text-primary hover:underline">Cuándo sembrar</Link>
+            {!user && <Link to="/cuenta" className="inline-flex items-center gap-1 text-secondary hover:underline"><MapPin className="h-3.5 w-3.5" />Registrar mi parcela</Link>}
+          </div>
+        </aside>
+      )}
+    </div>
+  )
+}

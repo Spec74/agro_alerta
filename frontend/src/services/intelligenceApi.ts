@@ -526,10 +526,33 @@ export interface EnsoRainHistory {
   mensual: Array<{ mes: number; anios: number; seco_pct: number; normal_pct: number; lluvioso_pct: number }>;
 }
 
+export interface Seas5Month {
+  anio: number;
+  mes: number;
+  plazo_meses: number;
+  prob_seco_pct: number;
+  prob_normal_pct: number;
+  prob_lluvioso_pct: number;
+  aciertos_pct: number | null;
+  rpss: number | null;
+  anios_verificados: number;
+  util: boolean;
+}
+
+export interface Seas5Outlook {
+  inicio: string;
+  generado_utc: string;
+  fuente: string;
+  verificacion: string;
+  criterio_util: string;
+  meses: Seas5Month[];
+}
+
 export interface SeasonalOutlookResponse {
   id: string;
   enso: EnsoStatus | null;
   historico: EnsoRainHistory | null;
+  modelo: Seas5Outlook | null;
   todas_las_fases: Record<EnsoPhase, EnsoRainHistory | null>;
   terciles: string;
   fuente: string;

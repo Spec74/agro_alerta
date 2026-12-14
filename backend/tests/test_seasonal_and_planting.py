@@ -60,3 +60,24 @@ def test_dry_sowing_is_riskier_than_after_onset():
     assert by_date["09-01"]["seco_10d_pct"] > by_date["12-01"]["seco_10d_pct"]
     assert by_date["09-01"]["riesgo_agua"] in ("ALTO", "CRITICO")
     assert advice["base_agua"] == "todos"
+
+
+def test_seas5_months_are_flagged_only_with_local_skill(tmp_path, monkeypatch):
+    import json
+
+    data = {"inicio": "2026-12", "fuente": "SEAS5", "verificacion": "x", "generado_utc": "x", "ubicaciones": {"050101": {
+        "celda": {"lat": -13.0, "lon": -74.0},
+        "meses": [
+            {"anio": 2027, "mes": 1, "plazo_meses": 2, "prob_seco_pct": 50, "prob_normal_pct": 30, "prob_lluvioso_pct": 20,
+             "aciertos_pct": 54, "rpss": 0.12, "anios_verificados": 24},
+            {"anio": 2027, "mes": 2, "plazo_meses": 3, "prob_seco_pct": 40, "prob_normal_pct": 30, "prob_lluvioso_pct": 30,
+             "aciertos_pct": 33, "rpss": -0.05, "anios_verificados": 24},
+        ],
+    }}}
+    path = tmp_path / "seas5.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setattr(seasonal_outlook, "SEAS5_PATH", path)
+    monkeypatch.setattr(seasonal_outlook, "_seas5", None)
+    model = seasonal_outlook.model_outlook("050101")
+    assert [m["util"] for m in model["meses"]] == [True, False]
+    assert seasonal_outlook.model_outlook("059999") is None

@@ -198,6 +198,34 @@ export default function Planting() {
         </Panel>
       </section>
 
+      {outlook?.modelo && (
+        <Panel
+          title="Pronóstico estacional ECMWF para los próximos meses"
+          subtitle={`Modelo SEAS5 iniciado en ${outlook.modelo.inicio}, calibrado con sus pronósticos de 1993–2016 y comprobado con la lluvia real de este distrito`}
+        >
+          <ul className="space-y-1.5" aria-label="Probabilidad por mes según el modelo">
+            {outlook.modelo.meses.map((row) => (
+              <li key={`${row.anio}-${row.mes}`} className={`grid grid-cols-[4.5rem_minmax(0,1fr)_minmax(9rem,auto)] items-center gap-2 text-xs ${row.util ? '' : 'opacity-50'}`}>
+                <span className="font-semibold text-content">{MONTHS[row.mes - 1]} {row.anio}</span>
+                <span className="flex h-4 overflow-hidden rounded-sm" aria-hidden="true">
+                  <span className="bg-alert" style={{ width: `${row.prob_seco_pct}%` }} />
+                  <span style={{ width: `${row.prob_normal_pct}%`, backgroundColor: 'var(--text-muted)', opacity: 0.55 }} />
+                  <span className="bg-primary" style={{ width: `${row.prob_lluvioso_pct}%` }} />
+                </span>
+                <span className="text-secondary tabular-nums">
+                  {row.util
+                    ? <>seco {row.prob_seco_pct} % · lluvioso {row.prob_lluvioso_pct} % <span className="text-muted">(acertó {row.aciertos_pct} %)</span></>
+                    : <>sin acierto comprobado aquí{row.aciertos_pct !== null ? ` (${row.aciertos_pct} %)` : ''}</>}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 text-xs leading-5 text-secondary">
+            Solo se resaltan los meses en que el modelo acertó más que el azar en este distrito ({outlook.modelo.criterio_util}). Los demás se muestran atenuados: para esos meses guíate por los años con la misma fase de El Niño.
+          </p>
+        </Panel>
+      )}
+
       <Panel
         title={advice ? `Cuándo sembrar ${advice.cultivo.split(' (')[0].toLowerCase()} · temporada ${advice.temporada}` : 'Cuándo sembrar'}
         subtitle={advice ? `Chacra a ${advice.altitud_m.toLocaleString('es-PE')} m · agua según ${advice.base_agua === 'todos' ? 'todos los años' : `los años ${advice.enso?.fase_nombre ?? ''}`} desde 1991` : undefined}

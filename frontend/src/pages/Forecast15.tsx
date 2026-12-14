@@ -12,8 +12,10 @@ import {
   YAxis,
 } from 'recharts'
 import { PageHeader, Panel, StatusBadge } from '../components/ui'
+import { ClimatologyPanel, normalWeekRain } from '../components/ClimatologyPanel'
 import {
   intelligenceApi,
+  type ClimatologyResponse,
   type Forecast15DaysResponse,
   type ForecastLocation,
   type ForecastScenario,
@@ -41,6 +43,15 @@ export default function Forecast15() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
+  const [climate, setClimate] = useState<ClimatologyResponse | null>(null)
+
+  useEffect(() => {
+    let active = true
+    intelligenceApi.getClimatology(locationId)
+      .then((response) => { if (active) setClimate(response) })
+      .catch(() => { if (active) setClimate(null) })
+    return () => { active = false }
+  }, [locationId])
 
   useEffect(() => {
     intelligenceApi.getForecastLocations()
@@ -164,6 +175,13 @@ export default function Forecast15() {
                   {formatDay(week.desde, true)} – {formatDay(week.hasta, true)} · rango probable {mm(week.mm_p10)} a {mm(week.mm_p90)}.
                   {' '}Probabilidad de juntar 20 mm o más: <strong className="text-content">{week.prob_ge_20mm_pct} %</strong>.
                 </p>
+                {climate && week.mm_p50 !== null && (() => {
+                  const normal = normalWeekRain(climate, week.desde)
+                  if (normal === null) return null
+                  const ratio = normal > 0 ? week.mm_p50 / normal : 1
+                  const verdict = ratio > 1.25 ? 'por encima de lo normal' : ratio < 0.75 ? 'por debajo de lo normal' : 'dentro de lo normal'
+                  return <p className="mt-1 text-xs font-semibold text-content">Normal para estas fechas: {mm(normal)} → {verdict}.</p>
+                })()}
               </div>
             ))}
             <div className="rounded-panel border border-border bg-surface p-4 shadow-panel">
@@ -226,7 +244,12 @@ export default function Forecast15() {
                         {formatDay(day.fecha)}
                         {day.miembros < LOW_CONFIDENCE_MEMBERS && <span className="block text-[11px] font-normal text-muted">menor confianza ({day.miembros} escenarios)</span>}
                       </th>
-                      <td className="px-3 py-2 text-right tabular-nums">{pct(day.lluvia.prob_ge_1mm_pct)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">
+                        {pct(day.lluvia.prob_ge_1mm_pct)}
+                        {data.calibracion_local && day.lluvia.prob_ge_1mm_sin_calibrar_pct !== undefined && day.lluvia.prob_ge_1mm_sin_calibrar_pct !== day.lluvia.prob_ge_1mm_pct && (
+                          <span className="block text-[11px] text-muted">modelo sin calibrar: {pct(day.lluvia.prob_ge_1mm_sin_calibrar_pct ?? null)}</span>
+                        )}
+                      </td>
                       <td className="px-3 py-2 text-right tabular-nums">
                         {mm(day.lluvia.mm_p50)}
                         <span className="block text-[11px] text-muted">{day.lluvia.mm_p10 ?? '—'}–{day.lluvia.mm_p90 ?? '—'} mm</span>
@@ -249,6 +272,8 @@ export default function Forecast15() {
               {' '}{data.nota}
             </p>
           </Panel>
+
+          {climate && <ClimatologyPanel data={climate} placeName={data.ubicacion.nombre} />}
         </div>
       )}
     </div>

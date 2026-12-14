@@ -13,6 +13,7 @@ from app.services.ml_engine import ml_engine
 from app.services.risk_scale import scale_description
 from app.services.senamhi_csv import parse_senamhi_csv
 from app.services.ensemble_forecast import fetch_district_ensemble
+from app.services import climatology
 from app.services.weather_ingestion import (
     get_senamhi_diagnostics,
     get_sync_status,
@@ -327,8 +328,19 @@ def get_forecast_15_days(
     if location is None or location["lat"] is None or location["lon"] is None:
         raise HTTPException(status_code=404, detail=f"Ubicación {id} no encontrada")
     altitude = location["altitudes_m"].get(escenario) or location["altitudes_m"].get("mediana")
+    topo = None
+    terrain = location.get("topografia")
+    if terrain and escenario != "mediana" and terrain.get(escenario):
+        topo = {
+            "tpi": terrain[escenario]["tpi"],
+            "cad": terrain[escenario]["cad"],
+            "tpi_ref": terrain["mediana"]["tpi"],
+            "cad_ref": terrain["mediana"]["cad"],
+        }
     try:
-        forecast = fetch_district_ensemble(location["lat"], location["lon"], altitude)
+        forecast = fetch_district_ensemble(
+            location["lat"], location["lon"], altitude, climatology.monthly_calibration(id), topo
+        )
     except Exception as exc:  # servicio externo caído o lento
         raise HTTPException(
             status_code=503,
@@ -338,3 +350,13 @@ def get_forecast_15_days(
         "ubicacion": {**location, "escenario": escenario, "altitud_usada_m": altitude},
         **forecast,
     }
+
+
+
+@router.get("/climatologia")
+def get_climatology(id: str = Query(..., pattern=r"^\d{6}$")):
+    """Clima típico de la ubicación: lluvia y heladas por mes, inicio de lluvias y temporada de heladas."""
+    data = climatology.get_location(id)
+    if data is None:
+        raise HTTPException(status_code=404, detail=f"Sin climatología para {id}")
+    return {"id": id, "fuentes": climatology.sources(), **data}

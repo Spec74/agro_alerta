@@ -333,6 +333,12 @@ class AgroIntelligenceEngine:
                             "fondo_valle": _safe_round(row.get("altitud_valle_p10_m"), 0, None),
                             "ladera_media": _safe_round(row.get("altitud_ladera_p85_m"), 0, None),
                         },
+                        # Descriptores de cada escenario para el diferencial de aire frío (mismos que /mapa).
+                        "topografia": {
+                            "mediana": {"tpi": _safe_float(row.get("tpi_2500_m"), 0.0), "cad": _safe_float(row.get("cad_index"), 0.0)},
+                            "fondo_valle": {"tpi": _safe_float(row.get("tpi_valle_p10_m"), 0.0), "cad": _safe_float(row.get("cad_valle_p90"), 0.0)},
+                            "ladera_media": {"tpi": max(_safe_float(row.get("tpi_2500_m"), 0.0) or 0.0, 0.0), "cad": _safe_float(row.get("cad_index"), 0.0)},
+                        },
                     }
                 )
         for _, station in self.estaciones.iterrows():
@@ -346,6 +352,7 @@ class AgroIntelligenceEngine:
                     "lat": _safe_float(station.get("lat"), None),
                     "lon": _safe_float(station.get("lon"), None),
                     "altitudes_m": {"mediana": altitude, "fondo_valle": None, "ladera_media": None},
+                    "topografia": None,
                 }
             )
         return sorted(locations, key=lambda item: (item["tipo"] != "ESTACION", item["provincia"], item["nombre"]))

@@ -42,8 +42,8 @@ def test_days_without_enough_members_are_dropped() -> None:
 def test_endpoint_uses_dem_altitude_of_the_requested_scenario(monkeypatch) -> None:
     received = {}
 
-    def fake_fetch(lat, lon, elevation_m):
-        received["elevation"] = elevation_m
+    def fake_fetch(lat, lon, elevation_m, calibration=None, topo=None):
+        received.update(elevation=elevation_m, topo=topo)
         return {"dias": [], "acumulados": [], "fuente": "test"}
 
     monkeypatch.setattr(intelligence_api, "fetch_district_ensemble", fake_fetch)
@@ -54,6 +54,11 @@ def test_endpoint_uses_dem_altitude_of_the_requested_scenario(monkeypatch) -> No
 
     body = client.get("/api/v1/pronostico/15dias", params={"id": "050105", "escenario": "fondo_valle"}).json()
     assert received["elevation"] == chiara["altitudes_m"]["fondo_valle"]
+    # El fondo de valle usa sus descriptores de aire frío relativos a la mediana del distrito.
+    assert received["topo"]["cad"] == chiara["topografia"]["fondo_valle"]["cad"]
+    assert received["topo"]["cad_ref"] == chiara["topografia"]["mediana"]["cad"]
+    client.get("/api/v1/pronostico/15dias", params={"id": "050105", "escenario": "mediana"})
+    assert received["topo"] is None
     assert body["ubicacion"]["escenario"] == "fondo_valle"
     assert client.get("/api/v1/pronostico/15dias", params={"id": "999999"}).status_code == 404
 
@@ -64,3 +69,47 @@ def test_endpoint_returns_503_when_the_provider_fails(monkeypatch) -> None:
 
     monkeypatch.setattr(intelligence_api, "fetch_district_ensemble", broken)
     assert TestClient(app).get("/api/v1/pronostico/15dias", params={"id": "000664"}).status_code == 503
+
+
+def test_calibration_threshold_and_amount_factor_are_applied() -> None:
+    # 40 miembros con 0.5 mm: crudo cuenta 0 % de días >= 1 mm; con umbral calibrado de 0.3 mm -> 100 %.
+    rain = [[0.5] * 14 for _ in range(40)]
+    tmin = [[5.0] * 14 for _ in range(40)]
+    calibration = {12: {"umbral_modelo_mm": 0.3, "factor_cantidad": 2.0}}
+    day = summarize_ensemble(_daily(rain, tmin), calibration)["dias"][0]
+    assert day["lluvia"]["prob_ge_1mm_sin_calibrar_pct"] == 0.0
+    assert day["lluvia"]["prob_ge_1mm_pct"] == 100.0
+    assert day["lluvia"]["mm_p50"] == 1.0  # 0.5 mm x factor 2
+
+
+def test_valley_floor_is_colder_on_clear_calm_nights() -> None:
+    tmin = [[2.0] * 14 for _ in range(40)]
+    daily = _daily([[0.0] * 14 for _ in range(40)], tmin)
+    for i in range(40):
+        daily[f"cloud_cover_mean_member{i:02d}_ecmwf"] = [0.0] * 14
+        daily[f"wind_speed_10m_mean_member{i:02d}_ecmwf"] = [0.5] * 14
+    valley = {"tpi": -150.0, "cad": 2.0, "tpi_ref": 0.0, "cad_ref": 0.2}
+    plain = summarize_ensemble(daily)["dias"][0]["helada"]["tmin_p50_c"]
+    cold = summarize_ensemble(daily, topo=valley)["dias"][0]["helada"]["tmin_p50_c"]
+    assert cold < plain
+
+
+def test_climatology_endpoint_serves_location_or_404(monkeypatch) -> None:
+    from app.services import climatology
+
+    fake = {
+        "fuentes": {"lluvia": "CHIRPS v3"},
+        "ubicaciones": {
+            "000664": {
+                "mensual": [{"mes": 12, "lluvia_mm_p50": 90.0, "calibracion": {"umbral_modelo_mm": 2.5, "factor_cantidad": 0.8}}],
+                "inicio_lluvias": {"temporadas": 30, "fecha_p50": "11-20"},
+                "heladas": {"anios": 26},
+            }
+        },
+    }
+    monkeypatch.setattr(climatology, "_data", fake)
+    client = TestClient(app)
+    body = client.get("/api/v1/climatologia", params={"id": "000664"}).json()
+    assert body["inicio_lluvias"]["fecha_p50"] == "11-20"
+    assert climatology.monthly_calibration("000664")[12]["umbral_modelo_mm"] == 2.5
+    assert client.get("/api/v1/climatologia", params={"id": "050105"}).status_code == 404

@@ -367,6 +367,8 @@ export const intelligenceApi = {
     api
       .get<Forecast15DaysResponse>("/pronostico/15dias", { params: { id, escenario }, timeout: 45000 })
       .then((r) => r.data),
+  getClimatology: (id: string) =>
+    api.get<ClimatologyResponse>("/climatologia", { params: { id } }).then((r) => r.data),
   /** Vista previa (no guarda) de un CSV exportado del portal de estaciones de SENAMHI. */
   previewSenamhiCsv: (csvText: string) =>
     api
@@ -429,6 +431,7 @@ export interface ForecastDay {
   miembros: number;
   lluvia: {
     prob_ge_1mm_pct: number | null;
+    prob_ge_1mm_sin_calibrar_pct?: number | null;
     prob_ge_10mm_pct: number | null;
     mm_p10: number | null;
     mm_p50: number | null;
@@ -459,5 +462,37 @@ export interface Forecast15DaysResponse {
   modelos: string[];
   generado_utc: string;
   calibracion_local: boolean;
+  ajuste_topografico?: boolean;
   nota: string;
+}
+
+export interface ClimatologyResponse {
+  id: string;
+  fuentes: Record<string, string>;
+  mensual: Array<{
+    mes: number;
+    lluvia_mm_p50: number;
+    lluvia_mm_p20: number;
+    lluvia_mm_p80: number;
+    prob_helada_dia_pct: number | null;
+    tmin_media_c: number | null;
+  }>;
+  inicio_lluvias: {
+    temporadas: number;
+    fecha_p20?: string;
+    fecha_p50?: string;
+    fecha_p80?: string;
+    falso_inicio_pct?: number;
+    sin_inicio_pct?: number | null;
+    criterio?: string;
+  };
+  heladas: {
+    anios: number;
+    ultima_helada_jul_dic_p50: string | null;
+    ultima_helada_jul_dic_p80: string | null;
+    anios_con_helada_jul_dic_pct: number;
+    primera_helada_feb_jun_p20: string | null;
+    primera_helada_feb_jun_p50: string | null;
+    anios_con_helada_feb_jun_pct: number;
+  };
 }

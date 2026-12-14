@@ -1,0 +1,43 @@
+"""Climatología por ubicación (CHIRPS v3 / CHIRTS / ERA5) generada por scripts/build_climatology.py."""
+from __future__ import annotations
+
+import json
+import logging
+import threading
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+logger = logging.getLogger("agroalerta.climatology")
+
+CLIMATOLOGY_PATH = Path(__file__).resolve().parent.parent / "data" / "climatologia_ayacucho.json"
+
+_lock = threading.Lock()
+_data: Optional[Dict[str, Any]] = None
+
+
+def _load() -> Dict[str, Any]:
+    global _data
+    with _lock:
+        if _data is None:
+            if CLIMATOLOGY_PATH.exists():
+                _data = json.loads(CLIMATOLOGY_PATH.read_text(encoding="utf-8"))
+            else:
+                logger.warning("No existe %s; el pronóstico se mostrará sin calibrar.", CLIMATOLOGY_PATH)
+                _data = {"ubicaciones": {}, "fuentes": {}}
+        return _data
+
+
+def get_location(location_id: str) -> Optional[Dict[str, Any]]:
+    return _load()["ubicaciones"].get(str(location_id).zfill(6))
+
+
+def sources() -> Dict[str, str]:
+    return dict(_load().get("fuentes", {}))
+
+
+def monthly_calibration(location_id: str) -> Dict[int, Dict[str, Any]]:
+    """{mes: {umbral_modelo_mm, factor_cantidad, ...}} o {} si no hay climatología."""
+    location = get_location(location_id)
+    if not location:
+        return {}
+    return {int(month["mes"]): month.get("calibracion") or {} for month in location.get("mensual", [])}

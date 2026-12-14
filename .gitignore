@@ -14,3 +14,4 @@ coverage/
 *.log
 tmp_dem_tiles/
 .DS_Store
+tmp_climatology_cache/

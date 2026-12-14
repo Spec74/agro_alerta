@@ -18,6 +18,7 @@ import {
   Sprout,
   Sun,
   ThermometerSun,
+  CloudRain,
   Wheat,
   X,
 } from 'lucide-react'
@@ -38,6 +39,7 @@ const navigation = [
     section: 'Monitoreo',
     links: [
       { to: '/dashboard', label: 'Resumen', icon: LayoutDashboard },
+      { to: '/pronostico', label: 'Pronóstico 15 días', icon: CloudRain },
       { to: '/clima', label: 'Clima', icon: ThermometerSun },
       { to: '/mapa', label: 'Mapa vivo', icon: Map },
       { to: '/alertas', label: 'Alertas', icon: AlertTriangle },

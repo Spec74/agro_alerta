@@ -305,6 +305,51 @@ class AgroIntelligenceEngine:
             "nota": "Superficie total del distrito (sin desglose por cultivo); no corresponde a la campaña vigente.",
         }
 
+    def get_forecast_locations(self) -> List[Dict[str, Any]]:
+        """Catálogo de ubicaciones para el pronóstico a 15 días: 116 distritos (DEM) + 5 estaciones."""
+        provinces: Dict[str, str] = {}
+        centroids_path = ARTIFACTS_DIR / "ayacucho_distrito_centroids.json"
+        if centroids_path.exists():
+            with centroids_path.open("r", encoding="utf-8") as file:
+                for centroid in json.load(file):
+                    ubigeo = str(centroid.get("ubigeo") or "")
+                    if len(ubigeo) == 6:
+                        provinces[ubigeo[:4]] = str(centroid.get("provincia_norm") or "")
+        locations: List[Dict[str, Any]] = []
+        topography = getattr(self, "topografia", pd.DataFrame())
+        if not topography.empty:
+            for _, row in topography[topography["tipo_entidad"] == "DISTRITO"].iterrows():
+                ubigeo = str(row.get("ubigeo") or "").zfill(6)
+                locations.append(
+                    {
+                        "tipo": "DISTRITO",
+                        "id": ubigeo,
+                        "nombre": str(row.get("nombre") or ""),
+                        "provincia": provinces.get(ubigeo[:4], ""),
+                        "lat": _safe_float(row.get("lat"), None),
+                        "lon": _safe_float(row.get("lon"), None),
+                        "altitudes_m": {
+                            "mediana": _safe_round(row.get("altitud_dem_m"), 0, None),
+                            "fondo_valle": _safe_round(row.get("altitud_valle_p10_m"), 0, None),
+                            "ladera_media": _safe_round(row.get("altitud_ladera_p85_m"), 0, None),
+                        },
+                    }
+                )
+        for _, station in self.estaciones.iterrows():
+            altitude = _safe_float(station.get("altitud"), None)
+            locations.append(
+                {
+                    "tipo": "ESTACION",
+                    "id": str(station["estacion_id"]).zfill(6),
+                    "nombre": f"Estación {station['nombre']}",
+                    "provincia": str(station.get("provincia") or ""),
+                    "lat": _safe_float(station.get("lat"), None),
+                    "lon": _safe_float(station.get("lon"), None),
+                    "altitudes_m": {"mediana": altitude, "fondo_valle": None, "ladera_media": None},
+                }
+            )
+        return sorted(locations, key=lambda item: (item["tipo"] != "ESTACION", item["provincia"], item["nombre"]))
+
     def _score_campaign_risk(self) -> None:
         """Aplica el modelo de riesgo de campaña (Random Forest) a cada distrito-campaña DRA.
 

@@ -7,6 +7,7 @@ const Welcome = lazy(() => import('./pages/Welcome'))
 const Climate = lazy(() => import('./pages/Climate'))
 const ModulePlaceholder = lazy(() => import('./pages/ModulePlaceholder'))
 const Mapa = lazy(() => import('./pages/Mapa'))
+const Forecast15 = lazy(() => import('./pages/Forecast15'))
 
 function PageSkeleton() {
   return (
@@ -50,6 +51,7 @@ export default function App() {
           <Route path="/dashboard" element={lazyElement(Dashboard)} />
           <Route path="/clima" element={lazyElement(Climate)} />
           <Route path="/mapa" element={lazyElement(Mapa)} />
+          <Route path="/pronostico" element={lazyElement(Forecast15)} />
           <Route path="/prediccion" element={
             <Suspense fallback={<PageSkeleton />}>
               <ModulePlaceholder title="Modelo predictivo" />

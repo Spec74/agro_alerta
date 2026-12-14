@@ -361,6 +361,12 @@ export const intelligenceApi = {
   getSyncStatus: () => api.get("/sync-status").then((r) => r.data),
   triggerSync: (operatorKey: string) =>
     api.post("/sync", null, { headers: { "X-Sync-Key": operatorKey }, timeout: 600000 }).then((r) => r.data),
+  getForecastLocations: () =>
+    api.get<{ ubicaciones: ForecastLocation[] }>("/pronostico/15dias/ubicaciones").then((r) => r.data.ubicaciones),
+  getForecast15Days: (id: string, escenario: ForecastScenario) =>
+    api
+      .get<Forecast15DaysResponse>("/pronostico/15dias", { params: { id, escenario }, timeout: 45000 })
+      .then((r) => r.data),
   /** Vista previa (no guarda) de un CSV exportado del portal de estaciones de SENAMHI. */
   previewSenamhiCsv: (csvText: string) =>
     api
@@ -404,4 +410,54 @@ export interface DraPeriod {
   distritos_ultima_campana?: number;
   fuente?: string;
   nota?: string;
+}
+
+export type ForecastScenario = "mediana" | "fondo_valle" | "ladera_media";
+
+export interface ForecastLocation {
+  tipo: "DISTRITO" | "ESTACION";
+  id: string;
+  nombre: string;
+  provincia: string;
+  lat: number | null;
+  lon: number | null;
+  altitudes_m: Record<ForecastScenario, number | null>;
+}
+
+export interface ForecastDay {
+  fecha: string;
+  miembros: number;
+  lluvia: {
+    prob_ge_1mm_pct: number | null;
+    prob_ge_10mm_pct: number | null;
+    mm_p10: number | null;
+    mm_p50: number | null;
+    mm_p90: number | null;
+  };
+  helada: {
+    prob_tmin_le_0_pct: number | null;
+    prob_tmin_le_m2_pct: number | null;
+    tmin_p10_c: number | null;
+    tmin_p50_c: number | null;
+    tmin_p90_c: number | null;
+    nivel_riesgo: RiskLevel;
+  };
+}
+
+export interface Forecast15DaysResponse {
+  ubicacion: ForecastLocation & { escenario: ForecastScenario; altitud_usada_m: number | null };
+  dias: ForecastDay[];
+  acumulados: Array<{
+    desde: string;
+    hasta: string;
+    mm_p10: number | null;
+    mm_p50: number | null;
+    mm_p90: number | null;
+    prob_ge_20mm_pct: number;
+  }>;
+  fuente: string;
+  modelos: string[];
+  generado_utc: string;
+  calibracion_local: boolean;
+  nota: string;
 }

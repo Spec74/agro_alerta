@@ -12,6 +12,7 @@ from app.services.agro_physics import CROP_CONFIG
 from app.services.ml_engine import ml_engine
 from app.services.risk_scale import scale_description
 from app.services.senamhi_csv import parse_senamhi_csv
+from app.services.ensemble_forecast import fetch_district_ensemble
 from app.services.weather_ingestion import (
     get_senamhi_diagnostics,
     get_sync_status,
@@ -306,4 +307,34 @@ async def import_senamhi_csv(
         ],
         "rechazados": rejected,
         "resultado_ingesta": result,
+    }
+
+
+
+@router.get("/pronostico/15dias/ubicaciones")
+def get_forecast_locations():
+    """Distritos (con altitudes del DEM 30 m) y estaciones disponibles para el pronóstico a 15 días."""
+    return {"ubicaciones": ml_engine.get_forecast_locations()}
+
+
+@router.get("/pronostico/15dias")
+def get_forecast_15_days(
+    id: str = Query(..., pattern=r"^\d{6}$", description="UBIGEO del distrito o código de estación"),
+    escenario: Literal["mediana", "fondo_valle", "ladera_media"] = Query("mediana"),
+):
+    """Probabilidad diaria de lluvia y helada (ensamble ECMWF + GEFS, 82 escenarios) a 15 días."""
+    location = next((loc for loc in ml_engine.get_forecast_locations() if loc["id"] == id), None)
+    if location is None or location["lat"] is None or location["lon"] is None:
+        raise HTTPException(status_code=404, detail=f"Ubicación {id} no encontrada")
+    altitude = location["altitudes_m"].get(escenario) or location["altitudes_m"].get("mediana")
+    try:
+        forecast = fetch_district_ensemble(location["lat"], location["lon"], altitude)
+    except Exception as exc:  # servicio externo caído o lento
+        raise HTTPException(
+            status_code=503,
+            detail="El servicio de pronóstico por ensambles no respondió; intente en unos minutos.",
+        ) from exc
+    return {
+        "ubicacion": {**location, "escenario": escenario, "altitud_usada_m": altitude},
+        **forecast,
     }

@@ -14,6 +14,7 @@ type SearchItem = {
 const modules: SearchItem[] = [
   { id: 'dashboard', kind: 'Módulo', label: 'Resumen', detail: 'Dashboard', href: '/dashboard' },
   { id: 'clima', kind: 'Módulo', label: 'Clima', detail: 'Observaciones SENAMHI', href: '/clima' },
+  { id: 'pronostico', kind: 'Módulo', label: 'Pronóstico 15 días', detail: 'Lluvia y heladas por distrito', href: '/pronostico' },
   { id: 'mapa', kind: 'Módulo', label: 'Mapa vivo', detail: 'Distritos de Ayacucho', href: '/mapa' },
   { id: 'alertas', kind: 'Módulo', label: 'Alertas', detail: 'Vigilancia de heladas', href: '/alertas' },
   { id: 'prediccion', kind: 'Módulo', label: 'Predicción IA', detail: 'Modelo predictivo', href: '/predictivo' },

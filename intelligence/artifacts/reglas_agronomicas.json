@@ -19,7 +19,7 @@
     ],
     "acciones": {
       "HELADA_ALTO": "Ejecutar riego nocturno preventivo en parcelas con disponibilidad hídrica y evitar labores de deshierbo o remoción de suelo durante días con alerta.",
-      "SEQUIA_ALTO": "Retrasar la siembra en secano; no aplicar la segunda dosis de urea hasta que el SPI-3 retorne a rango normal (>-1.0).",
+      "SEQUIA_ALTO": "Retrasa la siembra en secano y no apliques la segunda dosis de urea hasta que vuelvan las lluvias normales.",
       "LLUVIA_INTENSA": "Verificar desagües en terrenos planos para evitar asfixia radicular en etapa vegetativa."
     }
   },
@@ -31,7 +31,7 @@
     ],
     "acciones": {
       "HELADA_ALTO": "Aunque la quinua tolera hasta -2 °C en fase vegetativa, en grano lechoso se recomienda riego ligero vespertino y uso de coberturas o humo controlado en bordes.",
-      "SEQUIA_ALTO": "Cultivo rústico recomendado como alternativa de menor riesgo financiero frente al maíz ante pronóstico de déficit hídrico.",
+      "SEQUIA_ALTO": "La quinua resiste la sequía mejor que el maíz; si tienes riego, úsalo en floración y grano lechoso.",
       "LLUVIA_INTENSA": "Asegurar drenaje superficial para prevenir mildiu (Peronospora variabilis) y germinación en panoja."
     }
   },
@@ -54,7 +54,7 @@
       "Espigado / Floración"
     ],
     "acciones": {
-      "HELADA_ALTO": "Mantener humedad óptima en suelo mediante riego ligero previo a madrugadas despejadas con punto de rocío < 0 °C.",
+      "HELADA_ALTO": "Mantén húmedo el suelo con un riego ligero antes de las madrugadas despejadas y frías.",
       "SEQUIA_ALTO": "Diferir fecha de siembra dentro de la ventana recomendada por la DRA Ayacucho hasta estabilización de lluvias.",
       "LLUVIA_INTENSA": "Vigilar incidencia de roya amarilla tras periodos de alta humedad relativa (>85%)."
     }

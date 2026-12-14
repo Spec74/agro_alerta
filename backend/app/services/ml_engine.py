@@ -44,6 +44,9 @@ DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 _RESPONSE_CACHE_LOCK = threading.RLock()
 
 
+_MONTHS_ES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+              "setiembre", "octubre", "noviembre", "diciembre")
+
 def _is_valid_num(val: Any) -> bool:
     if val is None:
         return False
@@ -2119,6 +2122,13 @@ class AgroIntelligenceEngine:
         cdd_max = _safe_int(idx_est["dias_secos_consecutivos"].tail(8).max(), 0) if not idx_est.empty else None
         spi3_series = idx_est["spi3"].dropna().tail(8) if "spi3" in idx_est.columns else pd.Series(dtype=float)
         spi3_min = _safe_round(spi3_series.min(), 2, None) if not spi3_series.empty else None
+        # Falta de lluvia: solo el último mes con datos y solo en la campaña (oct-abr). En la temporada
+        # seca (may-set) las rachas de 30 días sin lluvia son lo normal y no ameritan aviso.
+        last_idx = idx_est.iloc[-1] if not idx_est.empty else None
+        last_month = _safe_int(last_idx.get("mes"), None) if last_idx is not None else None
+        cdd_last = _safe_int(last_idx.get("dias_secos_consecutivos"), None) if last_idx is not None else None
+        spi3_last = _safe_float(last_idx.get("spi3"), None) if last_idx is not None and "spi3" in idx_est.columns else None
+        in_campaign = last_month is not None and (last_month >= 10 or last_month <= 4)
 
         cultivo_key = cultivo.strip().upper()
         default_ficha = {"umbral_helada_c": 0.0, "etapas_criticas": ["Floración", "Llenado"], "acciones": {}}
@@ -2182,33 +2192,40 @@ class AgroIntelligenceEngine:
         acciones = []
         if p24 >= 25.0 or tmin24 <= umbral:
             etapa_txt = (
-                f" · umbral {umbral} °C ({threshold_profile['etapa_referencia']})"
+                f"; en {str(threshold_profile['etapa_referencia']).lower()} el cultivo se daña desde {umbral} °C"
                 if threshold_profile
-                else f" · umbral referencial {umbral} °C"
+                else f"; umbral de referencia del cultivo: {umbral} °C"
             )
             acciones.append(
                 {
-                    "amenaza": f"HELADA PROYECTADA ({tmin24} °C{etapa_txt})",
-                    "recomendacion": acciones_cfg.get(
+                    "amenaza": f"Helada prevista: mínima de {tmin24} °C{etapa_txt}",
+                    "recomendacion": acciones_cfg.get("HELADA_ALTO") or acciones_cfg.get(
                         "helada",
                         "Aplicar riego ligero nocturno por aspersión o gravedad y activar barreras de humo/cobertura antes de las 17:00 h.",
                     ),
                 }
             )
-        if (spi3_min is not None and spi3_min <= -1.0) or (cdd_max is not None and cdd_max >= 15):
+        dry_spell = cdd_last is not None and cdd_last >= 15
+        dry_quarter = spi3_last is not None and spi3_last <= -1.0
+        if in_campaign and (dry_spell or dry_quarter):
+            reason = (
+                f"{cdd_last} días seguidos sin lluvia en {_MONTHS_ES[last_month - 1]}"
+                if dry_spell
+                else "lluvia de los últimos 3 meses muy por debajo de lo normal"
+            )
             acciones.append(
                 {
-                    "amenaza": f"DÉFICIT HÍDRICO · racha seca máxima de {cdd_max} d en los últimos 8 meses",
-                    "recomendacion": acciones_cfg.get(
+                    "amenaza": f"Falta de lluvia: {reason}",
+                    "recomendacion": acciones_cfg.get("SEQUIA_ALTO") or acciones_cfg.get(
                         "sequia",
-                        "Priorizar riego suplementario en etapas críticas y aplicar cobertura orgánica (mulching) para reducir evaporación.",
+                        "Riega en las etapas críticas y cubre el suelo con rastrojo o paja para que no pierda humedad.",
                     ),
                 }
             )
         if not acciones:
             acciones.append(
                 {
-                    "amenaza": "CONDICIONES ESTABLES",
+                    "amenaza": "Sin helada ni falta de lluvia",
                     "recomendacion": acciones_cfg.get(
                         "normal",
                         "Continuar con el manejo agronómico habitual, monitoreo fitosanitario preventivo y registro de humedad del suelo.",

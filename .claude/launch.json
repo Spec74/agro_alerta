@@ -1,0 +1,49 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "frontend-railway-api",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "frontend",
+        "run",
+        "dev",
+        "--",
+        "--port",
+        "5173",
+        "--strictPort"
+      ],
+      "env": {
+        "VITE_API_URL": "https://alluring-celebration-production-e1690dfa.up.railway.app/api/v1"
+      },
+      "port": 5173
+    },
+    {
+      "name": "api-local",
+      "runtimeExecutable": "backend/.venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "C:/Users/ASUS TUF GAMING/AppData/Local/Temp/claude/s/770466938937/scratchpad/run_local_api.py"
+      ],
+      "port": 8011
+    },
+    {
+      "name": "frontend-local-api",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "frontend",
+        "run",
+        "dev",
+        "--",
+        "--port",
+        "5174",
+        "--strictPort"
+      ],
+      "env": {
+        "VITE_API_URL": "http://127.0.0.1:8011/api/v1"
+      },
+      "port": 5174
+    }
+  ]
+}

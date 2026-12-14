@@ -9,6 +9,7 @@ gratuita de Open-Meteo (uso no comercial; un uso comercial requiere su plan Prof
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import threading
 import time
@@ -121,11 +122,58 @@ def refresh() -> Dict[str, Any]:
         snapshot["segundos_calculo"] = round(time.monotonic() - started, 1)
         with _lock:
             _snapshot = snapshot
+        save_snapshot(snapshot)
         logger.info("Pronóstico regional listo: %s ubicaciones en %s s", len(snapshot["ubicaciones"]), snapshot["segundos_calculo"])
         return {"estado": "OK", "ubicaciones": len(snapshot["ubicaciones"])}
     finally:
         with _lock:
             _running = False
+
+
+CACHE_KEY = "pronostico_regional"
+
+
+def save_snapshot(snapshot: Dict[str, Any]) -> bool:
+    """Guarda el pronóstico en la base de datos para no perderlo si el servidor se reinicia."""
+    from app.accounts import db
+
+    if not db.is_ready():
+        return False
+    try:
+        generated = datetime.fromisoformat(snapshot["generado_utc"]).astimezone(timezone.utc).replace(tzinfo=None)
+        content = json.dumps(snapshot, ensure_ascii=False)
+        with db.get_engine().begin() as conn:
+            conn.execute(db.cache_entries.delete().where(db.cache_entries.c.clave == CACHE_KEY))
+            conn.execute(db.cache_entries.insert().values(clave=CACHE_KEY, generado_en=generated, contenido=content))
+        return True
+    except Exception:
+        logger.exception("No se pudo guardar el pronóstico regional")
+        return False
+
+
+def load_saved_snapshot(max_age_hours: float = REFRESH_HOURS) -> Optional[float]:
+    """Carga el último pronóstico guardado si tiene menos de max_age_hours. Devuelve su edad en horas."""
+    global _snapshot
+    from app.accounts import db
+
+    if not db.is_ready():
+        return None
+    try:
+        with db.get_engine().connect() as conn:
+            row = conn.execute(db.cache_entries.select().where(db.cache_entries.c.clave == CACHE_KEY)).first()
+    except Exception:
+        logger.exception("No se pudo leer el pronóstico regional guardado")
+        return None
+    if row is None:
+        return None
+    age_h = (datetime.now(timezone.utc).replace(tzinfo=None) - row.generado_en).total_seconds() / 3600
+    if age_h >= max_age_hours:
+        return None
+    with _lock:
+        if _snapshot is None:
+            _snapshot = json.loads(row.contenido)
+    logger.info("Pronóstico regional recuperado de la base de datos (%.1f h)", age_h)
+    return age_h
 
 
 def current() -> Dict[str, Any]:
@@ -170,6 +218,11 @@ def ml_engine_cache_lock():
 async def scheduler_loop() -> None:
     """Al iniciar y cada REFRESH_HOURS: pronóstico regional y cachés de respuesta precalculadas."""
     await asyncio.sleep(5)
+    # Tras un reinicio, se usa el último pronóstico guardado y se recalcula cuando le toca.
+    age_h = await asyncio.to_thread(load_saved_snapshot)
+    if age_h is not None:
+        await asyncio.to_thread(warm_response_caches)
+        await asyncio.sleep(max(60.0, (REFRESH_HOURS - age_h) * 3600))
     while True:
         try:
             await asyncio.to_thread(warm_response_caches)

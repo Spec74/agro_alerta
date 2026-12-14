@@ -109,6 +109,16 @@ deliveries = Table(
     UniqueConstraint("parcela_id", "peligro", "fecha_evento", "canal", "nivel", name="uq_alerta_parcela_evento"),
 )
 
+# Resultados calculados que deben sobrevivir a un reinicio del servidor (p. ej. el pronóstico
+# regional, que tarda unos 7 minutos en recalcularse). No guarda datos personales.
+cache_entries = Table(
+    "agro_cache",
+    metadata,
+    Column("clave", String(60), primary_key=True),
+    Column("generado_en", DateTime, nullable=False),
+    Column("contenido", Text, nullable=False),
+)
+
 
 _engine: Optional[Engine] = None
 _ready = False

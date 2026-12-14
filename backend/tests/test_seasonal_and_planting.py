@@ -98,3 +98,34 @@ def test_regional_forecast_endpoint_and_likelihood_words():
     ready = client.get("/api/v1/pronostico/regional")
     assert ready.status_code == 200 and "050101" in ready.json()["ubicaciones"]
     regional_forecast.set_snapshot(None)
+
+
+def test_regional_snapshot_survives_restart():
+    """El pronóstico regional se guarda en la base de datos y se recupera al reiniciar si es reciente."""
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.pool import StaticPool
+
+    from app.accounts import db
+    from app.services import regional_forecast
+
+    previous = (db._engine, db._ready)
+    db.set_engine(create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool))
+    assert db.init_accounts_db()
+    try:
+        fresh = {"generado_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), "ubicaciones": {"050108": {"id": "050108"}}}
+        assert regional_forecast.save_snapshot(fresh)
+        regional_forecast.set_snapshot(None)
+        age = regional_forecast.load_saved_snapshot()
+        assert age is not None and age < 0.1
+        assert "050108" in regional_forecast.current()["ubicaciones"]
+
+        old = dict(fresh, generado_utc=(datetime.now(timezone.utc) - timedelta(hours=7)).isoformat(timespec="seconds"))
+        assert regional_forecast.save_snapshot(old)
+        regional_forecast.set_snapshot(None)
+        assert regional_forecast.load_saved_snapshot() is None
+        assert regional_forecast.current()["estado"] == "CALCULANDO"
+    finally:
+        regional_forecast.set_snapshot(None)
+        db._engine, db._ready = previous

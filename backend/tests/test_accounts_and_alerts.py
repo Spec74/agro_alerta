@@ -222,3 +222,70 @@ def test_registration_tab_logs_in_after_confirmation_elsewhere(client):
     }).json()
     assert again["mensaje"] == r.json()["mensaje"]
     assert client.get("/api/v1/cuenta/espera", params={"token": again["espera"]}).json() == {"verificado": False}
+
+
+def _square(lat0, lon0, side_m):
+    import math
+
+    dlat = side_m / 111320
+    dlon = side_m / (111320 * math.cos(math.radians(lat0)))
+    return [[lon0, lat0], [lon0 + dlon, lat0], [lon0 + dlon, lat0 + dlat], [lon0, lat0 + dlat]]
+
+
+def test_parcel_outline_computes_area_and_centroid(client):
+    headers = _register_and_login(client)
+    ring = _square(AYACUCHO["lat"], AYACUCHO["lon"], 200)  # 200 m x 200 m = 4 ha
+    r = client.post("/api/v1/parcelas", json={
+        "nombre": "Contorno", "cultivo": "quinua", "origen_ubicacion": "contorno",
+        "contorno": ring, "area_ha": 99, **AYACUCHO,
+    }, headers=headers)
+    assert r.status_code == 201, r.text
+    parcel = r.json()
+    assert parcel["origen_area"] == "contorno" and abs(parcel["area_ha"] - 4.0) < 0.01  # el área declarada se ignora
+    assert len(parcel["contorno"]) == 5 and parcel["contorno"][0] == parcel["contorno"][-1]
+    assert abs(parcel["lat"] - (AYACUCHO["lat"] + 100 / 111320)) < 1e-4
+    # Bordes cruzados (moño) y contorno fuera de Ayacucho se rechazan con un mensaje claro.
+    bow = [ring[0], ring[2], ring[1], ring[3]]
+    bad = client.post("/api/v1/parcelas", json={"nombre": "Prueba", "cultivo": "papa", "origen_ubicacion": "contorno",
+                                                "contorno": bow, **AYACUCHO}, headers=headers)
+    assert bad.status_code == 422 and "cruzan" in bad.text
+    far = _square(-9.578, -76.226, 200)
+    bad = client.post("/api/v1/parcelas", json={"nombre": "Prueba", "cultivo": "papa", "origen_ubicacion": "contorno",
+                                                "contorno": far, "lat": -9.578, "lon": -76.226}, headers=headers)
+    assert bad.status_code == 422 and "fuera de la región Ayacucho" in bad.json()["detail"]
+    # Mover la parcela recalcula distrito, área y altitud.
+    moved = client.put(f"/api/v1/parcelas/{parcel['id']}/ubicacion", json={
+        "origen_ubicacion": "mapa", "lat": -13.6535, "lon": -73.9535, "area_ha": 1.5,
+    }, headers=headers).json()
+    assert moved["ubigeo"] != "050101" and moved["distrito"] == "VILCAS HUAMAN" and moved["origen_area"] == "declarada" and moved["contorno"] is None
+
+
+def test_point_outside_ayacucho_gets_friendly_message(client):
+    headers = _register_and_login(client)
+    r = client.post("/api/v1/parcelas", json={"nombre": "Lejos", "cultivo": "papa", "origen_ubicacion": "mapa",
+                                              "lat": -9.57851, "lon": -76.22658}, headers=headers)
+    assert r.status_code == 422 and "fuera de la región Ayacucho" in r.json()["detail"]
+
+
+def test_place_search_and_locate(client, monkeypatch):
+    monkeypatch.setattr(accounts_api, "search_places", lambda q, agent: [])
+    found = client.get("/api/v1/geo/buscar", params={"q": "vilcas"}).json()["resultados"]
+    assert found[0]["tipo"] == "distrito" and "Vilcas" in found[0]["nombre"] and len(found[0]["bbox"]) == 4
+    coords = client.get("/api/v1/geo/buscar", params={"q": "13.1588, 74.2232"}).json()["resultados"][0]
+    assert coords["tipo"] == "coordenadas" and coords["dentro_ayacucho"] and coords["lat"] < 0
+    located = client.get("/api/v1/geo/ubicar", params=AYACUCHO).json()
+    assert located == {"dentro_ayacucho": True, "ubigeo": "050101", "distrito": "AYACUCHO", "altitud_m": 2761,
+                       "fuente_altitud": located["fuente_altitud"]}
+    assert client.get("/api/v1/geo/ubicar", params={"lat": -9.57, "lon": -76.22}).json() == {"dentro_ayacucho": False}
+
+
+def test_migration_adds_new_columns_to_existing_table():
+    from sqlalchemy import inspect, text
+
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    with engine.begin() as conn:
+        conn.execute(text("CREATE TABLE agro_parcelas (id VARCHAR(36) PRIMARY KEY, nombre VARCHAR(80))"))
+    db.set_engine(engine)
+    assert db.init_accounts_db()
+    columns = {c["name"] for c in inspect(engine).get_columns("agro_parcelas")}
+    assert {"contorno", "origen_area", "cultivo"} <= columns

@@ -94,26 +94,50 @@ export interface Parcel {
   lat: number;
   lon: number;
   precision_m: number | null;
-  origen_ubicacion: "gps" | "mapa" | "manual";
+  origen_ubicacion: "gps" | "mapa" | "manual" | "contorno";
   altitud_m: number;
   origen_altitud: string;
   ubigeo: string | null;
   distrito: string | null;
   area_ha: number | null;
+  origen_area: "contorno" | "declarada" | null;
+  contorno: Array<[number, number]> | null;
   activa: boolean;
   actualizado_en: string;
 }
 
-export interface ParcelInput {
-  nombre: string;
-  cultivo: string;
-  fecha_siembra: string | null;
+export interface LocationInput {
   lat: number;
   lon: number;
   precision_m: number | null;
-  origen_ubicacion: "gps" | "mapa" | "manual";
+  origen_ubicacion: "gps" | "mapa" | "manual" | "contorno";
+  contorno: Array<[number, number]> | null;
   altitud_m: number | null;
   area_ha: number | null;
+}
+
+export interface ParcelInput extends LocationInput {
+  nombre: string;
+  cultivo: string;
+  fecha_siembra: string | null;
+}
+
+export interface PlaceResult {
+  nombre: string;
+  detalle: string;
+  tipo: string;
+  lat: number;
+  lon: number;
+  bbox: [number, number, number, number] | null;
+  dentro_ayacucho: boolean;
+}
+
+export interface PointInfo {
+  dentro_ayacucho: boolean;
+  ubigeo?: string;
+  distrito?: string;
+  altitud_m?: number | null;
+  fuente_altitud?: string;
 }
 
 export interface ParcelEvent {
@@ -178,7 +202,10 @@ export const accountsApi = {
   deleteAccount: () => api.delete("/cuenta/yo"),
   parcels: () => api.get<{ parcelas: Parcel[]; maximo: number }>("/parcelas").then((r) => r.data),
   createParcel: (body: ParcelInput) => api.post<Parcel>("/parcelas", body).then((r) => r.data),
-  updateParcel: (id: string, body: Partial<Pick<Parcel, "nombre" | "cultivo" | "fecha_siembra" | "area_ha" | "activa">>) =>
+  searchPlaces: (q: string) => api.get<{ resultados: PlaceResult[] }>("/geo/buscar", { params: { q } }).then((r) => r.data.resultados),
+  locatePoint: (lat: number, lon: number) => api.get<PointInfo>("/geo/ubicar", { params: { lat, lon } }).then((r) => r.data),
+  updateParcelLocation: (id: string, body: LocationInput) => api.put<Parcel>(`/parcelas/${id}/ubicacion`, body).then((r) => r.data),
+  updateParcel: (id: string, body: Partial<Pick<Parcel, "nombre" | "cultivo" | "fecha_siembra" | "activa">>) =>
     api.patch<Parcel>(`/parcelas/${id}`, body).then((r) => r.data),
   deleteParcel: (id: string) => api.delete(`/parcelas/${id}`),
   parcelStatus: (id: string) => api.get<ParcelStatus>(`/parcelas/${id}/estado`).then((r) => r.data),

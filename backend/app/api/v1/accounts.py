@@ -9,6 +9,7 @@ baja de alertas en un clic.
 from __future__ import annotations
 
 import html
+import json
 import re
 import threading
 import time
@@ -23,7 +24,18 @@ from sqlalchemy import and_, delete, func, select, update
 
 from app.accounts import db
 from app.accounts.alerts import dispatch_alerts, evaluate_parcel, now_lima
-from app.accounts.geo import ELEVATION_SOURCE, find_district, terrain_elevation
+from app.accounts.geo import (
+    ELEVATION_SOURCE,
+    MAX_VERTICES,
+    find_district,
+    parse_coordinates,
+    polygon_area_ha,
+    polygon_centroid,
+    polygon_self_intersects,
+    search_districts,
+    search_places,
+    terrain_elevation,
+)
 from app.accounts.notifications import email_configured, layout, send_email, sms_configured
 from app.accounts.security import (
     hash_password,
@@ -155,16 +167,35 @@ class PreferencesIn(BaseModel):
         return normalize_phone(value)
 
 
-class ParcelIn(BaseModel):
+class LocationIn(BaseModel):
+    """Ubicación: un punto (GPS, mapa o coordenadas) o el contorno dibujado en el mapa."""
+    lat: float = Field(..., ge=-18.5, le=0.5)
+    lon: float = Field(..., ge=-81.5, le=-68.5)
+    precision_m: Optional[float] = Field(None, ge=0, le=10000)
+    origen_ubicacion: Literal["gps", "mapa", "manual", "contorno"]
+    contorno: Optional[list[list[float]]] = Field(None, description="Vértices [lon, lat] del límite (WGS84)")
+    altitud_m: Optional[float] = Field(None, ge=500, le=5500, description="Solo si el productor la conoce; si no, se usa el DEM")
+    area_ha: Optional[float] = Field(None, gt=0, le=5000, description="Solo sin contorno: el área declarada")
+
+    @field_validator("contorno")
+    @classmethod
+    def _ring(cls, value: Optional[list[list[float]]]) -> Optional[list[list[float]]]:
+        if value is None:
+            return None
+        ring = [[float(p[0]), float(p[1])] for p in value if len(p) >= 2]
+        if len(ring) > 1 and ring[0] == ring[-1]:
+            ring = ring[:-1]
+        if not 3 <= len(ring) <= MAX_VERTICES:
+            raise ValueError(f"El contorno necesita entre 3 y {MAX_VERTICES} puntos")
+        if polygon_self_intersects([tuple(p) for p in ring]):
+            raise ValueError("Los bordes del contorno se cruzan; vuelve a dibujarlo siguiendo el borde de la chacra")
+        return ring
+
+
+class ParcelIn(LocationIn):
     nombre: str = Field(..., min_length=2, max_length=80)
     cultivo: str = Field(..., min_length=3, max_length=40)
     fecha_siembra: Optional[date] = None
-    lat: float = Field(..., ge=-16.5, le=-12.0)
-    lon: float = Field(..., ge=-75.5, le=-72.5)
-    precision_m: Optional[float] = Field(None, ge=0, le=10000)
-    origen_ubicacion: Literal["gps", "mapa", "manual"]
-    altitud_m: Optional[float] = Field(None, ge=500, le=5500, description="Solo si el productor la conoce; si no, se usa el DEM")
-    area_ha: Optional[float] = Field(None, gt=0, le=5000)
 
     @field_validator("cultivo")
     @classmethod
@@ -181,7 +212,6 @@ class ParcelPatch(BaseModel):
     nombre: Optional[str] = Field(None, min_length=2, max_length=80)
     cultivo: Optional[str] = Field(None, min_length=3, max_length=40)
     fecha_siembra: Optional[date] = None
-    area_ha: Optional[float] = Field(None, gt=0, le=5000)
     activa: Optional[bool] = None
 
     @field_validator("cultivo")
@@ -240,6 +270,8 @@ def _public_parcel(row: Dict[str, Any]) -> Dict[str, Any]:
         "ubigeo": row["ubigeo"],
         "distrito": row["distrito"],
         "area_ha": row["area_ha"],
+        "origen_area": row.get("origen_area"),
+        "contorno": json.loads(row["contorno"])["coordinates"][0] if row.get("contorno") else None,
         "activa": bool(row["activa"]),
         "actualizado_en": row["actualizado_en"].isoformat(),
     }
@@ -552,18 +584,86 @@ def list_parcels(user: Dict[str, Any] = Depends(current_user)):
     return {"parcelas": [_public_parcel(dict(r)) for r in rows], "maximo": MAX_PARCELS}
 
 
-@router.post("/parcelas", status_code=201)
-def create_parcel(body: ParcelIn, user: Dict[str, Any] = Depends(current_user)):
-    district = find_district(body.lat, body.lon)
+def _resolve_location(body: LocationIn) -> Dict[str, Any]:
+    """Valida la ubicación y devuelve los campos de la parcela (centroide, área, distrito, altitud)."""
+    lat, lon, area, area_source, ring_json = body.lat, body.lon, body.area_ha, None, None
+    if body.contorno:
+        ring = [tuple(p) for p in body.contorno]
+        lat, lon = polygon_centroid(ring)
+        area = round(polygon_area_ha(ring), 4)
+        if area <= 0 or area > 5000:
+            raise HTTPException(status_code=422, detail="El área del contorno debe estar entre 0 y 5000 hectáreas.")
+        if any(find_district(p[1], p[0]) is None for p in ring):
+            raise HTTPException(status_code=422, detail="Una parte del contorno queda fuera de la región Ayacucho.")
+        area_source = "contorno"
+        closed = [list(p) for p in ring] + [list(ring[0])]
+        ring_json = json.dumps({"type": "Polygon", "coordinates": [[[round(x, 7), round(y, 7)] for x, y in closed]]})
+    elif area is not None:
+        area_source = "declarada"
+    district = find_district(lat, lon)
     if district is None:
-        raise HTTPException(status_code=422, detail="La ubicación está fuera de la región Ayacucho.")
+        raise HTTPException(status_code=422, detail="La ubicación está fuera de la región Ayacucho. Búscala en el mapa o revisa las coordenadas.")
     if body.altitud_m is not None:
         altitude, altitude_source = float(body.altitud_m), "Declarada por el productor"
     else:
-        altitude = terrain_elevation(body.lat, body.lon)
+        altitude = terrain_elevation(lat, lon)
         if altitude is None:
             raise HTTPException(status_code=503, detail="No se pudo obtener la altitud del terreno. Escríbela o inténtalo en unos minutos.")
         altitude_source = ELEVATION_SOURCE
+    return {
+        "lat": round(lat, 6),
+        "lon": round(lon, 6),
+        "precision_m": body.precision_m if body.origen_ubicacion == "gps" else None,
+        "origen_ubicacion": body.origen_ubicacion,
+        "altitud_m": round(altitude, 0),
+        "origen_altitud": altitude_source,
+        "ubigeo": district["ubigeo"],
+        "distrito": district["nombre"],
+        "area_ha": area,
+        "origen_area": area_source,
+        "contorno": ring_json,
+    }
+
+
+@router.get("/geo/buscar")
+def search_place(request: Request, q: str = Query(..., min_length=2, max_length=80)):
+    """Busca distritos (local), centros poblados y lugares de Ayacucho (OpenStreetMap) o coordenadas."""
+    _rate_limit(f"buscar-ip:{_client_ip(request)}", 60, 300)
+    coords = parse_coordinates(q)
+    if coords:
+        district = find_district(*coords)
+        return {"resultados": [{
+            "nombre": f"{coords[0]:.5f}, {coords[1]:.5f}",
+            "detalle": f"Distrito {district['nombre'].title()}" if district else "Fuera de Ayacucho",
+            "tipo": "coordenadas", "lat": coords[0], "lon": coords[1], "bbox": None,
+            "dentro_ayacucho": district is not None,
+        }]}
+    results = search_districts(q)
+    agent = f"AgroAlerta-Ayacucho/1.0 (+{settings.public_app_url.rstrip('/') or 'https://github.com'})"
+    results += search_places(q, agent)
+    return {"resultados": [{**r, "dentro_ayacucho": True} for r in results][:10],
+            "fuente": "Distritos INEI · lugares © colaboradores de OpenStreetMap (Nominatim)"}
+
+
+@router.get("/geo/ubicar")
+def locate_point(lat: float = Query(..., ge=-90, le=90), lon: float = Query(..., ge=-180, le=180)):
+    """Distrito y altitud del terreno de un punto, para confirmarlo antes de guardar la parcela."""
+    district = find_district(lat, lon)
+    if district is None:
+        return {"dentro_ayacucho": False}
+    altitude = terrain_elevation(lat, lon)
+    return {
+        "dentro_ayacucho": True,
+        "ubigeo": district["ubigeo"],
+        "distrito": district["nombre"],
+        "altitud_m": round(altitude) if altitude is not None else None,
+        "fuente_altitud": ELEVATION_SOURCE,
+    }
+
+
+@router.post("/parcelas", status_code=201)
+def create_parcel(body: ParcelIn, user: Dict[str, Any] = Depends(current_user)):
+    location = _resolve_location(body)
     now = now_lima()
     with db.get_engine().begin() as conn:
         count = conn.execute(select(func.count()).select_from(db.parcels).where(db.parcels.c.usuario_id == user["id"])).scalar_one()
@@ -575,20 +675,23 @@ def create_parcel(body: ParcelIn, user: Dict[str, Any] = Depends(current_user)):
             "nombre": body.nombre.strip(),
             "cultivo": body.cultivo,
             "fecha_siembra": body.fecha_siembra,
-            "lat": round(body.lat, 6),
-            "lon": round(body.lon, 6),
-            "precision_m": body.precision_m,
-            "origen_ubicacion": body.origen_ubicacion,
-            "altitud_m": round(altitude, 0),
-            "origen_altitud": altitude_source,
-            "ubigeo": district["ubigeo"],
-            "distrito": district["nombre"],
-            "area_ha": body.area_ha,
+            **location,
             "activa": True,
             "creado_en": now,
             "actualizado_en": now,
         }
         conn.execute(db.parcels.insert().values(**row))
+    return _public_parcel(row)
+
+
+@router.put("/parcelas/{parcel_id}/ubicacion")
+def update_parcel_location(parcel_id: str, body: LocationIn, user: Dict[str, Any] = Depends(current_user)):
+    """Corrige la ubicación o el contorno de una parcela (recalcula distrito, altitud y área)."""
+    location = _resolve_location(body)
+    with db.get_engine().begin() as conn:
+        _own_parcel(conn, user["id"], parcel_id)
+        conn.execute(update(db.parcels).where(db.parcels.c.id == parcel_id).values(**location, actualizado_en=now_lima()))
+        row = _own_parcel(conn, user["id"], parcel_id)
     return _public_parcel(row)
 
 

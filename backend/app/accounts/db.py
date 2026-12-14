@@ -73,6 +73,8 @@ parcels = Table(
     Column("ubigeo", String(6)),
     Column("distrito", String(80)),
     Column("area_ha", Float),
+    Column("origen_area", String(12)),  # contorno | declarada
+    Column("contorno", Text),  # GeoJSON Polygon (WGS84) del límite de la parcela
     Column("activa", Boolean, nullable=False, default=True),
     Column("creado_en", DateTime, nullable=False),
     Column("actualizado_en", DateTime, nullable=False),
@@ -139,12 +141,29 @@ def init_accounts_db() -> bool:
     """Crea las tablas si no existen. False si la base de datos no está disponible."""
     global _ready
     try:
-        metadata.create_all(get_engine(), checkfirst=True)
+        engine = get_engine()
+        metadata.create_all(engine, checkfirst=True)
+        _add_missing_columns(engine)
         _ready = True
     except Exception as exc:  # sin PostgreSQL (desarrollo local con parquet)
         logger.warning("Cuentas y alertas por parcela deshabilitadas: %s", exc)
         _ready = False
     return _ready
+
+
+def _add_missing_columns(engine: Engine) -> None:
+    """Migración aditiva: agrega columnas nuevas a tablas que ya existían (sin borrar datos)."""
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(engine)
+    with engine.begin() as conn:
+        for table in metadata.sorted_tables:
+            existing = {col["name"] for col in inspector.get_columns(table.name)}
+            for column in table.columns:
+                if column.name not in existing:
+                    ddl_type = column.type.compile(dialect=engine.dialect)
+                    conn.execute(text(f'ALTER TABLE {table.name} ADD COLUMN {column.name} {ddl_type}'))
+                    logger.info("Columna agregada: %s.%s", table.name, column.name)
 
 
 def is_ready() -> bool:

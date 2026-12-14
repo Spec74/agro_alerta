@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { SECTION_GROUPS, SectionTabs, sectionFor } from '../components/SectionTabs'
 import {
   Activity,
   Bell,
@@ -7,9 +8,6 @@ import {
   ChevronRight,
   Command,
   Database,
-  FileText,
-  LayoutDashboard,
-  Map,
   MapPin,
   Menu,
   Moon,
@@ -17,9 +15,7 @@ import {
   Sprout,
   Home,
   Sun,
-  ThermometerSun,
   CloudRain,
-  Wheat,
   X,
 } from 'lucide-react'
 import { CommandSearchModal } from '../components/ui/CommandSearchModal'
@@ -39,28 +35,24 @@ const navigation = [
   {
     section: 'Para tu campo',
     links: [
-      { to: '/mi-campo', label: 'Mi campo', icon: Home },
-      { to: '/pronostico', label: 'Pronóstico 15 días', icon: CloudRain },
-      { to: '/mapa', label: 'Mapa de riesgo', icon: Map },
-      { to: '/siembra', label: 'Siembra y temporada', icon: Sprout },
-      { to: '/mis-parcelas', label: 'Mis parcelas', icon: MapPin },
+      { to: '/mi-campo', label: 'Mi campo', icon: Home, match: ['/mi-campo'] },
+      { to: '/mapa', label: 'Pronóstico y mapa', icon: CloudRain, match: ['/mapa', '/pronostico'] },
+      { to: '/siembra', label: 'Siembra y temporada', icon: Sprout, match: ['/siembra'] },
+      { to: '/mis-parcelas', label: 'Mis parcelas', icon: MapPin, match: ['/mis-parcelas'] },
     ],
   },
   {
-    section: 'Datos y métodos',
+    section: 'Para técnicos',
     links: [
-      { to: '/dashboard', label: 'Resumen técnico', icon: LayoutDashboard },
-      { to: '/clima', label: 'Clima por estación', icon: ThermometerSun },
-      { to: '/datasets', label: 'Fuentes de datos', icon: Database },
-      { to: '/agricultura', label: 'Cultivos y pérdidas', icon: Wheat },
-      { to: '/reportes', label: 'Boletín e informes', icon: FileText },
+      { to: '/dashboard', label: 'Datos y métodos', icon: Database, match: ['/dashboard', '/clima', '/datasets', '/agricultura', '/reportes', '/metodos'] },
     ],
   },
 ]
 
-const routeTitles: Record<string, string> = Object.fromEntries(
-  navigation.flatMap(({ links }) => links.map(({ to, label }) => [to, label])),
-)
+const routeTitles: Record<string, string> = Object.fromEntries([
+  ...navigation.flatMap(({ links }) => links.map(({ to, label }) => [to, label])),
+  ...SECTION_GROUPS.flatMap(({ tabs }) => tabs.map(({ to, label }) => [to, label])),
+])
 
 export default function AppLayout() {
   const { user } = useAuth()
@@ -78,6 +70,7 @@ export default function AppLayout() {
     ? 'Predicción de heladas'
     : routeTitles[location.pathname] ?? 'AgroAlerta'
   const immersiveMap = location.pathname === '/mapa'
+  const section = sectionFor(location.pathname)
 
   useEffect(() => {
     let active = true
@@ -184,22 +177,23 @@ export default function AppLayout() {
                 {section}
               </h2>
               <div className="space-y-1">
-                {links.map(({ to, label, icon: Icon }) => (
+                {links.map(({ to, label, icon: Icon, match }) => (
                   <NavLink
                     key={to}
                     to={to}
                     onClick={() => setOpen(false)}
                     title={collapsed ? label : undefined}
                     aria-label={collapsed ? label : undefined}
-                    className={({ isActive }) =>
-                      `relative flex min-h-10 items-center gap-3 rounded-xl px-2.5 py-2 text-xs transition-colors ${
+                    className={() => {
+                      const isActive = match.some((path) => location.pathname === path || location.pathname.startsWith(`${path}/`))
+                      return `relative flex min-h-10 items-center gap-3 rounded-xl px-2.5 py-2 text-xs transition-colors ${
                         collapsed ? 'lg:justify-center lg:px-0' : ''
                       } ${
                         isActive
                           ? 'bg-primary/10 font-semibold text-primary before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-primary'
                           : 'text-secondary hover:bg-elevated hover:text-content'
                       }`
-                    }
+                    }}
                   >
                     <Icon aria-hidden="true" className="h-[17px] w-[17px] shrink-0" strokeWidth={1.8} />
                     <span className={collapsed ? 'lg:hidden' : ''}>{label}</span>
@@ -340,12 +334,15 @@ export default function AppLayout() {
         </header>
 
         <main id="contenido-principal" tabIndex={-1} className={immersiveMap
-          ? 'h-[calc(100vh-3.5rem)] w-full max-w-none overflow-hidden p-0'
+          ? 'flex h-[calc(100vh-3.5rem)] w-full max-w-none flex-col overflow-hidden p-0'
           : 'mx-auto w-full max-w-[1440px] px-3 py-5 sm:px-5 lg:px-6 lg:py-6'}
         >
-          <RouteErrorBoundary resetKey={location.pathname}>
-            <Outlet />
-          </RouteErrorBoundary>
+          {section && <SectionTabs group={section} compact={immersiveMap} />}
+          <div className={immersiveMap ? 'min-h-0 flex-1' : undefined}>
+            <RouteErrorBoundary resetKey={location.pathname}>
+              <Outlet />
+            </RouteErrorBoundary>
+          </div>
         </main>
       </div>
       <CommandSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />

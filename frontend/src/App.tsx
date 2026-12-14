@@ -9,6 +9,7 @@ const Climate = lazy(() => import('./pages/Climate'))
 const ModulePlaceholder = lazy(() => import('./pages/ModulePlaceholder'))
 const RiskMap = lazy(() => import('./pages/RiskMap'))
 const MyField = lazy(() => import('./pages/MyField'))
+const Glossary = lazy(() => import('./pages/Glossary'))
 const Forecast15 = lazy(() => import('./pages/Forecast15'))
 const Planting = lazy(() => import('./pages/Planting'))
 const Account = lazy(() => import('./pages/Account'))
@@ -65,6 +66,8 @@ export default function App() {
           <Route path="/restablecer" element={<Suspense fallback={<PageSkeleton />}><AccountLink mode="restablecer" /></Suspense>} />
           <Route path="/baja" element={<Suspense fallback={<PageSkeleton />}><AccountLink mode="baja" /></Suspense>} />
           <Route path="/mi-campo" element={lazyElement(MyField)} />
+          <Route path="/metodos/glosario" element={lazyElement(Glossary)} />
+          <Route path="/metodos" element={<Navigate to="/dashboard" replace />} />
           {/* Módulos reunidos en Mi campo: las direcciones antiguas siguen funcionando. */}
           {['/alertas', '/predictivo', '/prescriptivo', '/prediccion'].map((path) => (
             <Route key={path} path={path} element={<Navigate to="/mi-campo" replace />} />

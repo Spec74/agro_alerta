@@ -24,15 +24,13 @@ import {
   intelligenceApi,
   type DatasetSummary,
   type DraPeriod,
-  type ClimatologyResponse,
-  type ForecastLocation,
   type EnsoStatus,
 } from '../services/intelligenceApi'
 
 const moduleInfo = {
   'Gestión de datasets': {
     section: 'Datos y métodos',
-    heading: 'Fuentes de datos',
+    heading: 'Fuentes y calidad',
     description: 'Procedencia, cobertura, calidad y descarga de las series disponibles.',
     icon: Database,
     tone: 'datasets',
@@ -252,7 +250,7 @@ function DatasetsWorkspace() {
       </Panel>
 
       <Panel
-        title="Catálogo de datasets validados"
+        title="Series disponibles y su calidad"
         subtitle="Series diarias validadas con el control OMM-488; descargables en CSV"
         action={
           <button
@@ -575,104 +573,8 @@ function AgricultureWorkspace() {
         </Panel>
       </div>
 
-      <DistrictSeasonPanel />
+      <p className="text-xs text-secondary">El calendario de lluvia y heladas de cada distrito está en <Link to="/siembra" className="font-semibold text-primary hover:underline">Siembra y temporada</Link>.</p>
     </div>
-  )
-}
-
-const MONTHS_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'set', 'oct', 'nov', 'dic']
-const SEASON_ORDER = [8, 9, 10, 11, 12, 1, 2, 3, 4, 5, 6, 7]
-
-function formatMonthDayShort(value?: string | null) {
-  if (!value) return '—'
-  const [month, day] = value.split('-').map(Number)
-  return `${day} ${MONTHS_SHORT[month - 1]}`
-}
-
-/** Calendario de la campaña calculado para el distrito elegido (CHIRPS 1991-2025 y heladas SENAMHI). */
-function DistrictSeasonPanel() {
-  const [locations, setLocations] = useState<ForecastLocation[]>([])
-  const [locationId, setLocationId] = useState('050101')
-  const [climate, setClimate] = useState<ClimatologyResponse | null>(null)
-  const [error, setError] = useState(false)
-
-  useEffect(() => {
-    intelligenceApi.getForecastLocations()
-      .then((items) => setLocations(items.filter((item) => item.tipo === 'DISTRITO').sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))))
-      .catch((cause) => console.error('No se pudo cargar el catálogo de distritos.', cause))
-  }, [])
-
-  useEffect(() => {
-    let active = true
-    setError(false)
-    intelligenceApi.getClimatology(locationId)
-      .then((data) => { if (active) setClimate(data) })
-      .catch(() => { if (active) { setClimate(null); setError(true) } })
-    return () => { active = false }
-  }, [locationId])
-
-  const currentMonth = Number(new Intl.DateTimeFormat('en-US', { month: 'numeric', timeZone: 'America/Lima' }).format(new Date()))
-  const byMonth = new Map((climate?.mensual ?? []).map((month) => [month.mes, month]))
-  const maxRain = Math.max(1, ...(climate?.mensual ?? []).map((month) => month.lluvia_mm_p50))
-  const reference = climate?.heladas.referencia
-  const location = locations.find((item) => item.id === locationId)
-
-  return (
-    <Panel
-      title="Calendario de la campaña por distrito"
-      subtitle="Lluvia típica del distrito (CHIRPS 1991–2025) y noches con helada medidas por SENAMHI"
-      action={
-        <select aria-label="Distrito" value={locationId} onChange={(e) => setLocationId(e.target.value)} className="predictive-select max-w-[16rem]">
-          {locations.length === 0 && <option value={locationId}>AYACUCHO</option>}
-          {locations.map((item) => <option key={item.id} value={item.id}>{item.nombre} ({item.provincia})</option>)}
-        </select>
-      }
-    >
-      {error && <p role="alert" className="text-sm text-danger">No hay clima típico para este distrito.</p>}
-      {!climate && !error && <p className="flex items-center gap-2 text-sm text-secondary"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />Cargando…</p>}
-      {climate && (
-        <div className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-3 text-sm">
-            <div className="rounded-control border border-border bg-app p-3">
-              <p className="text-xs text-secondary">Inicio de lluvias</p>
-              <p className="mt-1 text-lg font-bold text-content">{formatMonthDayShort(climate.inicio_lluvias.fecha_p50)}</p>
-              <p className="text-xs text-muted">Normalmente entre {formatMonthDayShort(climate.inicio_lluvias.fecha_p20)} y {formatMonthDayShort(climate.inicio_lluvias.fecha_p80)}</p>
-            </div>
-            <div className="rounded-control border border-border bg-app p-3">
-              <p className="text-xs text-secondary">Falso inicio</p>
-              <p className="mt-1 text-lg font-bold text-content">{climate.inicio_lluvias.falso_inicio_pct ?? '—'} % de los años</p>
-              <p className="text-xs text-muted">Llueve y luego vienen 10 días secos</p>
-            </div>
-            <div className="rounded-control border border-border bg-app p-3">
-              <p className="text-xs text-secondary">Última helada de la temporada seca</p>
-              <p className="mt-1 text-lg font-bold text-content">{formatMonthDayShort(climate.heladas.ultima_helada_jul_dic_p50)}</p>
-              <p className="text-xs text-muted">{reference ? `Medida en ${reference.nombre} (${reference.altitud_m.toLocaleString('es-PE')} m)` : 'Estación de referencia'}</p>
-            </div>
-          </div>
-          <ol className="grid grid-cols-6 gap-1.5 sm:grid-cols-12" aria-label="Meses de la campaña, de agosto a julio">
-            {SEASON_ORDER.map((month) => {
-              const data = byMonth.get(month)
-              const frost = data?.prob_helada_dia_pct ?? 0
-              return (
-                <li key={month} aria-current={month === currentMonth ? 'date' : undefined}
-                  className={`rounded-control border p-1.5 text-center text-[11px] ${month === currentMonth ? 'border-primary ring-2 ring-primary/40' : 'border-border'} bg-app`}>
-                  <p className="font-semibold text-content">{MONTHS_SHORT[month - 1]}</p>
-                  <div className="mx-auto mt-1 flex h-12 w-3 items-end rounded-sm bg-border/40" aria-hidden="true">
-                    <div className="w-3 rounded-sm bg-primary" style={{ height: `${Math.round(((data?.lluvia_mm_p50 ?? 0) / maxRain) * 100)}%` }} />
-                  </div>
-                  <p className="mt-1 tabular-nums text-secondary">{Math.round(data?.lluvia_mm_p50 ?? 0)} mm</p>
-                  <p className={`tabular-nums ${frost >= 10 ? 'font-semibold text-alert' : 'text-muted'}`}>{frost >= 1 ? `${Math.round(frost)} % hel.` : '—'}</p>
-                </li>
-              )
-            })}
-          </ol>
-          <p className="text-xs text-secondary">
-            Barras: lluvia típica del mes en {location?.nombre ?? 'el distrito'}. “% hel.”: noches con helada en la estación de referencia (resaltado desde 10 %).{' '}
-            <Link to="/siembra" className="font-semibold text-primary hover:underline">Ver la mejor fecha de siembra por cultivo</Link>
-          </p>
-        </div>
-      )}
-    </Panel>
   )
 }
 

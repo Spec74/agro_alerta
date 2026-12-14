@@ -194,12 +194,12 @@ export default function Dashboard() {
   const pageHeader = (
     <div className="dashboard-page-header">
       <PageHeader
-        eyebrow="Panel general · Ayacucho"
-        title="Resumen agroclimático"
-        description="Monitoreo regional consolidado, control de calidad de observaciones y alerta temprana de heladas."
+        eyebrow="Datos y métodos"
+        title="Estado y precisión"
+        description="Estado de las estaciones, control de calidad de las observaciones y precisión verificada de los modelos de helada."
         source={Array.from(new Set(datasets.flatMap((dataset) => Object.keys(dataset.fuentes_por_estacion ?? {}))))
           .map(formatObservationSource)
-          .join(' · ') || 'Consulta la procedencia por estación en Datasets'}
+          .join(' · ') || 'Procedencia por estación en Fuentes y calidad'}
         updatedAt={
           data
             ? new Intl.DateTimeFormat('es-PE', {

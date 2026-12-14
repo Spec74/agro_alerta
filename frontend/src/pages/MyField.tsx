@@ -218,7 +218,7 @@ export default function MyField() {
         <article className="rounded-panel border border-border bg-surface p-5 shadow-panel">
           <h2 className="flex items-center gap-2 text-base font-bold text-content"><CloudRain aria-hidden="true" className="h-5 w-5 text-primary" />Lluvia</h2>
           {rainSentence ? <p className="mt-2 text-lg font-semibold leading-7 text-content">{rainSentence}</p> : <p className="mt-2 flex items-center gap-2 text-sm text-secondary"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />Calculando…</p>}
-          <Link to="/siembra" className="mt-3 inline-block text-xs font-semibold text-primary hover:underline">¿Conviene sembrar? Ver la mejor fecha</Link>
+          <Link to={`/siembra?id=${districtId}&cultivo=${crop?.parcelKey ?? "papa"}`} className="mt-3 inline-block text-xs font-semibold text-primary hover:underline">¿Conviene sembrar? Ver la mejor fecha</Link>
         </article>
       </section>
 
@@ -289,7 +289,7 @@ export default function MyField() {
             <dl className="grid gap-2 text-xs sm:grid-cols-3">
               <div><dt className="text-secondary">Etapa del cultivo</dt><dd className="font-semibold text-content">{stage ?? '—'}{prediction.fisica_andina?.fenologia_gdd ? ` (${prediction.fisica_andina.fenologia_gdd.gdd_acumulado} grados-día)` : ''}</dd></div>
               <div><dt className="text-secondary">Tipo de helada mañana</dt><dd className="font-semibold text-content">{prediction.fisica_andina?.tipo_helada_24h === 'HELADA_NEGRA' ? 'Seca (más dañina)' : prediction.fisica_andina?.tipo_helada_24h === 'HELADA_BLANCA' ? 'Con escarcha' : prediction.fisica_andina?.tipo_helada_24h ? 'Sin helada' : 'Sin dato de humedad'}</dd></div>
-              <div><dt className="text-secondary">Riesgo de pérdida en la campaña</dt><dd className="font-semibold text-content">{prediction.riesgo_campana.probabilidad_perdida_pct === null ? 'Sin datos DRA' : `${prediction.riesgo_campana.probabilidad_perdida_pct} %`}</dd></div>
+              <div><dt className="text-secondary">Riesgo de pérdida en la campaña</dt><dd className="font-semibold text-content">{prediction.riesgo_campana.probabilidad_perdida_pct === null ? 'Sin registros de pérdidas' : `${prediction.riesgo_campana.probabilidad_perdida_pct} %`}</dd></div>
             </dl>
             <Link to="/dashboard" className="text-xs font-semibold text-primary hover:underline">Precisión de los modelos y fuentes de datos</Link>
           </div>

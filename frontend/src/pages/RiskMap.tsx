@@ -221,7 +221,7 @@ export default function RiskMap() {
           </div>
           <div className="mt-3 flex flex-wrap gap-3 text-xs font-semibold">
             <Link to={`/pronostico?id=${selectedLoc.id}`} className="text-primary hover:underline">Pronóstico de 15 días</Link>
-            <Link to="/siembra" className="text-primary hover:underline">Cuándo sembrar</Link>
+            <Link to={`/siembra?id=${selectedLoc.id}`} className="text-primary hover:underline">Cuándo sembrar</Link>
             {!user && <Link to="/cuenta" className="inline-flex items-center gap-1 text-secondary hover:underline"><MapPin className="h-3.5 w-3.5" />Registrar mi parcela</Link>}
           </div>
         </aside>

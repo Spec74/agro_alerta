@@ -183,11 +183,11 @@ export default function Climate() {
     return (
       <div className="space-y-6">
         <PageHeader
-          eyebrow="Monitoreo climático"
-          title="Monitoreo climático"
+          eyebrow="Datos y métodos"
+          title="Series por estación"
           icon={CloudRain}
           description="Observaciones diarias e indicadores de la estación seleccionada."
-          source="Procedencia por estación en el catálogo de Datasets"
+          source="Procedencia por estación en Fuentes y calidad"
           action={controlesCabecera}
         />
         <Panel title={error ? 'No se pudo cargar la serie' : 'Cargando serie meteorológica...'} subtitle={error ? 'Revisa la conexión e inténtalo nuevamente.' : 'Consultando registros disponibles'}>
@@ -258,7 +258,7 @@ export default function Climate() {
     <div className="space-y-6">
       <PageHeader
         eyebrow={`Estación ${estacion.estacion_id} · ${estacion.provincia}`}
-        title={`Monitoreo climático — ${estacion.nombre}`}
+        title={`Series por estación — ${estacion.nombre}`}
         icon={CloudRain}
         description={`Ubicación: ${estacion.distrito}, ${estacion.provincia} (${estacion.altitud} m s. n. m.)`}
         updatedAt={serie_diaria.at(-1)?.fecha ?? 'Fecha no disponible'}
@@ -266,7 +266,7 @@ export default function Climate() {
           ? Object.keys(sources.find((dataset) => dataset.estacion_id === estacion.estacion_id)?.fuentes_por_estacion ?? {})
             .map(formatObservationSource)
             .join(' · ')
-          : 'Procedencia por estación en Datasets'}
+          : 'Procedencia por estación en Fuentes y calidad'}
         action={controlesCabecera}
       />
 
@@ -558,7 +558,7 @@ export default function Climate() {
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <details className="text-xs text-muted">
             <summary className="cursor-pointer font-semibold text-secondary">Metodología y control de calidad</summary>
-            <p className="mt-1 max-w-2xl leading-5">Las observaciones se presentan según el control de calidad WMO-No. 488. La procedencia por fuente está resumida en el catálogo de Datasets; el servicio de monitoreo no expone la fuente individual de cada día.</p>
+            <p className="mt-1 max-w-2xl leading-5">Las observaciones se presentan según el control de calidad WMO-No. 488. La procedencia por fuente está resumida en Fuentes y calidad; el servicio de monitoreo no expone la fuente individual de cada día.</p>
           </details>
           <div className="flex items-center gap-2">
             <button type="button" disabled={page === 0} onClick={() => setPage((current) => Math.max(0, current - 1))} className="min-h-9 rounded-control border border-border px-3 text-xs font-semibold text-secondary disabled:opacity-40">Anterior</button>

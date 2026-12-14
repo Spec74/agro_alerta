@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import Dashboard from './pages/Dashboard'
 import Welcome from './pages/Welcome'
 import MyField from './pages/MyField'
+import Glossary from './pages/Glossary'
+import { SectionTabs, sectionFor } from './components/SectionTabs'
 import Climate from './pages/Climate'
 import ModulePlaceholder from './pages/ModulePlaceholder'
 import { intelligenceApi } from './services/intelligenceApi'
@@ -195,7 +197,7 @@ describe('Climate', () => {
 })
 
 describe('Módulos técnicos', () => {
-  it('renderiza Fuentes de datos, Cultivos y pérdidas y Boletín', () => {
+  it('renderiza Fuentes y calidad, Cultivos y pérdidas y Boletín', () => {
     const pending = () => new Promise<never>(() => {})
     vi.spyOn(intelligenceApi, 'getGestionAgricola').mockImplementation(pending)
     vi.spyOn(intelligenceApi, 'getDatasets').mockImplementation(pending)
@@ -206,7 +208,7 @@ describe('Módulos técnicos', () => {
     vi.spyOn(intelligenceApi, 'getClimatology').mockImplementation(pending)
 
     const titles: Array<[string, string]> = [
-      ['Gestión de datasets', 'Fuentes de datos'],
+      ['Gestión de datasets', 'Fuentes y calidad'],
       ['Gestión agrícola', 'Cultivos y pérdidas'],
       ['Reportes', 'Boletín e informes'],
     ]
@@ -215,6 +217,21 @@ describe('Módulos técnicos', () => {
       expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument()
       cleanup()
     }
+  })
+})
+
+describe('Secciones con pestañas', () => {
+  it('agrupa las páginas técnicas bajo Datos y métodos con pestañas y glosario', () => {
+    expect(sectionFor('/clima')?.name).toBe('Datos y métodos')
+    expect(sectionFor('/metodos/glosario')?.name).toBe('Datos y métodos')
+    expect(sectionFor('/pronostico')?.name).toBe('Pronóstico y mapa')
+    expect(sectionFor('/mi-campo')).toBeUndefined()
+
+    render(<MemoryRouter initialEntries={['/metodos/glosario']}><SectionTabs group={sectionFor('/metodos/glosario')!} /><Glossary /></MemoryRouter>)
+    expect(screen.getByRole('navigation', { name: 'Datos y métodos' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Glosario' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('heading', { level: 1, name: 'Glosario' })).toBeInTheDocument()
+    expect(screen.getByText('ROC-AUC')).toBeInTheDocument()
   })
 })
 

@@ -86,7 +86,7 @@ export function ClimatologyPanel({ data, placeName }: { data: ClimatologyRespons
             <YAxis yAxisId="pct" orientation="right" domain={[0, 100]} unit="%" tick={{ fontSize: 11, fill: 'var(--text-muted)' }} />
             <Tooltip
               contentStyle={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 12, color: 'var(--text-content)' }}
-              formatter={(value, name) => (name === 'lluvia' ? [`${value} mm`, 'Lluvia del mes (mediana)'] : [`${value} %`, `Noches con helada${frostPlace}`])}
+              formatter={(value, name) => (name === 'lluvia' ? [`${value} mm`, 'Lluvia de un año típico'] : [`${value} %`, `Noches con helada${frostPlace}`])}
             />
             <Legend formatter={(value) => (value === 'lluvia' ? 'Lluvia del mes (mm)' : `Noches con helada${frostPlace} (%)`)} />
             <Bar yAxisId="mm" dataKey="lluvia" fill="var(--chart-precipitation)" radius={[4, 4, 0, 0]} />
@@ -106,7 +106,7 @@ export function ClimatologyPanel({ data, placeName }: { data: ClimatologyRespons
                 <th scope="col" className="px-2 py-1 text-right">Lluvia típica</th>
                 <th scope="col" className="px-2 py-1 text-right">Año seco – año lluvioso</th>
                 <th scope="col" className="px-2 py-1 text-right">Noches con helada{ref && !ref.es_propia ? ` (${ref.nombre})` : ''}</th>
-                <th scope="col" className="px-2 py-1 text-right">Tmin media{ref && !ref.es_propia ? ` (${ref.nombre})` : ''}</th>
+                <th scope="col" className="px-2 py-1 text-right">Mínima media{ref && !ref.es_propia ? ` (${ref.nombre})` : ''}</th>
               </tr>
             </thead>
             <tbody>

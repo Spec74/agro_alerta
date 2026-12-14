@@ -76,7 +76,7 @@ export default function Forecast15() {
       .then((response) => { if (active) setData(response) })
       .catch((cause) => {
         console.error('No se pudo cargar el pronóstico a 15 días.', cause)
-        if (active) setError('No se pudo obtener el pronóstico. El servicio de ensambles puede estar saturado; reintente en unos minutos.')
+        if (active) setError('No se pudo obtener el pronóstico. El servicio de pronóstico está ocupado; vuelve a intentarlo en unos minutos.')
       })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
@@ -107,7 +107,7 @@ export default function Forecast15() {
   return (
     <div className="space-y-5">
       <PageHeader
-        eyebrow="Monitoreo"
+        eyebrow="Pronóstico y mapa"
         title="Pronóstico 15 días"
         description="Probabilidad diaria de lluvia y de helada para decidir siembra, riego y protección de cultivos."
         icon={CloudRain}
@@ -157,7 +157,7 @@ export default function Forecast15() {
 
       {loading && !data && (
         <p className="flex items-center gap-2 text-sm text-secondary" aria-busy="true">
-          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Calculando el ensamble de 5 modelos…
+          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Calculando el pronóstico con 5 modelos…
         </p>
       )}
       {error && (
@@ -202,13 +202,13 @@ export default function Forecast15() {
               ) : (
                 <>
                   <p className="mt-1 text-2xl font-bold text-content">No probables</p>
-                  <p className="mt-1 text-xs text-secondary">Ningún día supera el 25 % de probabilidad de helada (Tmin ≤ 0 °C).</p>
+                  <p className="mt-1 text-xs text-secondary">Ningún día supera el 25 % de probabilidad de helada (mínima de 0 °C o menos).</p>
                 </>
               )}
             </div>
           </section>
 
-          <Panel title="Probabilidad día a día" subtitle="Barras: lluvia de 1 mm o más. Línea: helada (Tmin ≤ 0 °C).">
+          <Panel title="Probabilidad día a día" subtitle="Barras: lluvia de 1 mm o más. Línea: helada (mínima de 0 °C o menos).">
             <div className="h-72" role="img" aria-label="Gráfico de probabilidad diaria de lluvia y helada; los valores están en la tabla siguiente">
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={chartData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
@@ -219,7 +219,7 @@ export default function Forecast15() {
                     contentStyle={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 12, color: 'var(--text-content)' }}
                     formatter={(value, name) => [`${value} %`, name === 'lluvia' ? 'Lluvia ≥ 1 mm' : 'Helada']}
                   />
-                  <Legend formatter={(value) => (value === 'lluvia' ? 'Lluvia ≥ 1 mm' : 'Helada (Tmin ≤ 0 °C)')} />
+                  <Legend formatter={(value) => (value === 'lluvia' ? 'Lluvia ≥ 1 mm' : 'Helada (mínima ≤ 0 °C)')} />
                   <Bar dataKey="lluvia" fill="var(--chart-precipitation)" radius={[4, 4, 0, 0]} />
                   <Line dataKey="helada" stroke="var(--chart-frost)" strokeWidth={2.5} dot={{ r: 3 }} />
                 </ComposedChart>
@@ -227,7 +227,7 @@ export default function Forecast15() {
             </div>
           </Panel>
 
-          <Panel title="Detalle por día" subtitle="Valor probable (mediana) y rango del 80 % de los escenarios">
+          <Panel title="Detalle por día" subtitle="Valor más probable y rango en que cae en 8 de cada 10 casos">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[760px] text-left text-sm">
                 <caption className="sr-only">Pronóstico diario de lluvia y helada para {data.ubicacion.nombre}</caption>
@@ -238,7 +238,7 @@ export default function Forecast15() {
                     <th scope="col" className="px-3 py-2 text-right">Lluvia probable</th>
                     <th scope="col" className="px-3 py-2 text-right">Prob. lluvia ≥ 10 mm</th>
                     <th scope="col" className="px-3 py-2 text-right">Prob. helada</th>
-                    <th scope="col" className="px-3 py-2 text-right">Tmin probable</th>
+                    <th scope="col" className="px-3 py-2 text-right">Mínima probable</th>
                     <th scope="col" className="px-3 py-2">Riesgo de helada</th>
                   </tr>
                 </thead>
@@ -272,7 +272,7 @@ export default function Forecast15() {
               </table>
             </div>
             <p className="mt-3 text-xs leading-5 text-muted">
-              Cómo leerlo: «70 % de lluvia» significa que, en promedio entre los modelos, 70 de cada 100 escenarios dan lluvia ese día.
+              Cómo leerlo: «70 % de lluvia» significa que, en promedio entre los modelos, 70 de cada 100 pronósticos dan lluvia ese día.
               {' '}Ubicación: {data.ubicacion.nombre} a {data.ubicacion.altitud_usada_m?.toLocaleString('es-PE') ?? '—'} m s. n. m.
               {' '}{data.nota}
             </p>

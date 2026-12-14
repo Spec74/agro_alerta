@@ -3,12 +3,17 @@ import { CalendarDays, Loader2, Sprout, Waves } from 'lucide-react'
 import { PageHeader, Panel, StatusBadge } from '../components/ui'
 import {
   intelligenceApi,
+  type ClimatologyResponse,
   type ForecastLocation,
   type ForecastScenario,
   type PlantingAdviceResponse,
   type SeasonalOutlookResponse,
 } from '../services/intelligenceApi'
-import { riskShortLabel, riskTone } from '../lib/riskScale'
+import { RISK_SCALE, isRiskLevel, riskShortLabel, riskTone } from '../lib/riskScale'
+import { DistrictSeasonPanel } from '../components/DistrictSeasonPanel'
+import { useSearchParams } from 'react-router-dom'
+
+const titleCase = (text: string) => text.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (m) => m.toUpperCase())
 
 const CROPS = [
   { id: 'papa', label: 'Papa' },
@@ -28,12 +33,15 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'set', '
 const SEASON_MONTHS = [9, 10, 11, 12, 1, 2, 3, 4]
 const dayFormat = new Intl.DateTimeFormat('es-PE', { day: 'numeric', month: 'short', timeZone: 'UTC' })
 const formatDate = (iso: string | null) => (iso ? dayFormat.format(new Date(`${iso}T12:00:00Z`)) : '—')
+const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(new Date())
 const signed = (value: number) => `${value > 0 ? '+' : ''}${value.toFixed(2)}`
 
 export default function Planting() {
   const [locations, setLocations] = useState<ForecastLocation[]>([])
-  const [locationId, setLocationId] = useState('050101')
-  const [crop, setCrop] = useState('papa')
+  const [params] = useSearchParams()
+  const [locationId, setLocationId] = useState(params.get('id') ?? '050101')
+  const [crop, setCrop] = useState(CROPS.some((c) => c.id === params.get('cultivo')) ? params.get('cultivo')! : 'papa')
+  const [climate, setClimate] = useState<ClimatologyResponse | null>(null)
   const [terrain, setTerrain] = useState<ForecastScenario>('fondo_valle')
   const [outlook, setOutlook] = useState<SeasonalOutlookResponse | null>(null)
   const [advice, setAdvice] = useState<PlantingAdviceResponse | null>(null)
@@ -50,6 +58,15 @@ export default function Planting() {
 
   const location = locations.find((item) => item.id === locationId)
   const altitude = location ? (location.altitudes_m[terrain] ?? location.altitudes_m.mediana) : null
+
+  useEffect(() => {
+    let active = true
+    setClimate(null)
+    intelligenceApi.getClimatology(locationId)
+      .then((response) => { if (active) setClimate(response) })
+      .catch(() => { if (active) setClimate(null) })
+    return () => { active = false }
+  }, [locationId])
 
   useEffect(() => {
     let active = true
@@ -143,6 +160,129 @@ export default function Planting() {
         </div>
       </Panel>
 
+      <Panel
+        title={advice ? `Cuándo sembrar ${advice.cultivo.split(' (')[0].toLowerCase()} · temporada ${advice.temporada}` : 'Cuándo sembrar'}
+        subtitle={advice ? `Chacra a ${advice.altitud_m.toLocaleString('es-PE')} m · agua según ${advice.base_agua === 'todos' ? 'todos los años' : `los años ${advice.enso?.fase_nombre ?? ''}`} desde 1991` : undefined}
+      >
+        {loading && !advice && (
+          <p className="flex items-center gap-2 text-sm text-secondary" aria-busy="true"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />Calculando…</p>
+        )}
+        {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+        {advice && best && (
+          <div className={loading ? 'opacity-60' : ''} aria-busy={loading}>
+            <div className="flex flex-wrap items-center gap-3 rounded-control border border-border bg-app p-4">
+              <CalendarDays aria-hidden="true" className="h-6 w-6 text-primary" />
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold text-secondary">Mejor ventana que queda</p>
+                {best.desde ? (
+                  <p className="text-xl font-bold text-content">
+                    {best.desde === best.hasta ? formatDate(best.desde) : `${formatDate(best.desde)} – ${formatDate(best.hasta)}`}
+                  </p>
+                ) : (
+                  <p className="text-xl font-bold text-content">Sin fechas disponibles</p>
+                )}
+              </div>
+              {best.nivel && <StatusBadge status={riskTone(best.nivel)}>Riesgo {riskShortLabel(best.nivel).toLowerCase()}</StatusBadge>}
+            </div>
+            {upcoming.length > 0 && upcoming.every((row) => !row.alcanza_madurez) && (
+              <p className="mt-3 rounded-control border border-danger/30 bg-danger-soft px-3 py-2 text-xs text-content">
+                A {advice.altitud_m.toLocaleString('es-PE')} m el cultivo no completa su ciclo con la temperatura típica. Prueba con la altitud del fondo de valle o con otro cultivo.
+              </p>
+            )}
+            {altitudeGap > 300 && (
+              <p className="mt-3 text-xs leading-5 text-secondary">
+                La helada se estima con la estación {advice.estacion_referencia.nombre} ({advice.estacion_referencia.altitud_m.toLocaleString('es-PE')} m), que está {altitudeGap.toLocaleString('es-PE')} m {advice.diferencia_altitud_estacion_m > 0 ? 'más abajo' : 'más arriba'} que tu chacra: tómala como referencia, no como valor exacto.
+              </p>
+            )}
+
+            <figure className="mt-4">
+              <figcaption className="text-xs font-semibold text-secondary">Riesgo según la fecha de siembra (cada cuadro es una fecha; ★ mejor ventana)</figcaption>
+              <ol className="mt-2 flex gap-0.5" aria-label="Fechas de siembra con su nivel de riesgo">
+                {advice.fechas.map((row) => {
+                  const spec = isRiskLevel(row.riesgo) ? RISK_SCALE[row.riesgo] : null
+                  const isBest = best.fechas.includes(row.fecha_siembra)
+                  const isToday = row.fecha_siembra <= todayIso && todayIso < (advice.fechas[advice.fechas.indexOf(row) + 1]?.fecha_siembra ?? '9999')
+                  return (
+                    <li key={row.fecha_siembra} className="min-w-0 flex-1 text-center"
+                      aria-label={`${formatDate(row.fecha_siembra)}: riesgo ${spec ? spec.label.toLowerCase() : 'sin dato'}${isBest ? ', mejor ventana' : ''}${row.pasada ? ', ya pasó' : ''}`}>
+                      <span aria-hidden="true" className={`flex h-7 items-center justify-center rounded-sm text-[11px] font-bold text-black/80 ${row.pasada ? 'opacity-40' : ''} ${isToday ? 'ring-2 ring-content' : ''}`}
+                        style={{ backgroundColor: spec?.mapHex ?? 'var(--border)' }}>
+                        {isBest ? '★' : spec?.symbol}
+                      </span>
+                      <span aria-hidden="true" className={`mt-1 block text-[10px] ${isToday ? 'font-bold text-content' : 'text-muted'}`}>
+                        {isToday ? 'hoy' : row.fecha_siembra.slice(5, 7) !== advice.fechas[advice.fechas.indexOf(row) - 1]?.fecha_siembra.slice(5, 7) ? MONTHS[Number(row.fecha_siembra.slice(5, 7)) - 1] : '\u00a0'}
+                      </span>
+                    </li>
+                  )
+                })}
+              </ol>
+              <p className="mt-2 flex flex-wrap gap-3 text-[11px] text-secondary" aria-hidden="true">
+                {(['BAJO', 'MODERADO', 'ALTO', 'CRITICO'] as const).map((level) => (
+                  <span key={level} className="flex items-center gap-1">
+                    <span className="inline-flex h-3 w-3 items-center justify-center rounded-sm text-[8px] text-black/80" style={{ backgroundColor: RISK_SCALE[level].mapHex }}>{RISK_SCALE[level].symbol}</span>
+                    {RISK_SCALE[level].label}
+                  </span>
+                ))}
+              </p>
+            </figure>
+
+            <details className="mt-4">
+              <summary className="cursor-pointer text-xs font-semibold text-primary">Ver la tabla fecha por fecha (agua, etapa sensible, helada y cosecha)</summary>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full min-w-[760px] text-left text-xs">
+                <caption className="sr-only">Riesgo por fecha de siembra</caption>
+                <thead>
+                  <tr className="border-b border-border text-secondary">
+                    <th scope="col" className="px-2 py-2">Siembra</th>
+                    <th scope="col" className="px-2 py-2">Riesgo</th>
+                    <th scope="col" className="px-2 py-2 text-right">10 días secos después</th>
+                    <th scope="col" className="px-2 py-2 text-right">Lluvias ya iniciadas</th>
+                    <th scope="col" className="px-2 py-2">Etapa sensible</th>
+                    <th scope="col" className="px-2 py-2 text-right">Noches con helada en esa etapa</th>
+                    <th scope="col" className="px-2 py-2">Cosecha aprox.</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleRows.map((row) => {
+                    const isBest = best.fechas.includes(row.fecha_siembra)
+                    return (
+                      <tr key={row.fecha_siembra} className={`border-b border-border/50 ${row.pasada ? 'text-muted' : ''} ${isBest ? 'bg-primary/10' : ''}`}>
+                        <th scope="row" className="px-2 py-1.5 font-semibold">
+                          {formatDate(row.fecha_siembra)}{row.pasada ? ' (pasada)' : ''}{isBest ? ' ★' : ''}
+                        </th>
+                        <td className="px-2 py-1.5"><StatusBadge status={riskTone(row.riesgo)}>{riskShortLabel(row.riesgo)}</StatusBadge></td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">{row.seco_10d_pct} % de años</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">{row.lluvias_establecidas_pct} % de años</td>
+                        <td className="px-2 py-1.5">
+                          {row.alcanza_madurez ? `${formatDate(row.etapa_sensible_inicio)} – ${formatDate(row.etapa_sensible_fin)}` : 'No completa el ciclo'}
+                        </td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">{row.helada_etapa_sensible_pct === null ? '—' : `${row.helada_etapa_sensible_pct} %`}</td>
+                        <td className="px-2 py-1.5">{formatDate(row.madurez)}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {pastCount > 0 && upcoming.length > 0 && (
+              <button type="button" onClick={() => setShowPast((value) => !value)} aria-expanded={showPast} className="mt-2 text-xs font-semibold text-primary hover:underline">
+                {showPast ? 'Ocultar fechas pasadas' : `Ver también las ${pastCount} fechas que ya pasaron`}
+              </button>
+            )}
+            </details>
+            <details className="mt-3 text-xs text-secondary">
+              <summary className="cursor-pointer font-semibold">Cómo se calcula</summary>
+              <p className="mt-2 leading-5">{advice.metodo}</p>
+              <p className="mt-1 leading-5">
+                Etapa sensible de {advice.cultivo.split(' (')[0].toLowerCase()}: {advice.fechas[0]?.etapa_sensible}. Temperatura base {advice.t_base_c} °C.
+                Nivel de riesgo: bajo si el problema ocurrió en menos del 15 % de los años, moderado hasta 30 %, alto hasta 50 % y crítico desde 50 %.
+              </p>
+            </details>
+          </div>
+        )}
+      </Panel>
+      {climate && <DistrictSeasonPanel climate={climate} placeName={location?.nombre ? titleCase(location.nombre) : 'el distrito'} />}
+
       <section aria-label="Fase de El Niño y temporada" className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <div className="rounded-panel border border-border bg-surface p-4 shadow-panel">
           <p className="flex items-center gap-2 text-xs font-bold text-secondary"><Waves aria-hidden="true" className="h-4 w-4 text-primary" />El Niño – La Niña ahora</p>
@@ -200,8 +340,8 @@ export default function Planting() {
 
       {outlook?.modelo && (
         <Panel
-          title="Pronóstico estacional ECMWF para los próximos meses"
-          subtitle={`Modelo SEAS5 iniciado en ${outlook.modelo.inicio}, calibrado con sus pronósticos de 1993–2016 y comprobado con la lluvia real de este distrito`}
+          title="Pronóstico para los próximos meses"
+          subtitle={`Probabilidad de que cada mes sea seco, normal o lluvioso (modelo europeo ECMWF, emitido el ${outlook.modelo.inicio}). Solo se resaltan los meses en que acertó más que el azar en este distrito`}
         >
           <ul className="space-y-1.5" aria-label="Probabilidad por mes según el modelo">
             {outlook.modelo.meses.map((row) => (
@@ -226,93 +366,6 @@ export default function Planting() {
         </Panel>
       )}
 
-      <Panel
-        title={advice ? `Cuándo sembrar ${advice.cultivo.split(' (')[0].toLowerCase()} · temporada ${advice.temporada}` : 'Cuándo sembrar'}
-        subtitle={advice ? `Chacra a ${advice.altitud_m.toLocaleString('es-PE')} m · agua según ${advice.base_agua === 'todos' ? 'todos los años' : `los años ${advice.enso?.fase_nombre ?? ''}`} desde 1991` : undefined}
-      >
-        {loading && !advice && (
-          <p className="flex items-center gap-2 text-sm text-secondary" aria-busy="true"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />Calculando…</p>
-        )}
-        {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-        {advice && best && (
-          <div className={loading ? 'opacity-60' : ''} aria-busy={loading}>
-            <div className="flex flex-wrap items-center gap-3 rounded-control border border-border bg-app p-4">
-              <CalendarDays aria-hidden="true" className="h-6 w-6 text-primary" />
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-bold text-secondary">Mejor ventana que queda</p>
-                {best.desde ? (
-                  <p className="text-xl font-bold text-content">
-                    {best.desde === best.hasta ? formatDate(best.desde) : `${formatDate(best.desde)} – ${formatDate(best.hasta)}`}
-                  </p>
-                ) : (
-                  <p className="text-xl font-bold text-content">Sin fechas disponibles</p>
-                )}
-              </div>
-              {best.nivel && <StatusBadge status={riskTone(best.nivel)}>Riesgo {riskShortLabel(best.nivel).toLowerCase()}</StatusBadge>}
-            </div>
-            {upcoming.length > 0 && upcoming.every((row) => !row.alcanza_madurez) && (
-              <p className="mt-3 rounded-control border border-danger/30 bg-danger-soft px-3 py-2 text-xs text-content">
-                A {advice.altitud_m.toLocaleString('es-PE')} m el cultivo no completa su ciclo con la temperatura típica. Prueba con la altitud del fondo de valle o con otro cultivo.
-              </p>
-            )}
-            {altitudeGap > 300 && (
-              <p className="mt-3 text-xs leading-5 text-secondary">
-                La helada se estima con la estación {advice.estacion_referencia.nombre} ({advice.estacion_referencia.altitud_m.toLocaleString('es-PE')} m), que está {altitudeGap.toLocaleString('es-PE')} m {advice.diferencia_altitud_estacion_m > 0 ? 'más abajo' : 'más arriba'} que tu chacra: tómala como referencia, no como valor exacto.
-              </p>
-            )}
-
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full min-w-[760px] text-left text-xs">
-                <caption className="sr-only">Riesgo por fecha de siembra</caption>
-                <thead>
-                  <tr className="border-b border-border text-secondary">
-                    <th scope="col" className="px-2 py-2">Siembra</th>
-                    <th scope="col" className="px-2 py-2">Riesgo</th>
-                    <th scope="col" className="px-2 py-2 text-right">10 días secos después</th>
-                    <th scope="col" className="px-2 py-2 text-right">Lluvias ya iniciadas</th>
-                    <th scope="col" className="px-2 py-2">Etapa sensible</th>
-                    <th scope="col" className="px-2 py-2 text-right">Noches con helada en esa etapa</th>
-                    <th scope="col" className="px-2 py-2">Cosecha aprox.</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleRows.map((row) => {
-                    const isBest = best.fechas.includes(row.fecha_siembra)
-                    return (
-                      <tr key={row.fecha_siembra} className={`border-b border-border/50 ${row.pasada ? 'text-muted' : ''} ${isBest ? 'bg-primary/10' : ''}`}>
-                        <th scope="row" className="px-2 py-1.5 font-semibold">
-                          {formatDate(row.fecha_siembra)}{row.pasada ? ' (pasada)' : ''}{isBest ? ' ★' : ''}
-                        </th>
-                        <td className="px-2 py-1.5"><StatusBadge status={riskTone(row.riesgo)}>{riskShortLabel(row.riesgo)}</StatusBadge></td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{row.seco_10d_pct} % de años</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{row.lluvias_establecidas_pct} % de años</td>
-                        <td className="px-2 py-1.5">
-                          {row.alcanza_madurez ? `${formatDate(row.etapa_sensible_inicio)} – ${formatDate(row.etapa_sensible_fin)}` : 'No completa el ciclo'}
-                        </td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{row.helada_etapa_sensible_pct === null ? '—' : `${row.helada_etapa_sensible_pct} %`}</td>
-                        <td className="px-2 py-1.5">{formatDate(row.madurez)}</td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-            {pastCount > 0 && upcoming.length > 0 && (
-              <button type="button" onClick={() => setShowPast((value) => !value)} aria-expanded={showPast} className="mt-2 text-xs font-semibold text-primary hover:underline">
-                {showPast ? 'Ocultar fechas pasadas' : `Ver también las ${pastCount} fechas que ya pasaron`}
-              </button>
-            )}
-            <details className="mt-3 text-xs text-secondary">
-              <summary className="cursor-pointer font-semibold">Cómo se calcula</summary>
-              <p className="mt-2 leading-5">{advice.metodo}</p>
-              <p className="mt-1 leading-5">
-                Etapa sensible de {advice.cultivo.split(' (')[0].toLowerCase()}: {advice.fechas[0]?.etapa_sensible}. Temperatura base {advice.t_base_c} °C.
-                Nivel de riesgo: bajo si el problema ocurrió en menos del 15 % de los años, moderado hasta 30 %, alto hasta 50 % y crítico desde 50 %.
-              </p>
-            </details>
-          </div>
-        )}
-      </Panel>
     </div>
   )
 }

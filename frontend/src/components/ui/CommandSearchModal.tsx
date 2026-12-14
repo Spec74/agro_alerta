@@ -12,16 +12,17 @@ type SearchItem = {
 }
 
 const modules: SearchItem[] = [
-  { id: 'dashboard', kind: 'Módulo', label: 'Resumen', detail: 'Dashboard', href: '/dashboard' },
-  { id: 'clima', kind: 'Módulo', label: 'Clima', detail: 'Observaciones SENAMHI', href: '/clima' },
-  { id: 'pronostico', kind: 'Módulo', label: 'Pronóstico 15 días', detail: 'Lluvia y heladas por distrito', href: '/pronostico' },
-  { id: 'mis-parcelas', kind: 'Módulo', label: 'Mis parcelas', detail: 'Alertas para la ubicación de tus cultivos', href: '/mis-parcelas' },
-  { id: 'siembra', kind: 'Módulo', label: 'Siembra y temporada', detail: 'Mejor fecha de siembra y efecto de El Niño', href: '/siembra' },
-  { id: 'mapa', kind: 'Módulo', label: 'Mapa de riesgo', detail: 'Helada y lluvia por distrito, hoy a 15 días', href: '/mapa' },
   { id: 'mi-campo', kind: 'Módulo', label: 'Mi campo', detail: 'Helada, lluvia y qué hacer en tu chacra', href: '/mi-campo' },
-  { id: 'datasets', kind: 'Módulo', label: 'Datasets', detail: 'Calidad y series', href: '/datasets' },
-  { id: 'agricultura', kind: 'Módulo', label: 'Agricultura', detail: 'Exposición DRA', href: '/agricultura' },
-  { id: 'reportes', kind: 'Módulo', label: 'Reportes', detail: 'Boletines y exportación', href: '/reportes' },
+  { id: 'mapa', kind: 'Módulo', label: 'Mapa de riesgo', detail: 'Pronóstico y mapa · helada y lluvia por distrito, hoy a 15 días', href: '/mapa' },
+  { id: 'pronostico', kind: 'Módulo', label: 'Pronóstico por distrito', detail: 'Pronóstico y mapa · lluvia y helada día a día', href: '/pronostico' },
+  { id: 'siembra', kind: 'Módulo', label: 'Siembra y temporada', detail: 'Mejor fecha de siembra, año típico y El Niño', href: '/siembra' },
+  { id: 'mis-parcelas', kind: 'Módulo', label: 'Mis parcelas', detail: 'Alertas para la ubicación de tus cultivos', href: '/mis-parcelas' },
+  { id: 'dashboard', kind: 'Módulo', label: 'Estado y precisión', detail: 'Datos y métodos · estaciones y precisión de los modelos', href: '/dashboard' },
+  { id: 'clima', kind: 'Módulo', label: 'Series por estación', detail: 'Datos y métodos · observaciones SENAMHI', href: '/clima' },
+  { id: 'datasets', kind: 'Módulo', label: 'Fuentes y calidad', detail: 'Datos y métodos · procedencia y control de calidad', href: '/datasets' },
+  { id: 'agricultura', kind: 'Módulo', label: 'Cultivos y pérdidas', detail: 'Datos y métodos · umbrales y pérdidas DRA', href: '/agricultura' },
+  { id: 'reportes', kind: 'Módulo', label: 'Boletín e informes', detail: 'Datos y métodos · boletín, CSV y CAP', href: '/reportes' },
+  { id: 'glosario', kind: 'Módulo', label: 'Glosario', detail: 'Datos y métodos · qué significa cada término', href: '/metodos/glosario' },
 ]
 
 function normalize(value: string) {

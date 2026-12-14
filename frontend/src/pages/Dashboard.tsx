@@ -18,11 +18,14 @@ import {
   Legend,
   Line,
   LineChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts'
+import { ChartFigure } from '../components/ChartFigure'
+import { CHART_COLORS, chartDay, chartTick } from '../lib/chartStyle'
 import { MetricCard, PageHeader, Panel, StatusBadge } from '../components/ui'
 import {
   formatObservationSource,
@@ -265,6 +268,10 @@ export default function Dashboard() {
   }
 
   const { kpis, serie_regional_14d = [], ultimas_alertas = [] } = data
+  const coldestDay = serie_regional_14d.reduce<(typeof serie_regional_14d)[number] | null>((a, b) => (a === null || b.tmin_c < a.tmin_c ? b : a), null)
+  const regionalHeadline = coldestDay
+    ? `La noche más fría fue el ${chartDay(coldestDay.fecha)}: ${coldestDay.tmin_c} °C de mínima media regional`
+    : 'Sin datos regionales recientes'
   const estacionesCount = kpis.estaciones_monitoreadas
   const distritosCount = kpis.distritos_cubiertos
   const completitudPct = kpis.completitud_global_pct
@@ -331,10 +338,10 @@ export default function Dashboard() {
           <Panel
             title={
               <DashboardPanelHeading icon={ThermometerSun} tone="temperature">
-                Comportamiento térmico regional (últimos 14 días)
+                Temperatura regional, últimos 14 días
               </DashboardPanelHeading>
             }
-            subtitle={`Promedio diario de Tmax y Tmin · ${serie_regional_14d.length} días con datos (°C)`}
+            subtitle={`${serie_regional_14d.length} días con datos · promedio de las estaciones`}
             className="data-panel data-panel-temperature"
             action={
               <Link
@@ -346,52 +353,30 @@ export default function Dashboard() {
               </Link>
             }
           >
-            <div
-              className="data-plot-frame data-plot-frame-temperature h-64 min-w-0 overflow-hidden rounded-panel border border-border/70 bg-surface p-3 sm:h-72 sm:p-4"
-              role="img"
-              aria-label="Gráfico regional de temperatura máxima y mínima de los últimos 14 días"
+            <ChartFigure
+              title={regionalHeadline}
+              description="Líneas: promedio de las estaciones SENAMHI de la máxima (magenta) y de la mínima (violeta, discontinua) de cada día. La línea punteada marca 0 °C."
+              table={{
+                caption: 'Temperatura regional diaria, últimos 14 días',
+                columns: ['Día', 'Mínima', 'Máxima'],
+                rows: serie_regional_14d.map((d) => [chartDay(d.fecha), `${d.tmin_c} °C`, `${d.tmax_c} °C`]),
+              }}
+              height="h-64 sm:h-72"
             >
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={serie_regional_14d} margin={{ top: 12, right: 12, left: -16, bottom: 0 }}>
                   <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="2 4" vertical={false} />
-                  <XAxis
-                    dataKey="fecha"
-                    axisLine={false}
-                    tickLine={false}
-                    tick={axisTick}
-                    tickFormatter={(val: string) => val.slice(5)}
-                  />
+                  <XAxis dataKey="fecha" axisLine={false} tickLine={false} tick={axisTick} tickFormatter={chartTick} />
                   <YAxis unit="°" axisLine={false} tickLine={false} tick={axisTick} domain={['auto', 'auto']} />
-                  <Tooltip
-                    contentStyle={tooltipStyle}
-                    labelStyle={{ color: 'var(--text-secondary)', fontSize: 11, marginBottom: 4, fontFamily: 'Manrope' }}
-                    formatter={(value, name) => [`${value ?? ''} °C`, String(name ?? '')]}
-                  />
+                  <Tooltip contentStyle={tooltipStyle} labelFormatter={(value) => chartDay(String(value))}
+                    formatter={(value, name) => [`${value ?? ''} °C`, String(name ?? '')]} />
                   <Legend wrapperStyle={{ fontSize: 12 }} />
-                  <Line
-                    type="monotone"
-                    dataKey="tmax_c"
-                    name="Tmax (°C)"
-                    stroke="var(--chart-temperature)"
-                    strokeWidth={2.5}
-                    dot={{ r: 2 }}
-                    activeDot={{ r: 4 }}
-                    connectNulls={false}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="tmin_c"
-                    name="Tmin (°C)"
-                    stroke="var(--chart-secondary)"
-                    strokeWidth={2.5}
-                    strokeDasharray="5 3"
-                    dot={{ r: 2 }}
-                    activeDot={{ r: 4 }}
-                    connectNulls={false}
-                  />
+                  <ReferenceLine y={0} stroke={CHART_COLORS.reference} strokeDasharray="4 4" />
+                  <Line type="monotone" dataKey="tmax_c" name="Máxima (°C)" stroke={CHART_COLORS.tmax} strokeWidth={2} dot={{ r: 4, strokeWidth: 2, stroke: 'var(--bg-surface)' }} connectNulls={false} />
+                  <Line type="monotone" dataKey="tmin_c" name="Mínima (°C)" stroke={CHART_COLORS.tmin} strokeWidth={2} strokeDasharray="5 3" dot={{ r: 4, strokeWidth: 2, stroke: 'var(--bg-surface)' }} connectNulls={false} />
                 </LineChart>
               </ResponsiveContainer>
-            </div>
+            </ChartFigure>
           </Panel>
 
         </div>

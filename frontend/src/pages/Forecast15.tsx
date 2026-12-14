@@ -2,11 +2,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { CloudRain, Loader2, RefreshCw, Snowflake } from 'lucide-react'
 import {
+  Area,
   Bar,
+  BarChart,
   CartesianGrid,
   ComposedChart,
-  Legend,
   Line,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -14,6 +16,10 @@ import {
 } from 'recharts'
 import { PageHeader, Panel, StatusBadge } from '../components/ui'
 import { ClimatologyPanel, normalWeekRain } from '../components/ClimatologyPanel'
+import { ChartFigure } from '../components/ChartFigure'
+import { CHART_COLORS, axisTick, chartDay, chartTick, tooltipStyle } from '../lib/chartStyle'
+import { rainHeadline, tminHeadline } from '../lib/chartHeadlines'
+import { likelihoodText } from '../lib/likelihood'
 import {
   intelligenceApi,
   type ClimatologyResponse,
@@ -99,10 +105,18 @@ export default function Forecast15() {
   }, [data])
 
   const chartData = data?.dias.map((day) => ({
-    dia: formatDay(day.fecha, true),
+    fecha: day.fecha,
     lluvia: day.lluvia.prob_ge_1mm_pct,
+    mm: day.lluvia.mm_p50,
     helada: day.helada.prob_tmin_le_0_pct,
+    tmin: day.helada.tmin_p50_c,
+    rango: day.helada.tmin_p10_c !== null && day.helada.tmin_p90_c !== null ? [day.helada.tmin_p10_c, day.helada.tmin_p90_c] as [number, number] : null,
   })) ?? []
+  const tminValues = chartData.flatMap((day) => (day.rango ?? [day.tmin])).filter((v): v is number => v !== null && v !== undefined)
+  const tminDomain: [number, number] = [
+    Math.floor(Math.min(0, ...tminValues)) - 1,
+    Math.ceil(Math.max(1, ...tminValues)) + 1,
+  ]
 
   return (
     <div className="space-y-5">
@@ -208,22 +222,57 @@ export default function Forecast15() {
             </div>
           </section>
 
-          <Panel title="Probabilidad día a día" subtitle="Barras: lluvia de 1 mm o más. Línea: helada (mínima de 0 °C o menos).">
-            <div className="h-72" role="img" aria-label="Gráfico de probabilidad diaria de lluvia y helada; los valores están en la tabla siguiente">
-              <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={chartData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-                  <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
-                  <XAxis dataKey="dia" tick={{ fontSize: 11, fill: 'var(--text-muted)' }} />
-                  <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 11, fill: 'var(--text-muted)' }} />
-                  <Tooltip
-                    contentStyle={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 12, color: 'var(--text-content)' }}
-                    formatter={(value, name) => [`${value} %`, name === 'lluvia' ? 'Lluvia ≥ 1 mm' : 'Helada']}
-                  />
-                  <Legend formatter={(value) => (value === 'lluvia' ? 'Lluvia ≥ 1 mm' : 'Helada (mínima ≤ 0 °C)')} />
-                  <Bar dataKey="lluvia" fill="var(--chart-precipitation)" radius={[4, 4, 0, 0]} />
-                  <Line dataKey="helada" stroke="var(--chart-frost)" strokeWidth={2.5} dot={{ r: 3 }} />
-                </ComposedChart>
-              </ResponsiveContainer>
+          <Panel title="Cómo vienen los próximos días" subtitle="Dos gráficos con las mismas fechas: lluvia arriba, temperatura mínima abajo">
+            <div className="grid gap-6">
+              <ChartFigure
+                title={rainHeadline(chartData.map((day) => ({ fecha: day.fecha, prob: day.lluvia })))}
+                description="Barras: probabilidad de que llueva 1 mm o más cada día. Las líneas punteadas marcan desde dónde la lluvia es posible (30 %) y probable (60 %)."
+                table={{
+                  caption: `Probabilidad diaria de lluvia en ${data.ubicacion.nombre}`,
+                  columns: ['Día', 'Probabilidad de lluvia', 'Lluvia más probable'],
+                  rows: chartData.map((day) => [chartDay(day.fecha), likelihoodText(day.lluvia), mm(day.mm)]),
+                }}
+              >
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={chartData} margin={{ top: 8, right: 56, left: -12, bottom: 0 }} barCategoryGap={2}>
+                    <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
+                    <XAxis dataKey="fecha" tickFormatter={chartTick} tick={axisTick} interval="preserveStartEnd" />
+                    <YAxis domain={[0, 100]} ticks={[0, 30, 60, 100]} unit="%" tick={axisTick} />
+                    <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'var(--chart-grid)', opacity: 0.4 }}
+                      labelFormatter={(value) => chartDay(String(value))}
+                      formatter={(value) => [likelihoodText(Number(value)), 'Lluvia de 1 mm o más']} />
+                    <ReferenceLine y={30} stroke={CHART_COLORS.reference} strokeDasharray="4 4" label={{ value: 'posible', position: 'right', fill: 'var(--text-secondary)', fontSize: 11 }} />
+                    <ReferenceLine y={60} stroke={CHART_COLORS.reference} strokeDasharray="4 4" label={{ value: 'probable', position: 'right', fill: 'var(--text-secondary)', fontSize: 11 }} />
+                    <Bar dataKey="lluvia" fill={CHART_COLORS.rain} radius={[4, 4, 0, 0]} maxBarSize={28} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </ChartFigure>
+
+              <ChartFigure
+                title={tminHeadline(chartData.map((day) => ({ fecha: day.fecha, p50: day.tmin, frostProb: day.helada })))}
+                description="Línea: mínima más probable de cada noche. Franja: en 8 de cada 10 casos la mínima cae dentro de ella. La línea de 0 °C marca la helada."
+                table={{
+                  caption: `Temperatura mínima diaria en ${data.ubicacion.nombre}`,
+                  columns: ['Día', 'Mínima más probable', 'Rango (8 de cada 10)', 'Probabilidad de helada'],
+                  rows: chartData.map((day) => [chartDay(day.fecha), day.tmin === null ? null : `${day.tmin} °C`, day.rango ? `${day.rango[0]} a ${day.rango[1]} °C` : null, likelihoodText(day.helada)]),
+                }}
+              >
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart data={chartData} margin={{ top: 8, right: 56, left: -12, bottom: 0 }}>
+                    <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
+                    <XAxis dataKey="fecha" tickFormatter={chartTick} tick={axisTick} interval="preserveStartEnd" />
+                    <YAxis domain={tminDomain} unit="°" tick={axisTick} allowDecimals={false} />
+                    <Tooltip contentStyle={tooltipStyle}
+                      labelFormatter={(value) => chartDay(String(value))}
+                      formatter={(value, name) => name === 'rango' && Array.isArray(value)
+                        ? [`${value[0]} a ${value[1]} °C`, '8 de cada 10 casos']
+                        : [`${value} °C`, 'Mínima más probable']} />
+                    <ReferenceLine y={0} stroke={CHART_COLORS.reference} strokeWidth={1.5} label={{ value: '0 °C', position: 'right', fill: 'var(--text-secondary)', fontSize: 11 }} />
+                    <Area dataKey="rango" stroke="none" fill={CHART_COLORS.tmin} fillOpacity={0.3} isAnimationActive={false} />
+                    <Line dataKey="tmin" stroke={CHART_COLORS.tmin} strokeWidth={2} dot={{ r: 4, strokeWidth: 2, stroke: 'var(--bg-surface)', fill: CHART_COLORS.tmin }} connectNulls={false} />
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </ChartFigure>
             </div>
           </Panel>
 

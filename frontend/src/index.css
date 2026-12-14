@@ -28,12 +28,13 @@
   --accent-emerald: #21834d;
   --accent-amber: #ad6d11;
   --accent-coral: #c34645;
-  --chart-temperature: #e47735;
+  --chart-temperature: #d0477e;
   --chart-secondary: #367ed2;
-  --chart-precipitation: #129a77;
-  --chart-humidity: #7958c5;
+  --chart-precipitation: #257de0;
+  --chart-humidity: #00a888;
   --chart-wind: #168b94;
-  --chart-frost: #4b83ad;
+  --chart-frost: #6a4ce2;
+  --chart-dry: #a8742a;
   --chart-grid: #dce7dc;
   --chart-muted: #737d73;
   --glass-bg: rgb(255 255 255 / 0.72);
@@ -90,12 +91,13 @@
   --accent-emerald: #9db99b;
   --accent-amber: #d4ae72;
   --accent-coral: #df8c81;
-  --chart-temperature: #a1b99d;
+  --chart-temperature: #e24d8b;
   --chart-secondary: #71896d;
-  --chart-precipitation: #89b39f;
-  --chart-humidity: #91aabd;
+  --chart-precipitation: #338ced;
+  --chart-humidity: #00a888;
   --chart-wind: #b1a2c8;
-  --chart-frost: #adc1d1;
+  --chart-frost: #9887ef;
+  --chart-dry: #b8893a;
   --chart-grid: #303a30;
   --chart-muted: #929d90;
   --metric-green: #8ccc9b;
@@ -642,49 +644,6 @@ select:focus-visible,
   box-shadow: 0 4px 10px rgb(40 122 62 / 0.18);
 }
 
-.climate-variable-tab[data-variable='temperatura']:hover:not([data-active='true']) {
-  background: rgb(194 65 12 / 0.1);
-  color: #c2410c;
-}
-
-.climate-variable-tab[data-variable='lluvia']:hover:not([data-active='true']) {
-  background: rgb(0 107 99 / 0.1);
-  color: #006b63;
-}
-
-.climate-variable-tab[data-variable='humedad']:hover:not([data-active='true']) {
-  background: rgb(91 33 182 / 0.1);
-  color: #5b21b6;
-}
-
-.climate-variable-tab[data-variable='sequía']:hover:not([data-active='true']) {
-  background: rgb(161 98 7 / 0.1);
-  color: #a16207;
-}
-
-.climate-variable-tab[data-variable='temperatura'][data-active='true'] {
-  border-color: #c2410c;
-  background: #c2410c;
-  box-shadow: 0 4px 10px rgb(194 65 12 / 0.2);
-}
-
-.climate-variable-tab[data-variable='lluvia'][data-active='true'] {
-  border-color: #006b63;
-  background: #006b63;
-  box-shadow: 0 4px 10px rgb(0 107 99 / 0.2);
-}
-
-.climate-variable-tab[data-variable='humedad'][data-active='true'] {
-  border-color: #5b21b6;
-  background: #5b21b6;
-  box-shadow: 0 4px 10px rgb(91 33 182 / 0.2);
-}
-
-.climate-variable-tab[data-variable='sequía'][data-active='true'] {
-  border-color: #a16207;
-  background: #a16207;
-  box-shadow: 0 4px 10px rgb(161 98 7 / 0.2);
-}
 
 .climate-variable-tab:focus-visible {
   outline: 2px solid currentColor;

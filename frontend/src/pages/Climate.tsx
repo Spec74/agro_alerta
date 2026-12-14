@@ -24,7 +24,10 @@ import {
   Tooltip,
   XAxis,
   YAxis,
+  ReferenceLine,
 } from 'recharts'
+import { ChartFigure, type ChartTable } from '../components/ChartFigure'
+import { CHART_COLORS, axisTick, chartDay, chartTick, tooltipStyle } from '../lib/chartStyle'
 import { MetricCard, PageHeader, Panel } from '../components/ui'
 import {
   formatObservationSource,
@@ -67,27 +70,21 @@ type MonitoreoResponse = {
 }
 
 
+const MONTH_NAMES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'set', 'oct', 'nov', 'dic']
 const chartMargin = { top: 8, right: 12, left: -20, bottom: 0 }
-const axisTick = { fontSize: 11, fill: 'var(--text-muted)', fontWeight: 500, fontFamily: 'Manrope' }
-const tooltipStyle = {
-  background: 'var(--bg-surface)',
-  border: '1px solid var(--border-color)',
-  borderRadius: '10px',
-  color: 'var(--text-content)',
-  padding: '10px 12px',
-}
 
-function ChartFrame({ children, label, tone }: { children: React.ReactNode; label: string; tone: string }) {
+function ChartFrame({ children, title, description, table }: {
+  children: React.ReactElement
+  title: string
+  description: string
+  table: ChartTable
+}) {
   return (
-    <div
-      className={`data-plot-frame h-72 min-w-0 overflow-hidden rounded-panel border p-3 shadow-panel sm:h-80 sm:p-4 ${tone}`}
-      role="img"
-      aria-label={label}
-    >
+    <ChartFigure title={title} description={description} table={table} height="h-64 sm:h-72">
       <ResponsiveContainer width="100%" height="100%">
         {children}
       </ResponsiveContainer>
-    </div>
+    </ChartFigure>
   )
 }
 
@@ -245,8 +242,27 @@ export default function Climate() {
 
   const indicesChart = indices_mensuales.map((idx) => ({
     ...idx,
-    periodo: `${idx.campana.slice(2)} M${String(idx.mes).padStart(2, '0')}`,
+    periodo: `${MONTH_NAMES[idx.mes - 1]} ${idx.mes >= 8 ? idx.campana.slice(0, 4) : idx.campana.slice(-4)}`,
   }))
+  const coldest = serie_diaria.reduce<(typeof serie_diaria)[number] | null>((a, b) => (a === null || b.tmin_c < a.tmin_c ? b : a), null)
+  const frostNights = serie_diaria.filter((d) => d.tmin_c <= 0).length
+  const temperatureHeadline = coldest
+    ? `Mínima más baja: ${coldest.tmin_c} °C el ${chartDay(coldest.fecha)}; ${frostNights === 0 ? 'ninguna noche con helada' : `${frostNights} ${frostNights === 1 ? 'noche' : 'noches'} con helada`}`
+    : 'Sin datos de temperatura'
+  const rainTotal = Math.round(serie_diaria.reduce((sum, d) => sum + d.pp_mm, 0) * 10) / 10
+  const wettest = serie_diaria.reduce<(typeof serie_diaria)[number] | null>((a, b) => (a === null || b.pp_mm > a.pp_mm ? b : a), null)
+  const rainHeadlineObserved = !wettest || rainTotal === 0
+    ? `Sin lluvia en los ${serie_diaria.length} días`
+    : `${rainTotal} mm en ${serie_diaria.length} días; el día más lluvioso fue el ${chartDay(wettest.fecha)} (${wettest.pp_mm} mm)`
+  const humidityHeadline = hrValidas.length
+    ? `Humedad entre ${Math.min(...hrValidas)} y ${Math.max(...hrValidas)} % (media ${Math.round(hrValidas.reduce((a, b) => a + b, 0) / hrValidas.length)} %)`
+    : 'Sin datos de humedad en este periodo'
+  const longestDry = indicesChart.reduce<(typeof indicesChart)[number] | null>((a, b) => (a === null || b.dias_secos_consecutivos > a.dias_secos_consecutivos ? b : a), null)
+  const frostDaysYear = indicesChart.reduce((sum, m) => sum + m.dias_helada_0c, 0)
+  const droughtHeadline = longestDry
+    ? `Racha seca más larga: ${longestDry.dias_secos_consecutivos} días (${longestDry.periodo}); ${frostDaysYear} días con helada en ${indicesChart.length} meses`
+    : 'Sin índices mensuales'
+
   const pageSize = 10
   const pageCount = Math.max(1, Math.ceil(serie_diaria.length / pageSize))
   const paginatedRows = [...serie_diaria]
@@ -305,15 +321,20 @@ export default function Climate() {
           title={
             <span className="climate-chart-title" data-variable="temperatura">
               <span className="climate-chart-title-icon"><Thermometer aria-hidden="true" /></span>
-              <span>Temperatura extrema diaria (Tmax y Tmin)</span>
+              <span>Temperatura máxima y mínima diaria</span>
             </span>
           }
           subtitle={`Últimos ${serie_diaria.length} días válidos · °C`}
           className="data-panel data-panel-temperature"
         >
           <ChartFrame
-            label="Gráfico de temperatura máxima y mínima diaria"
-            tone="border-temperature/30 bg-gradient-to-br from-temperature/[0.06] via-surface to-surface"
+            title={temperatureHeadline}
+            description="Líneas: temperatura máxima (magenta) y mínima (violeta, discontinua) medidas cada día. La línea punteada marca 0 °C, la helada."
+            table={{
+              caption: `Temperatura diaria en ${estacion.nombre}`,
+              columns: ['Día', 'Mínima', 'Máxima'],
+              rows: serie_diaria.map((d) => [chartDay(d.fecha), `${d.tmin_c} °C`, `${d.tmax_c} °C`]),
+            }}
           >
             <LineChart data={serie_diaria} margin={chartMargin}>
               <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="2 4" vertical={false} />
@@ -322,31 +343,33 @@ export default function Climate() {
                 axisLine={false}
                 tickLine={false}
                 tick={axisTick}
-                tickFormatter={(val: string) => val.slice(5)}
+                tickFormatter={chartTick}
               />
               <YAxis unit="°" axisLine={false} tickLine={false} tick={axisTick} domain={['auto', 'auto']} />
               <Tooltip
                 contentStyle={tooltipStyle}
+                labelFormatter={(value) => chartDay(String(value))}
                 formatter={(value, name) => [`${value ?? ''} °C`, String(name ?? '')]}
               />
               <Legend wrapperStyle={{ fontSize: 12 }} />
+              <ReferenceLine y={0} stroke={CHART_COLORS.reference} strokeDasharray="4 4" />
               <Line
                 type="monotone"
                 dataKey="tmax_c"
-                name="Tmax (°C)"
-                stroke="var(--chart-temperature)"
-                strokeWidth={2.2}
-                dot={{ r: 2 }}
+                name="Máxima (°C)"
+                stroke={CHART_COLORS.tmax}
+                strokeWidth={2}
+                dot={false}
                 connectNulls={false}
               />
               <Line
                 type="monotone"
                 dataKey="tmin_c"
-                name="Tmin (°C)"
-                stroke="var(--chart-secondary)"
-                strokeWidth={2.2}
+                name="Mínima (°C)"
+                stroke={CHART_COLORS.tmin}
+                strokeWidth={2}
                 strokeDasharray="5 3"
-                dot={{ r: 2 }}
+                dot={false}
                 connectNulls={false}
               />
             </LineChart>
@@ -357,40 +380,40 @@ export default function Climate() {
           title={
             <span className="climate-chart-title" data-variable="lluvia">
               <span className="climate-chart-title-icon"><CloudRain aria-hidden="true" /></span>
-              <span>Precipitación diaria</span>
+              <span>Lluvia diaria</span>
             </span>
           }
           subtitle="Acumulado diario · mm"
           className="data-panel data-panel-precipitation"
         >
           <ChartFrame
-            label="Gráfico de precipitación diaria"
-            tone="border-precipitation/30 bg-gradient-to-br from-precipitation/[0.06] via-surface to-surface"
+            title={rainHeadlineObserved}
+            description="Barras: lluvia medida cada día en la estación, en milímetros."
+            table={{
+              caption: `Lluvia diaria en ${estacion.nombre}`,
+              columns: ['Día', 'Lluvia'],
+              rows: serie_diaria.map((d) => [chartDay(d.fecha), `${d.pp_mm} mm`]),
+            }}
           >
             <BarChart data={serie_diaria} margin={chartMargin}>
-              <defs>
-                <linearGradient id="climate-precipitation" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="var(--chart-secondary)" />
-                  <stop offset="100%" stopColor="var(--chart-precipitation)" />
-                </linearGradient>
-              </defs>
               <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="2 4" vertical={false} />
               <XAxis
                 dataKey="fecha"
                 axisLine={false}
                 tickLine={false}
                 tick={axisTick}
-                tickFormatter={(val: string) => val.slice(5)}
+                tickFormatter={chartTick}
               />
               <YAxis width={48} unit=" mm" axisLine={false} tickLine={false} tick={axisTick} />
               <Tooltip
                 contentStyle={tooltipStyle}
-                formatter={(value) => [`${value ?? ''} mm`, 'Precipitación']}
+                labelFormatter={(value) => chartDay(String(value))}
+                formatter={(value) => [`${value ?? ''} mm`, 'Lluvia']}
               />
               <Bar
                 dataKey="pp_mm"
-                name="Precipitación (mm)"
-                fill="url(#climate-precipitation)"
+                name="Lluvia (mm)"
+                fill={CHART_COLORS.rain}
                 radius={[4, 4, 0, 0]}
                 maxBarSize={24}
               />
@@ -409,33 +432,33 @@ export default function Climate() {
           className="data-panel data-panel-humidity"
         >
           <ChartFrame
-            label="Gráfico de humedad relativa diaria"
-            tone="border-humidity/30 bg-gradient-to-br from-humidity/[0.06] via-surface to-surface"
+            title={humidityHeadline}
+            description="Línea: humedad relativa media de cada día. Con aire seco las heladas son más dañinas."
+            table={{
+              caption: `Humedad relativa diaria en ${estacion.nombre}`,
+              columns: ['Día', 'Humedad relativa'],
+              rows: serie_diaria.map((d) => [chartDay(d.fecha), d.hr_pct === null ? null : `${d.hr_pct} %`]),
+            }}
           >
             <AreaChart data={serie_diaria} margin={chartMargin}>
-              <defs>
-                <linearGradient id="climate-humidity" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="var(--chart-secondary)" stopOpacity={0.18} />
-                  <stop offset="95%" stopColor="var(--chart-secondary)" stopOpacity={0} />
-                </linearGradient>
-              </defs>
               <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="2 4" vertical={false} />
               <XAxis
                 dataKey="fecha"
                 axisLine={false}
                 tickLine={false}
                 tick={axisTick}
-                tickFormatter={(val: string) => val.slice(5)}
+                tickFormatter={chartTick}
               />
               <YAxis unit="%" axisLine={false} tickLine={false} tick={axisTick} domain={[0, 100]} />
-              <Tooltip contentStyle={tooltipStyle} formatter={(value) => [`${value ?? ''} %`, 'Humedad Relativa']} />
+              <Tooltip contentStyle={tooltipStyle} labelFormatter={(value) => chartDay(String(value))} formatter={(value) => [`${value ?? ''} %`, 'Humedad relativa']} />
               <Area
                 type="monotone"
                 dataKey="hr_pct"
                 name="Humedad (%)"
-                stroke="var(--chart-secondary)"
-                strokeWidth={2.2}
-                fill="url(#climate-humidity)"
+                stroke={CHART_COLORS.humidity}
+                strokeWidth={2}
+                fill={CHART_COLORS.humidity}
+                fillOpacity={0.12}
               />
             </AreaChart>
           </ChartFrame>
@@ -452,8 +475,13 @@ export default function Climate() {
           className="data-panel"
         >
           <ChartFrame
-            label="Gráfico mensual de días secos consecutivos y heladas"
-            tone="border-border bg-gradient-to-br from-elevated/50 via-surface to-surface"
+            title={droughtHeadline}
+            description="Barras por mes: racha más larga de días seguidos sin lluvia (CDD, color tierra) y días con helada de 0 °C o menos (violeta)."
+            table={{
+              caption: `Índices mensuales en ${estacion.nombre}`,
+              columns: ['Mes', 'Racha seca más larga', 'Días con helada'],
+              rows: indicesChart.map((m) => [m.periodo, `${m.dias_secos_consecutivos} días`, `${m.dias_helada_0c} días`]),
+            }}
           >
             <BarChart data={indicesChart} margin={chartMargin}>
               <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="2 4" vertical={false} />
@@ -466,15 +494,15 @@ export default function Climate() {
               <Legend wrapperStyle={{ fontSize: 12 }} />
               <Bar
                 dataKey="dias_secos_consecutivos"
-                name="Días Secos Consec. (CDD)"
-                fill="var(--color-watch)"
+                name="Racha seca (días)"
+                fill={CHART_COLORS.dry}
                 radius={[4, 4, 0, 0]}
                 maxBarSize={22}
               />
               <Bar
                 dataKey="dias_helada_0c"
-                name="Días Helada (≤0°C)"
-                fill="var(--chart-secondary)"
+                name="Días con helada"
+                fill={CHART_COLORS.tmin}
                 radius={[4, 4, 0, 0]}
                 maxBarSize={22}
               />

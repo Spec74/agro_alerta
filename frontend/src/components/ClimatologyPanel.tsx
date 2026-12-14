@@ -1,16 +1,9 @@
 import { CalendarDays, CloudRain, Snowflake } from 'lucide-react'
-import {
-  Bar,
-  CartesianGrid,
-  ComposedChart,
-  Legend,
-  Line,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts'
+import { Bar, BarChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Panel } from './ui'
+import { ChartFigure } from './ChartFigure'
+import { CHART_COLORS, axisTick, tooltipStyle } from '../lib/chartStyle'
+import { frostMonthsHeadline, rainiestMonthsHeadline } from '../lib/chartHeadlines'
 import type { ClimatologyResponse } from '../services/intelligenceApi'
 
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'set', 'oct', 'nov', 'dic']
@@ -77,51 +70,50 @@ export function ClimatologyPanel({ data, placeName }: { data: ClimatologyRespons
         </div>
       </div>
 
-      <div className="mt-4 h-64" role="img" aria-label={`Gráfico mensual de lluvia típica y de noches con helada${frostPlace}; valores en la tabla siguiente`}>
-        <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={chartData} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
-            <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
-            <XAxis dataKey="mes" tick={{ fontSize: 11, fill: 'var(--text-muted)' }} />
-            <YAxis yAxisId="mm" unit=" mm" tick={{ fontSize: 11, fill: 'var(--text-muted)' }} />
-            <YAxis yAxisId="pct" orientation="right" domain={[0, 100]} unit="%" tick={{ fontSize: 11, fill: 'var(--text-muted)' }} />
-            <Tooltip
-              contentStyle={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: 12, color: 'var(--text-content)' }}
-              formatter={(value, name) => (name === 'lluvia' ? [`${value} mm`, 'Lluvia de un año típico'] : [`${value} %`, `Noches con helada${frostPlace}`])}
-            />
-            <Legend formatter={(value) => (value === 'lluvia' ? 'Lluvia del mes (mm)' : `Noches con helada${frostPlace} (%)`)} />
-            <Bar yAxisId="mm" dataKey="lluvia" fill="var(--chart-precipitation)" radius={[4, 4, 0, 0]} />
-            <Line yAxisId="pct" dataKey="helada" stroke="var(--chart-frost)" strokeWidth={2.5} dot={{ r: 3 }} />
-          </ComposedChart>
-        </ResponsiveContainer>
+      <div className="mt-5 grid gap-6 md:grid-cols-2">
+        <ChartFigure
+          title={rainiestMonthsHeadline(data.mensual.map((m) => ({ mes: m.mes, value: m.lluvia_mm_p50 })))}
+          description="Barras: lluvia de cada mes en un año típico del distrito (satélite y estaciones, 1991–2020)."
+          table={{
+            caption: `Lluvia típica mensual en ${placeName}`,
+            columns: ['Mes', 'Lluvia típica', 'Año seco – año lluvioso'],
+            rows: data.mensual.map((m) => [MONTHS[m.mes - 1], `${m.lluvia_mm_p50} mm`, `${m.lluvia_mm_p20} – ${m.lluvia_mm_p80} mm`]),
+          }}
+        >
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={chartData} margin={{ top: 8, right: 8, left: -8, bottom: 0 }} barCategoryGap={2}>
+              <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
+              <XAxis dataKey="mes" tick={axisTick} interval={0} />
+              <YAxis unit=" mm" tick={axisTick} />
+              <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'var(--chart-grid)', opacity: 0.4 }} formatter={(value) => [`${value} mm`, 'Lluvia de un año típico']} />
+              <Bar dataKey="lluvia" fill={CHART_COLORS.rain} radius={[4, 4, 0, 0]} maxBarSize={28} />
+            </BarChart>
+          </ResponsiveContainer>
+        </ChartFigure>
+        <ChartFigure
+          title={frostMonthsHeadline(data.mensual.map((m) => ({ mes: m.mes, value: m.prob_helada_dia_pct })), frostPlace ? ` en ${ref?.nombre}` : '')}
+          description={`Barras: porcentaje de noches con helada en cada mes${frostPlace || ' en la estación de referencia'}. La línea punteada marca 10 %.`}
+          table={{
+            caption: `Noches con helada por mes${frostPlace}`,
+            columns: ['Mes', 'Noches con helada', 'Mínima media'],
+            rows: data.mensual.map((m) => [MONTHS[m.mes - 1], m.prob_helada_dia_pct === null ? null : `${m.prob_helada_dia_pct} %`, m.tmin_media_c === null ? null : `${m.tmin_media_c} °C`]),
+          }}
+        >
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={chartData} margin={{ top: 8, right: 8, left: -8, bottom: 0 }} barCategoryGap={2}>
+              <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
+              <XAxis dataKey="mes" tick={axisTick} interval={0} />
+              <YAxis unit="%" domain={[0, (max: number) => Math.max(20, Math.ceil(max / 10) * 10)]} tick={axisTick} />
+              <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'var(--chart-grid)', opacity: 0.4 }} formatter={(value) => [`${value} %`, 'Noches con helada']} />
+              <ReferenceLine y={10} stroke={CHART_COLORS.reference} strokeDasharray="4 4" />
+              <Bar dataKey="helada" fill={CHART_COLORS.tmin} radius={[4, 4, 0, 0]} maxBarSize={28} />
+            </BarChart>
+          </ResponsiveContainer>
+        </ChartFigure>
       </div>
 
       <details className="mt-3 text-xs text-secondary">
-        <summary className="cursor-pointer font-semibold"><CalendarDays aria-hidden="true" className="mr-1 inline h-3.5 w-3.5" />Ver valores por mes y fuentes</summary>
-        <div className="mt-2 overflow-x-auto">
-          <table className="w-full min-w-[560px] text-left">
-            <caption className="sr-only">Clima típico mensual</caption>
-            <thead>
-              <tr className="border-b border-border">
-                <th scope="col" className="px-2 py-1">Mes</th>
-                <th scope="col" className="px-2 py-1 text-right">Lluvia típica</th>
-                <th scope="col" className="px-2 py-1 text-right">Año seco – año lluvioso</th>
-                <th scope="col" className="px-2 py-1 text-right">Noches con helada{ref && !ref.es_propia ? ` (${ref.nombre})` : ''}</th>
-                <th scope="col" className="px-2 py-1 text-right">Mínima media{ref && !ref.es_propia ? ` (${ref.nombre})` : ''}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.mensual.map((month) => (
-                <tr key={month.mes} className="border-b border-border/50">
-                  <th scope="row" className="px-2 py-1 font-semibold">{MONTHS[month.mes - 1]}</th>
-                  <td className="px-2 py-1 text-right">{month.lluvia_mm_p50} mm</td>
-                  <td className="px-2 py-1 text-right">{month.lluvia_mm_p20} – {month.lluvia_mm_p80} mm</td>
-                  <td className="px-2 py-1 text-right">{month.prob_helada_dia_pct ?? '—'} %</td>
-                  <td className="px-2 py-1 text-right">{month.tmin_media_c ?? '—'} °C</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <summary className="cursor-pointer font-semibold"><CalendarDays aria-hidden="true" className="mr-1 inline h-3.5 w-3.5" />Fuentes y método</summary>
         <ul className="mt-2 list-disc space-y-0.5 pl-5">
           {Object.values(data.fuentes).map((source) => <li key={source}>{source}</li>)}
           {onset.criterio && <li>Inicio de lluvias: {onset.criterio}.</li>}

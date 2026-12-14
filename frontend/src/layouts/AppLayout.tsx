@@ -12,6 +12,7 @@ import {
   FileText,
   LayoutDashboard,
   Map,
+  MapPin,
   Menu,
   Moon,
   Search,
@@ -26,6 +27,7 @@ import { CommandSearchModal } from '../components/ui/CommandSearchModal'
 import { RouteErrorBoundary } from '../components/ui/RouteErrorBoundary'
 import { intelligenceApi, type AlertItem } from '../services/intelligenceApi'
 import { riskTone } from '../lib/riskScale'
+import { useAuth } from '../lib/auth'
 
 const RISK_BADGE_CLASS = {
   success: 'bg-success-soft text-success',
@@ -41,6 +43,7 @@ const navigation = [
       { to: '/dashboard', label: 'Resumen', icon: LayoutDashboard },
       { to: '/pronostico', label: 'Pronóstico 15 días', icon: CloudRain },
       { to: '/siembra', label: 'Siembra y temporada', icon: Sprout },
+      { to: '/mis-parcelas', label: 'Mis parcelas', icon: MapPin },
       { to: '/clima', label: 'Clima', icon: ThermometerSun },
       { to: '/mapa', label: 'Mapa vivo', icon: Map },
       { to: '/alertas', label: 'Alertas', icon: AlertTriangle },
@@ -68,6 +71,7 @@ const routeTitles: Record<string, string> = Object.fromEntries(
 )
 
 export default function AppLayout() {
+  const { user } = useAuth()
   const [open, setOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -332,9 +336,14 @@ export default function AppLayout() {
                 </div>
               )}
             </div>
-            <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-primary/20 bg-primary/10 text-[10px] font-semibold text-primary" aria-label="Perfil de AgroAlerta">
-              AA
-            </div>
+            <Link
+              to={user ? '/mis-parcelas' : '/cuenta'}
+              className="grid h-8 min-w-8 shrink-0 place-items-center rounded-full border border-primary/20 bg-primary/10 px-2 text-[10px] font-semibold text-primary"
+              aria-label={user ? `Mi cuenta: ${user.nombre}` : 'Ingresar o crear cuenta'}
+              title={user ? user.nombre : 'Ingresar'}
+            >
+              {user ? user.nombre.split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase() : 'Ingresar'}
+            </Link>
           </div>
         </header>
 

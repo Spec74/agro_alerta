@@ -77,8 +77,13 @@ def summarize_ensemble(
     daily: Dict[str, Any],
     calibration: Optional[Dict[int, Dict[str, Any]]] = None,
     topo: Optional[Dict[str, float]] = None,
+    frost_thresholds: Optional[tuple[float, float]] = None,
 ) -> Dict[str, Any]:
-    """Convierte la respuesta diaria por miembro en probabilidades y percentiles por día."""
+    """Convierte la respuesta diaria por miembro en probabilidades y percentiles por día.
+
+    `frost_thresholds` = (umbral de alerta, umbral de daño) del cultivo en su etapa actual (°C):
+    añade la probabilidad de no superarlos, para alertas por parcela.
+    """
     times = list(daily.get("time", []))
     raw_rain = _members(daily, "precipitation_sum")
     tmin = _apply_topography(_members(daily, "temperature_2m_min"), daily, topo)
@@ -120,6 +125,14 @@ def summarize_ensemble(
                     "tmin_p50_c": tmin_p50,
                     "tmin_p90_c": _pct(t, 90),
                     "nivel_riesgo": frost_risk_level(prob_frost, tmin_p50),
+                    **(
+                        {
+                            "prob_tmin_le_umbral_cultivo_pct": _prob(t <= frost_thresholds[0], t_valid),
+                            "prob_tmin_le_dano_cultivo_pct": _prob(t <= frost_thresholds[1], t_valid),
+                        }
+                        if frost_thresholds
+                        else {}
+                    ),
                 },
             }
         )
@@ -155,9 +168,10 @@ def fetch_district_ensemble(
     elevation_m: Optional[float],
     calibration: Optional[Dict[int, Dict[str, Any]]] = None,
     topo: Optional[Dict[str, float]] = None,
+    frost_thresholds: Optional[tuple[float, float]] = None,
 ) -> Dict[str, Any]:
     """Pronóstico 15 días para un punto, con caché de 3 h."""
-    key = f"{lat:.4f},{lon:.4f},{elevation_m or 0:.0f},{bool(calibration)},{sorted((topo or {}).items())}"
+    key = f"{lat:.4f},{lon:.4f},{elevation_m or 0:.0f},{bool(calibration)},{sorted((topo or {}).items())},{frost_thresholds}"
     now = time.monotonic()
     with _lock:
         cached = _cache.get(key)
@@ -181,7 +195,7 @@ def fetch_district_ensemble(
     if payload.get("error"):
         raise RuntimeError(payload.get("reason", "Error del servicio de ensambles"))
 
-    summary = summarize_ensemble(payload.get("daily", {}), calibration, topo)
+    summary = summarize_ensemble(payload.get("daily", {}), calibration, topo, frost_thresholds)
     result = {
         **summary,
         "fuente": SOURCE,

@@ -133,7 +133,7 @@ export default function Planting() {
                   aria-checked={checked}
                   disabled={disabled}
                   onClick={() => setTerrain(item.id)}
-                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition disabled:opacity-40 ${checked ? 'bg-primary text-white' : 'text-secondary hover:text-content'}`}
+                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition disabled:opacity-40 ${checked ? 'bg-primary text-on-primary' : 'text-secondary hover:text-content'}`}
                 >
                   {item.label}{value ? ` · ${Math.round(value).toLocaleString('es-PE')} m` : ''}
                 </button>

@@ -13,6 +13,7 @@
   --text-muted: #647568;
   --text-subtle: #5c6c5f;
   --color-primary: #287a3e;
+  --color-on-primary: #ffffff;
   --color-primary-hover: #206733;
   --color-primary-soft: #e7f4e9;
   --color-success: #1a6e40;
@@ -74,6 +75,7 @@
   --text-muted: #929d90;
   --text-subtle: #8f9b8d;
   --color-primary: #a1b99d;
+  --color-on-primary: #10200f;
   --color-primary-hover: #b7cbb2;
   --color-primary-soft: #29372a;
   --color-success: #9db99b;
@@ -182,7 +184,7 @@ select:focus-visible,
   z-index: 2000;
   border-radius: 0.5rem;
   background: var(--color-primary);
-  color: #fff;
+  color: var(--color-on-primary);
   padding: 0.5rem 0.875rem;
   font-size: 0.875rem;
   font-weight: 700;

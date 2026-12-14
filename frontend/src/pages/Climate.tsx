@@ -198,7 +198,7 @@ export default function Climate() {
         <Panel title={error ? 'No se pudo cargar la serie' : 'Cargando serie meteorológica...'} subtitle={error ? 'Revisa la conexión e inténtalo nuevamente.' : 'Consultando registros disponibles'}>
           <div className="flex items-center justify-center py-14 text-secondary">
             {error ? (
-              <button type="button" onClick={() => void loadData()} className="inline-flex min-h-10 items-center gap-2 rounded-control bg-primary px-4 py-2 text-sm font-semibold text-white">
+              <button type="button" onClick={() => void loadData()} className="inline-flex min-h-10 items-center gap-2 rounded-control bg-primary px-4 py-2 text-sm font-semibold text-on-primary">
                 Reintentar
               </button>
             ) : (

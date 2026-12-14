@@ -6,6 +6,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
+from app.accounts.alerts import alerts_scheduler_loop
+from app.accounts.db import init_accounts_db
+from app.api.v1.accounts import router as accounts_router
 from app.api.v1.intelligence import router as intelligence_router
 from app.core.config import settings
 from app.services.ml_engine import ml_engine
@@ -17,6 +20,7 @@ logger = logging.getLogger("agroalerta.api")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db_and_seed()
+    init_accounts_db()
     ml_engine.reload_observations()
 
     async def startup_catchup() -> None:
@@ -27,12 +31,13 @@ async def lifespan(app: FastAPI):
 
     catchup_task = asyncio.create_task(startup_catchup())
     scheduler_task = asyncio.create_task(daily_scheduler_loop())
+    alerts_task = asyncio.create_task(alerts_scheduler_loop())
     try:
         yield
     finally:
-        for task in (catchup_task, scheduler_task):
+        for task in (catchup_task, scheduler_task, alerts_task):
             task.cancel()
-        await asyncio.gather(catchup_task, scheduler_task, return_exceptions=True)
+        await asyncio.gather(catchup_task, scheduler_task, alerts_task, return_exceptions=True)
 
 
 app = FastAPI(
@@ -70,7 +75,9 @@ def health_check():
         "estaciones_activas": len(ml_engine.estaciones),
         "registros_diarios_bd": len(ml_engine.obs_diaria),
         "scheduler_diario": "07:30 America/Lima",
+        "alertas_por_parcela": "07:45 y 17:00 America/Lima",
     }
 
 
 app.include_router(intelligence_router, prefix="/api/v1")
+app.include_router(accounts_router, prefix="/api/v1")

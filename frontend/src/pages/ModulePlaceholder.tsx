@@ -420,7 +420,7 @@ function AlertsWorkspace() {
           ) : error ? (
             <div className="flex flex-col items-start gap-3 rounded-control border border-danger/30 bg-danger-soft p-4 text-sm text-content" role="alert">
               <p>No se pudieron consultar las alertas.</p>
-              <button type="button" onClick={() => setReload((value) => value + 1)} className="min-h-9 rounded-control bg-primary px-3 text-xs font-semibold text-white">Reintentar</button>
+              <button type="button" onClick={() => setReload((value) => value + 1)} className="min-h-9 rounded-control bg-primary px-3 text-xs font-semibold text-on-primary">Reintentar</button>
             </div>
           ) : filtradas.length === 0 ? (
             <EmptyState
@@ -692,7 +692,7 @@ function PredictiveWorkspace() {
         <Panel title={error ? 'No se pudo obtener el pronóstico' : 'Ejecutando modelos...'} subtitle={error ? 'No se recibieron resultados de la API.' : 'Calculando probabilidades'}>
           <div className="flex items-center justify-center py-10 text-secondary">
             {error ? (
-              <button type="button" onClick={() => setReload((value) => value + 1)} className="min-h-10 rounded-control bg-primary px-4 py-2 text-sm font-semibold text-white">Reintentar</button>
+              <button type="button" onClick={() => setReload((value) => value + 1)} className="min-h-10 rounded-control bg-primary px-4 py-2 text-sm font-semibold text-on-primary">Reintentar</button>
             ) : (
               <>
                 <Loader2 className="mr-2 h-5 w-5 animate-spin text-primary" />
@@ -1022,7 +1022,7 @@ function RecommendationsWorkspace() {
         {loading || !pred ? (
           <div className="flex items-center justify-center py-10 text-secondary">
             {error ? (
-              <button type="button" onClick={() => setReload((value) => value + 1)} className="min-h-10 rounded-control bg-primary px-4 py-2 text-sm font-semibold text-white">Reintentar</button>
+              <button type="button" onClick={() => setReload((value) => value + 1)} className="min-h-10 rounded-control bg-primary px-4 py-2 text-sm font-semibold text-on-primary">Reintentar</button>
             ) : (
               <>
                 <Loader2 className="mr-2 h-5 w-5 animate-spin text-primary" />
@@ -1324,7 +1324,7 @@ function DatasetsWorkspace() {
             type="button"
             onClick={handleSyncNow}
             disabled={syncing}
-            className="inline-flex items-center gap-2 rounded-control bg-primary px-3.5 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-control bg-primary px-3.5 py-2 text-xs font-semibold text-on-primary transition hover:opacity-90 disabled:opacity-60"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
             {syncing ? 'Sincronizando…' : 'Sincronizar ahora'}
@@ -1356,7 +1356,7 @@ function DatasetsWorkspace() {
                 <tr>
                   <td colSpan={6} className="px-3 py-10 text-center">
                     <p className="mb-3 text-sm text-danger">No se pudo cargar el catálogo.</p>
-                    <button type="button" onClick={() => void cargarTodo()} className="min-h-9 rounded-control bg-primary px-3 text-xs font-semibold text-white">Reintentar</button>
+                    <button type="button" onClick={() => void cargarTodo()} className="min-h-9 rounded-control bg-primary px-3 text-xs font-semibold text-on-primary">Reintentar</button>
                   </td>
                 </tr>
               ) : datasets.length === 0 ? (
@@ -1486,7 +1486,7 @@ function AgricultureWorkspace() {
       <Panel title={error ? 'No se pudo cargar la gestión agrícola' : 'Cargando gestión agrícola...'} subtitle={error ? 'Comprueba la conexión e inténtalo nuevamente.' : 'Consultando estadísticas de DRA Ayacucho'}>
         <div className="flex items-center justify-center py-10 text-secondary">
           {error
-            ? <button type="button" onClick={() => setReload((value) => value + 1)} className="min-h-10 rounded-control bg-primary px-4 py-2 text-sm font-semibold text-white">Reintentar</button>
+            ? <button type="button" onClick={() => setReload((value) => value + 1)} className="min-h-10 rounded-control bg-primary px-4 py-2 text-sm font-semibold text-on-primary">Reintentar</button>
             : <><Loader2 className="mr-2 h-5 w-5 animate-spin text-primary" />Cargando fichas de cultivo...</>}
         </div>
       </Panel>
@@ -1838,7 +1838,7 @@ function ReportsWorkspace() {
           ) : (
             <div className="flex flex-col items-center gap-3 py-8 text-center text-sm text-secondary" aria-busy={loading}>
               {error
-                ? <><p role="alert">No se pudo cargar el boletín.</p><button type="button" onClick={() => setReload((value) => value + 1)} className="min-h-9 rounded-control bg-primary px-3 text-xs font-semibold text-white">Reintentar</button></>
+                ? <><p role="alert">No se pudo cargar el boletín.</p><button type="button" onClick={() => setReload((value) => value + 1)} className="min-h-9 rounded-control bg-primary px-3 text-xs font-semibold text-on-primary">Reintentar</button></>
                 : <><Loader2 className="h-5 w-5 animate-spin text-primary" />Cargando datos del boletín...</>}
             </div>
           )}

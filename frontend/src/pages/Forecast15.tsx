@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { CloudRain, Loader2, RefreshCw, Snowflake } from 'lucide-react'
 import {
   Bar,
@@ -37,7 +38,11 @@ const LOW_CONFIDENCE_MEMBERS = 60
 
 export default function Forecast15() {
   const [locations, setLocations] = useState<ForecastLocation[]>([])
-  const [locationId, setLocationId] = useState('000664')
+  const [searchParams] = useSearchParams()
+  const [locationId, setLocationId] = useState(() => {
+    const requested = searchParams.get('id')
+    return requested && /^\d{6}$/.test(requested) ? requested : '000664'
+  })
   const [scenario, setScenario] = useState<ForecastScenario>('mediana')
   const [data, setData] = useState<Forecast15DaysResponse | null>(null)
   const [loading, setLoading] = useState(true)
@@ -140,7 +145,7 @@ export default function Forecast15() {
                   title={item.hint}
                   aria-label={`${item.label}${altitude ? `, ${Math.round(altitude)} metros` : ''}: ${item.hint}`}
                   onClick={() => setScenario(item.id)}
-                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition disabled:opacity-40 ${effectiveScenario === item.id ? 'bg-primary text-white' : 'text-secondary hover:text-content'}`}
+                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition disabled:opacity-40 ${effectiveScenario === item.id ? 'bg-primary text-on-primary' : 'text-secondary hover:text-content'}`}
                 >
                   {item.label}{altitude ? ` · ${Math.round(altitude).toLocaleString('es-PE')} m` : ''}
                 </button>
@@ -158,7 +163,7 @@ export default function Forecast15() {
       {error && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-content">
           {error}
-          <button type="button" onClick={() => setReload((value) => value + 1)} className="inline-flex items-center gap-1 rounded-control bg-primary px-3 py-1.5 text-xs font-semibold text-white">
+          <button type="button" onClick={() => setReload((value) => value + 1)} className="inline-flex items-center gap-1 rounded-control bg-primary px-3 py-1.5 text-xs font-semibold text-on-primary">
             <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" /> Reintentar
           </button>
         </div>

@@ -1,0 +1,27 @@
+# Respaldo del despacho de alertas por parcela (el backend ya lo hace a las 07:45 y 17:00 de Lima).
+# Cada evento se envía una sola vez por parcela, fecha, canal y nivel, así que repetir es seguro.
+name: Parcel alerts dispatch
+
+on:
+  schedule:
+    - cron: "55 12 * * *"   # 07:55 America/Lima
+    - cron: "10 22 * * *"   # 17:10 America/Lima, antes de la noche fría
+  workflow_dispatch:
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Dispatch alerts
+        env:
+          RAILWAY_BACKEND_URL: ${{ secrets.RAILWAY_BACKEND_URL || secrets.BACKEND_URL }}
+          SYNC_API_KEY: ${{ secrets.SYNC_API_KEY }}
+        run: |
+          if [ -z "$RAILWAY_BACKEND_URL" ] || [ -z "$SYNC_API_KEY" ]; then
+            echo "::error::Faltan los secretos RAILWAY_BACKEND_URL (o BACKEND_URL) y SYNC_API_KEY"; exit 1
+          fi
+          response="$(curl --fail --show-error --silent --max-time 840 \
+            -H "X-Sync-Key: $SYNC_API_KEY" -X POST "${RAILWAY_BACKEND_URL%/}/api/v1/alertas/despachar")"
+          printf '%s\n' "$response"
+          printf '%s\n' "$response" | jq -e '.estado == "OK" or .estado == "SIN_BD"' >/dev/null

@@ -180,7 +180,7 @@ export function SenamhiCsvImport({
           type="button"
           disabled={busy || importable.length === 0}
           onClick={() => void handleImport()}
-          className="inline-flex min-h-10 items-center gap-2 rounded-control bg-primary px-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex min-h-10 items-center gap-2 rounded-control bg-primary px-4 text-sm font-semibold text-on-primary disabled:cursor-not-allowed disabled:opacity-50"
         >
           {busy ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <FileUp aria-hidden="true" className="h-4 w-4" />}
           {importable.length ? `Importar ${totalDays} días` : 'Importar'}

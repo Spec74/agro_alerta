@@ -1,5 +1,6 @@
 import { lazy, Suspense, type ComponentType } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { AuthProvider } from './lib/auth'
 import AppLayout from './layouts/AppLayout'
 
 const Dashboard = lazy(() => import('./pages/Dashboard'))
@@ -9,6 +10,10 @@ const ModulePlaceholder = lazy(() => import('./pages/ModulePlaceholder'))
 const Mapa = lazy(() => import('./pages/Mapa'))
 const Forecast15 = lazy(() => import('./pages/Forecast15'))
 const Planting = lazy(() => import('./pages/Planting'))
+const Account = lazy(() => import('./pages/Account'))
+const AccountLink = lazy(() => import('./pages/AccountLink'))
+const MyParcels = lazy(() => import('./pages/MyParcels'))
+const Privacy = lazy(() => import('./pages/Privacy'))
 
 function PageSkeleton() {
   return (
@@ -45,6 +50,7 @@ const modules = [
 
 export default function App() {
   return (
+    <AuthProvider>
     <BrowserRouter>
       <Routes>
         <Route element={<AppLayout />}>
@@ -54,6 +60,12 @@ export default function App() {
           <Route path="/mapa" element={lazyElement(Mapa)} />
           <Route path="/pronostico" element={lazyElement(Forecast15)} />
           <Route path="/siembra" element={lazyElement(Planting)} />
+          <Route path="/mis-parcelas" element={lazyElement(MyParcels)} />
+          <Route path="/cuenta" element={lazyElement(Account)} />
+          <Route path="/privacidad" element={lazyElement(Privacy)} />
+          <Route path="/verificar" element={<Suspense fallback={<PageSkeleton />}><AccountLink mode="verificar" /></Suspense>} />
+          <Route path="/restablecer" element={<Suspense fallback={<PageSkeleton />}><AccountLink mode="restablecer" /></Suspense>} />
+          <Route path="/baja" element={<Suspense fallback={<PageSkeleton />}><AccountLink mode="baja" /></Suspense>} />
           <Route path="/prediccion" element={
             <Suspense fallback={<PageSkeleton />}>
               <ModulePlaceholder title="Modelo predictivo" />
@@ -74,5 +86,6 @@ export default function App() {
         </Route>
       </Routes>
     </BrowserRouter>
+    </AuthProvider>
   )
 }

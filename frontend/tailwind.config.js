@@ -31,6 +31,7 @@ export default {
         primary: 'var(--color-primary)',
         'primary-hover': 'var(--color-primary-hover)',
         'primary-soft': 'var(--color-primary-soft)',
+        'on-primary': 'var(--color-on-primary)',
         accent: 'var(--color-watch)',
         app: 'var(--bg-canvas)',
         surface: 'var(--bg-surface)',

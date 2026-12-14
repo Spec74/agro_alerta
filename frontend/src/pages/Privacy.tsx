@@ -40,7 +40,7 @@ const SECTIONS: Array<{ title: string; items: string[] }> = [
 export default function Privacy() {
   return (
     <div className="mx-auto max-w-3xl space-y-5">
-      <PageHeader eyebrow="Cuenta" title="Política de privacidad" description="Versión 2026-12 · Cómo AgroAlerta trata tus datos personales" icon={ShieldCheck} />
+      <PageHeader title="Política de privacidad" description="Versión 2026-12 · Cómo AgroAlerta trata tus datos personales" icon={ShieldCheck} />
       {SECTIONS.map((section) => (
         <Panel key={section.title} title={section.title}>
           <ul className="list-disc space-y-1.5 pl-5 text-sm leading-6 text-content">

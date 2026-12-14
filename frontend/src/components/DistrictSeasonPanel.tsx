@@ -17,12 +17,10 @@ export function DistrictSeasonPanel({ climate, placeName }: { climate: Climatolo
   const maxRain = Math.max(1, ...climate.mensual.map((month) => month.lluvia_mm_p50))
   const reference = climate.heladas.referencia
   const frostPlace = reference && !reference.es_propia ? ` en ${reference.nombre} (${reference.altitud_m.toLocaleString('es-PE')} m)` : ''
-  const rainiest = [...climate.mensual].sort((a, b) => b.lluvia_mm_p50 - a.lluvia_mm_p50).slice(0, 3).map((m) => MONTHS[m.mes - 1])
 
   return (
     <Panel
       title={`Así suele ser el año en ${placeName}`}
-      subtitle={`Las lluvias empiezan hacia el ${monthDay(climate.inicio_lluvias.fecha_p50)}; los meses más lluviosos son ${rainiest.join(', ')}`}
     >
       <div className="grid gap-3 text-sm sm:grid-cols-3">
         <div className="rounded-control border border-border bg-app p-3">

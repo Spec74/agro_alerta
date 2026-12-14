@@ -346,7 +346,7 @@ export default function MyParcels() {
   if (!user) {
     return (
       <div className="mx-auto max-w-xl space-y-5">
-        <PageHeader eyebrow="Productores" title="Mis parcelas" icon={MapPin} description="Registra dónde están tus cultivos y recibe alertas de helada y de falta de lluvia para cada uno." />
+        <PageHeader title="Mis parcelas" icon={MapPin} description="Registra dónde están tus cultivos y recibe alertas de helada y de falta de lluvia para cada uno." />
         <Panel title="Ingresa para ver tus parcelas">
           <p className="text-sm text-secondary">Necesitas una cuenta gratuita. Solo pedimos tu nombre, tu correo y la ubicación de tus chacras.</p>
           <Link to="/cuenta" className="mt-3 inline-block rounded-control bg-primary px-4 py-2 text-sm font-semibold text-on-primary">Ingresar o crear cuenta</Link>
@@ -368,11 +368,10 @@ export default function MyParcels() {
   return (
     <div className="space-y-5">
       <PageHeader
-        eyebrow="Productores"
         title="Mis parcelas"
         icon={MapPin}
         description="El riesgo de cada parcela se calcula en su punto exacto, a su altitud y con el umbral de helada de su cultivo y etapa."
-        source="Ensamble de 5 modelos (ECMWF, NOAA, ECCC, UKMO) calibrado con SENAMHI · Tabla 4 de cultivos · Copernicus DEM"
+        source="5 modelos (ECMWF, NOAA, ECCC, UKMO) corregidos con SENAMHI · umbrales de daño por cultivo · altitud Copernicus"
       />
 
       {!user.acepta_alertas && (

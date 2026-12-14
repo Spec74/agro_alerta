@@ -1,6 +1,6 @@
 import { titleCase } from '../lib/text'
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { CloudRain, Loader2, RefreshCw, Snowflake } from 'lucide-react'
 import {
   Area,
@@ -16,7 +16,7 @@ import {
   YAxis,
 } from 'recharts'
 import { PageHeader, Panel, StatusBadge } from '../components/ui'
-import { ClimatologyPanel, normalWeekRain } from '../components/ClimatologyPanel'
+import { normalWeekRain } from '../components/ClimatologyPanel'
 import { ChartFigure } from '../components/ChartFigure'
 import { CHART_COLORS, axisTick, chartDay, chartTick, tooltipStyle } from '../lib/chartStyle'
 import { rainHeadline, tminHeadline } from '../lib/chartHeadlines'
@@ -92,7 +92,7 @@ export default function Forecast15() {
   const grouped = useMemo(() => {
     const groups = new Map<string, ForecastLocation[]>()
     for (const item of locations) {
-      const key = item.tipo === 'ESTACION' ? 'Estaciones SENAMHI' : `Provincia ${item.provincia || '—'}`
+      const key = item.tipo === 'ESTACION' ? 'Estaciones SENAMHI' : `Provincia ${titleCase(item.provincia) || '—'}`
       groups.set(key, [...(groups.get(key) ?? []), item])
     }
     return [...groups.entries()]
@@ -122,15 +122,14 @@ export default function Forecast15() {
   return (
     <div className="space-y-5">
       <PageHeader
-        eyebrow="Pronóstico y mapa"
-        title="Pronóstico 15 días"
-        description="Probabilidad diaria de lluvia y de helada para decidir siembra, riego y protección de cultivos."
+        title="Pronóstico por distrito"
+        description="Lluvia y helada día a día, de hoy a 15 días."
         icon={CloudRain}
         source={data?.fuente}
         updatedAt={data ? `Actualizado ${new Date(data.generado_utc).toLocaleString('es-PE', { timeZone: 'America/Lima' })}` : undefined}
       />
 
-      <Panel title="Ubicación" subtitle="Elige el distrito o la estación y la parte del terreno que quieres evaluar">
+      <Panel title="Ubicación">
         <div className="flex flex-wrap items-end gap-4">
           <label className="flex min-w-64 flex-1 flex-col gap-1 text-xs font-semibold text-secondary">
             Distrito o estación
@@ -141,7 +140,7 @@ export default function Forecast15() {
             >
               {grouped.map(([group, items]) => (
                 <optgroup key={group} label={group}>
-                  {items.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}
+                  {items.map((item) => <option key={item.id} value={item.id}>{item.tipo === 'ESTACION' ? item.nombre : titleCase(item.nombre)}</option>)}
                 </optgroup>
               ))}
             </select>
@@ -223,7 +222,7 @@ export default function Forecast15() {
             </div>
           </section>
 
-          <Panel title="Cómo vienen los próximos días" subtitle="Dos gráficos con las mismas fechas: lluvia arriba, temperatura mínima abajo">
+          <Panel title="Cómo vienen los próximos días">
             <div className="grid gap-6">
               <ChartFigure
                 title={rainHeadline(chartData.map((day) => ({ fecha: day.fecha, prob: day.lluvia })))}
@@ -321,14 +320,13 @@ export default function Forecast15() {
                 </tbody>
               </table>
             </div>
-            <p className="mt-3 text-xs leading-5 text-muted">
-              Cómo leerlo: «70 % de lluvia» significa que, en promedio entre los modelos, 70 de cada 100 pronósticos dan lluvia ese día.
-              {' '}Ubicación: {data.ubicacion.nombre} a {data.ubicacion.altitud_usada_m?.toLocaleString('es-PE') ?? '—'} m s. n. m.
-              {' '}{data.nota}
-            </p>
+            <details className="mt-3 text-xs leading-5 text-muted">
+              <summary className="cursor-pointer font-semibold text-secondary">Cómo se calcula</summary>
+              <p className="mt-1">{data.nota}</p>
+            </details>
           </Panel>
 
-          {climate && <ClimatologyPanel data={climate} placeName={titleCase(data.ubicacion.nombre)} />}
+          <p className="text-xs text-secondary">Cómo suele ser el año en {titleCase(data.ubicacion.nombre)} (inicio de lluvias, meses con helada): <Link to={`/siembra?id=${data.ubicacion.id}`} className="font-semibold text-primary hover:underline">Siembra y temporada</Link>.</p>
         </div>
       )}
     </div>

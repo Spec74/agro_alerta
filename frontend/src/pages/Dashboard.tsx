@@ -1,3 +1,4 @@
+import { titleCase } from '../lib/text'
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -197,7 +198,6 @@ export default function Dashboard() {
   const pageHeader = (
     <div className="dashboard-page-header">
       <PageHeader
-        eyebrow="Datos y métodos"
         title="Estado y precisión"
         description="Estado de las estaciones, control de calidad de las observaciones y precisión verificada de los modelos de helada."
         source={Array.from(new Set(datasets.flatMap((dataset) => Object.keys(dataset.fuentes_por_estacion ?? {}))))
@@ -305,11 +305,11 @@ export default function Dashboard() {
       variable: 'watch' as const,
     },
     {
-      label: 'ROC-AUC modelo +24h',
-      value: precisionAuc === null ? '—' : `${(precisionAuc * 100).toFixed(1)} %`,
+      label: 'ROC-AUC heladas +24 h',
+      value: precisionAuc === null ? '—' : precisionAuc.toFixed(3),
       detail: precisionAuc === null
         ? 'Métrica no registrada en el modelo'
-        : `${modelMetrics?.modelo_heladas.modelo_version ?? 'Modelo de heladas'} · validación out-of-time`,
+        : `${modelMetrics?.modelo_heladas.modelo_version ?? 'Modelo de heladas'} · validado con años no usados al entrenar`,
       icon: ShieldCheck,
       variable: 'wind' as const,
     },
@@ -415,7 +415,7 @@ export default function Dashboard() {
                     <p className="truncate text-sm font-semibold text-content">{al.estacion_nombre}</p>
                     <p className="mt-0.5 flex items-center gap-1 text-xs text-muted">
                       <MapPin aria-hidden="true" className="h-3 w-3 shrink-0" />
-                      <span className="min-w-0 break-words leading-4">{al.distrito} · {al.provincia}</span>
+                      <span className="min-w-0 break-words leading-4">{titleCase(al.distrito)} · {titleCase(al.provincia)}</span>
                     </p>
                     <p className="mt-0.5 text-xs text-secondary">
                       Tmin estimada: {al.tmin_pronosticada_24h_c} °C
@@ -437,10 +437,9 @@ export default function Dashboard() {
           <Panel
             title={
               <DashboardPanelHeading icon={Activity} tone="models">
-                Estado de modelos y canalizaciones
+                Estado del sistema
               </DashboardPanelHeading>
             }
-            subtitle="Ingesta de datos y desempeño del modelo"
             className="data-panel data-panel-activity"
           >
             <ol className="space-y-2.5">

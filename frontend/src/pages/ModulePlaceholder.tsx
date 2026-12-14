@@ -1,3 +1,4 @@
+import { titleCase } from '../lib/text'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -459,7 +460,6 @@ function AgricultureWorkspace() {
                     <CropIconBadge crop={cropKey} />
                     <div className="min-w-0">
                       <h3>{crop.name}</h3>
-                      <p>{crop.family}</p>
                     </div>
                   </div>
                   <div className="crop-priority-threshold">
@@ -642,7 +642,6 @@ function ReportsWorkspace() {
     <div className="grid gap-5 xl:grid-cols-12">
       <Panel
         title="Boletín agroclimático"
-        subtitle="Imprime el boletín o descarga la serie diaria validada de la estación elegida"
         className="xl:col-span-12"
         action={
           <div className="report-toolbar">
@@ -729,7 +728,7 @@ function ReportsWorkspace() {
                     <div key={al.estacion_nombre} className="report-alert-row">
                       <span className="report-alert-station">
                         <MapPinned aria-hidden="true" />
-                        {al.estacion_nombre} ({al.provincia})
+                        {al.estacion_nombre} ({titleCase(al.provincia)})
                       </span>
                       <span className="report-alert-data">
                         <span>Tmin <strong>{al.tmin_pronosticada_24h_c} °C</strong></span>
@@ -767,7 +766,7 @@ export default function ModulePlaceholder({ title }: { title: string }) {
   if (!module) {
     return (
       <div className="space-y-6">
-        <PageHeader eyebrow="Módulo" title={title} description="Esta sección todavía no tiene una vista configurada." />
+        <PageHeader title={title} description="Esta sección todavía no tiene una vista configurada." />
         <EmptyState icon={ClipboardList} title="Vista no configurada" description="No se encontró una configuración para este módulo." />
       </div>
     )
@@ -782,17 +781,10 @@ export default function ModulePlaceholder({ title }: { title: string }) {
   return (
     <div className={`module-page module-page-${module.tone} space-y-6`}>
       <PageHeader
-        eyebrow={module.section}
         title={module.heading}
         description={module.description}
         icon={module.icon}
-        source={title === 'Gestión agrícola'
-          ? 'Dirección Regional Agraria de Ayacucho'
-          : title === 'Gestión de datasets'
-            ? 'Fuentes y conteos por estación en la tabla'
-            : title === 'Reportes'
-              ? 'Procedencia meteorológica indicada por estación'
-              : 'Estaciones SENAMHI, modelo Hybrid-MOS y DRA Ayacucho'}
+        source={title === 'Gestión agrícola' ? 'Dirección Regional Agraria de Ayacucho' : undefined}
       />
       {content}
     </div>

@@ -14,10 +14,6 @@ export default function Welcome() {
     <div className="welcome-page">
       <section className="welcome-hero" aria-labelledby="welcome-title">
         <div className="welcome-copy">
-          <span className="welcome-eyebrow">
-            <Leaf aria-hidden="true" className="h-3.5 w-3.5" />
-            AgroAlerta · Ayacucho, Perú
-          </span>
           <h1 id="welcome-title">El clima cambia. <span>Tu campo puede anticiparse.</span></h1>
           <p>
             Pronóstico de helada y lluvia para cada distrito de Ayacucho, alertas por correo para tus
@@ -29,7 +25,7 @@ export default function Welcome() {
           </Link>
         </div>
 
-        <div className="welcome-illustration" aria-label="Clima, prevención y agricultura">
+        <div className="welcome-illustration" aria-hidden="true">
           <div className="welcome-sun-orbit" aria-hidden="true" />
           <span className="welcome-illustration-icon welcome-icon-sun"><CloudSun aria-hidden="true" /></span>
           <span className="welcome-illustration-icon welcome-icon-leaf"><Leaf aria-hidden="true" /></span>

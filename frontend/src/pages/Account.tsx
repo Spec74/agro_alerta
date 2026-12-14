@@ -102,7 +102,7 @@ export default function Account() {
   if (waitToken) {
     return (
       <div className="mx-auto max-w-xl space-y-5">
-        <PageHeader eyebrow="Cuenta" title="Confirma tu correo" icon={MailCheck} description="Un paso más para activar tus alertas." />
+        <PageHeader title="Confirma tu correo" icon={MailCheck} description="Un paso más para activar tus alertas." />
         <Panel title="Revisa tu correo">
           <div className="space-y-3 text-sm text-content" role="status" aria-live="polite">
             <p>Te enviamos un enlace a <strong>{waitEmail}</strong>. Ábrelo en este equipo o en tu celular.</p>
@@ -126,7 +126,6 @@ export default function Account() {
   return (
     <div className="mx-auto max-w-xl space-y-5">
       <PageHeader
-        eyebrow="Cuenta"
         title={mode === 'registro' ? 'Crear cuenta' : mode === 'recuperar' ? 'Recuperar contraseña' : 'Ingresar'}
         description="Registra la ubicación de tus parcelas y recibe alertas de helada y de falta de lluvia para cada cultivo."
         icon={mode === 'registro' ? UserPlus : LogIn}

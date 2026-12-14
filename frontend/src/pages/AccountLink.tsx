@@ -57,7 +57,7 @@ export default function AccountLink({ mode }: { mode: Mode }) {
 
   return (
     <div className="mx-auto max-w-xl space-y-5">
-      <PageHeader eyebrow="Cuenta" title={TITLES[mode]} icon={mode === 'baja' ? MailX : ShieldCheck} description="AgroAlerta Ayacucho" />
+      <PageHeader title={TITLES[mode]} icon={mode === 'baja' ? MailX : ShieldCheck} description="AgroAlerta Ayacucho" />
       <Panel title={TITLES[mode]}>
         {!token && <p role="alert" className="text-sm text-danger">Falta el código del enlace. Ábrelo desde el correo.</p>}
         {token && mode === 'restablecer' && state !== 'ok' && (

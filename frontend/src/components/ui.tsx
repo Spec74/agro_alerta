@@ -2,7 +2,6 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react'
 import { Clock3, Download, type LucideIcon } from 'lucide-react'
 
 type PageHeaderProps = {
-  eyebrow?: string
   title: string
   description?: string
   icon?: LucideIcon
@@ -11,7 +10,7 @@ type PageHeaderProps = {
   source?: string
 }
 
-export function PageHeader({ eyebrow, title, description, icon: Icon, action, updatedAt, source }: PageHeaderProps) {
+export function PageHeader({ title, description, icon: Icon, action, updatedAt, source }: PageHeaderProps) {
   return (
     <div className="page-header flex flex-wrap items-end justify-between gap-4">
       <div className="page-header-copy flex min-w-0 items-start gap-3">
@@ -21,8 +20,7 @@ export function PageHeader({ eyebrow, title, description, icon: Icon, action, up
           </span>
         )}
         <div className="min-w-0">
-          {eyebrow && <p className="page-header-eyebrow">{eyebrow}</p>}
-          <h1 className="mt-1 font-display text-page font-semibold text-content">{title}</h1>
+          <h1 className="font-display text-page font-semibold text-content">{title}</h1>
           {description && <p className="mt-1.5 max-w-3xl text-xs leading-5 text-muted">{description}</p>}
         </div>
       </div>

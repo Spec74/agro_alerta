@@ -322,10 +322,10 @@ export interface DatasetSummary {
 
 export function formatObservationSource(source: string): string {
   const labels: Record<string, string> = {
-    SENAMHI_REAL: 'SENAMHI · observado',
-    SENAMHI_HISTORICO: 'SENAMHI · histórico',
-    OPEN_METEO_CALIBRATED: 'Open-Meteo · calibrado (QM)',
-    OPEN_METEO_FALLBACK: 'Open-Meteo · respaldo',
+    SENAMHI_REAL: 'SENAMHI (observado)',
+    SENAMHI_HISTORICO: 'SENAMHI (histórico)',
+    OPEN_METEO_CALIBRATED: 'Open-Meteo corregido con SENAMHI',
+    OPEN_METEO_FALLBACK: 'Open-Meteo (sin corregir)',
   }
   return labels[source] ?? source
 }

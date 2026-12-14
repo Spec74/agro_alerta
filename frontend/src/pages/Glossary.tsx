@@ -33,6 +33,7 @@ const GROUPS: Array<{ title: string; terms: Term[] }> = [
     terms: [
       { term: 'SENAMHI', meaning: 'Servicio Nacional de Meteorología e Hidrología del Perú; sus estaciones son la medición de referencia.', where: 'Todo el sistema' },
       { term: 'Completitud', meaning: 'Porcentaje de días con dato válido en una serie; con datos horarios, un día cuenta si tiene al menos 18 horas válidas (OMM-N.º 488).', where: 'Fuentes y calidad' },
+      { term: 'Corrección por cuantiles (QM)', meaning: 'Ajusta un modelo para que sus valores tengan la misma distribución que lo medido por SENAMHI; así se corrige Open-Meteo donde falta dato oficial.', where: 'Fuentes y calidad' },
       { term: 'Control de calidad', meaning: 'Pruebas de rango, consistencia (mínima ≤ máxima) y saltos bruscos antes de usar un dato.', where: 'Fuentes y calidad' },
       { term: 'CHIRPS', meaning: 'Lluvia diaria estimada por satélite y estaciones (UCSB/USGS), a 5 km, desde 1981; da la lluvia típica de cada distrito.', where: 'Siembra, Mi campo' },
       { term: 'ERA5', meaning: 'Reanálisis de Copernicus/ECMWF: el clima pasado reconstruido hora por hora en una malla global; se usa para calibrar la climatología.', where: 'Siembra y temporada' },
@@ -45,7 +46,7 @@ const GROUPS: Array<{ title: string; terms: Term[] }> = [
     title: 'Cultivo y riesgo',
     terms: [
       { term: 'Grados-día', meaning: 'Suma diaria de la temperatura media por encima de la temperatura base del cultivo; indica en qué etapa está.', where: 'Mi campo (detalle)' },
-      { term: 'Umbral de daño', meaning: 'Mínima desde la que el cultivo se resiente o muere en su etapa actual (Tabla 4 de cultivos).', where: 'Mi campo, Mis parcelas' },
+      { term: 'Umbral de daño', meaning: 'Mínima desde la que el cultivo se resiente o muere en su etapa actual (tabla de umbrales por cultivo y etapa, en Cultivos y pérdidas).', where: 'Mi campo, Mis parcelas' },
       { term: 'Helada seca (negra) y con escarcha (blanca)', meaning: 'Con aire seco no se forma escarcha y el frío llega directo a la planta; suele ser la más dañina.', where: 'Mi campo (detalle)' },
       { term: 'Niveles de riesgo', meaning: 'Bajo, moderado, alto y crítico, con colores verde, amarillo, naranja y rojo (ISO 22324) y gravedad CAP 1.2.', where: 'Todo el sistema' },
       { term: 'CAP 1.2', meaning: 'Formato estándar (OASIS) para intercambiar avisos con otras instituciones y sistemas de alerta.', where: 'Boletín e informes' },
@@ -57,7 +58,6 @@ export default function Glossary() {
   return (
     <div className="space-y-5">
       <PageHeader
-        eyebrow="Datos y métodos"
         title="Glosario"
         description="Qué significa cada término técnico que usa la sección de Datos y métodos."
         icon={BookOpen}

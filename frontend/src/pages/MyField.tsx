@@ -23,10 +23,6 @@ const dayFormat = new Intl.DateTimeFormat('es-PE', { weekday: 'long', day: 'nume
 const shortDay = new Intl.DateTimeFormat('es-PE', { weekday: 'short', day: 'numeric', timeZone: 'UTC' })
 const formatDay = (iso: string) => dayFormat.format(new Date(`${iso}T12:00:00Z`))
 const formatShort = (iso: string) => shortDay.format(new Date(`${iso}T12:00:00Z`))
-const sentence = (text: string) => {
-  const lower = text.toLowerCase().replace(/(\d+) d\b/g, '$1 días')
-  return lower.charAt(0).toUpperCase() + lower.slice(1)
-}
 const rank = (level: string) => RISK_SCALE[level as RiskLevel]?.rank ?? 0
 
 interface Selection {
@@ -155,7 +151,7 @@ export default function MyField() {
   const rainSentence = weekRain && weekRain.mm_p50 !== null
     ? `Lluvia esperada esta semana: ${weekRain.mm_p50} mm${normal !== null ? ` (lo normal son ${normal} mm: ${weekRain.mm_p50 < normal * 0.75 ? 'menos de lo normal' : weekRain.mm_p50 > normal * 1.25 ? 'más de lo normal' : 'lo normal'})` : ''}.`
     : null
-  const actions = (prediction?.recomendaciones.acciones ?? []).filter((a) => a.amenaza !== 'CONDICIONES ESTABLES')
+  const actions = (prediction?.recomendaciones.acciones ?? []).filter((a) => a.amenaza !== 'Sin helada ni falta de lluvia')
 
   const chooseLocation = (value: string) => {
     if (value.startsWith('parcela:')) setSelection({ ...selection, tipo: 'parcela', id: value.slice(8) })
@@ -164,9 +160,9 @@ export default function MyField() {
 
   return (
     <div className="space-y-5">
-      <PageHeader eyebrow="Inicio" title="Mi campo" icon={Sprout}
-        description="Qué tiempo viene para tu chacra y qué hacer, en una sola página."
-        source="Ensamble de 5 modelos calibrado con SENAMHI · modelo local de heladas · Tabla 4 de cultivos" />
+      <PageHeader title="Mi campo" icon={Sprout}
+        description="Qué tiempo viene para tu chacra y qué hacer."
+        source="5 modelos de pronóstico corregidos con SENAMHI · umbrales de daño por cultivo" />
 
       <Panel title="¿Dónde está tu chacra?">
         <div className="grid gap-3 md:grid-cols-3">
@@ -227,7 +223,7 @@ export default function MyField() {
           <ul className="space-y-2">
             {actions.map((action) => (
               <li key={action.amenaza + action.recomendacion} className="rounded-control border border-border bg-app p-3 text-sm text-content">
-                <span className="block text-xs font-bold text-secondary">{sentence(action.amenaza)}</span>
+                <span className="block text-xs font-bold text-secondary">{action.amenaza}</span>
                 {action.recomendacion}
               </li>
             ))}

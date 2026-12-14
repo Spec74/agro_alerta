@@ -1,3 +1,4 @@
+import { titleCase } from '../lib/text'
 import { useStations } from '../lib/useStations'
 import { useCallback, useEffect, useState } from 'react'
 import {
@@ -180,7 +181,6 @@ export default function Climate() {
     return (
       <div className="space-y-6">
         <PageHeader
-          eyebrow="Datos y métodos"
           title="Series por estación"
           icon={CloudRain}
           description="Observaciones diarias e indicadores de la estación seleccionada."
@@ -211,7 +211,7 @@ export default function Climate() {
 
   const indicators = [
     {
-      label: 'Tmin Mínima del Periodo',
+      label: 'Mínima del periodo',
       value: resumen_periodo.tmin_minima_c !== null ? `${resumen_periodo.tmin_minima_c} °C` : '—',
       detail: `Tmax máxima: ${resumen_periodo.tmax_maxima_c ?? '—'} °C`,
       icon: Thermometer,
@@ -273,10 +273,9 @@ export default function Climate() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow={`Estación ${estacion.estacion_id} · ${estacion.provincia}`}
         title={`Series por estación — ${estacion.nombre}`}
         icon={CloudRain}
-        description={`Ubicación: ${estacion.distrito}, ${estacion.provincia} (${estacion.altitud} m s. n. m.)`}
+        description={`${titleCase(estacion.distrito)}, ${titleCase(estacion.provincia)} · ${estacion.altitud} m s. n. m. · código ${estacion.estacion_id}`}
         updatedAt={serie_diaria.at(-1)?.fecha ?? 'Fecha no disponible'}
         source={sources.find((dataset) => dataset.estacion_id === estacion.estacion_id)
           ? Object.keys(sources.find((dataset) => dataset.estacion_id === estacion.estacion_id)?.fuentes_por_estacion ?? {})

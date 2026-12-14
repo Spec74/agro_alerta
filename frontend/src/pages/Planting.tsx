@@ -94,7 +94,7 @@ export default function Planting() {
   const grouped = useMemo(() => {
     const groups = new Map<string, ForecastLocation[]>()
     for (const item of locations) {
-      const key = item.tipo === 'ESTACION' ? 'Estaciones SENAMHI' : `Provincia ${item.provincia || '—'}`
+      const key = item.tipo === 'ESTACION' ? 'Estaciones SENAMHI' : `Provincia ${titleCase(item.provincia) || '—'}`
       groups.set(key, [...(groups.get(key) ?? []), item])
     }
     return [...groups.entries()]
@@ -112,21 +112,20 @@ export default function Planting() {
   return (
     <div className="space-y-5">
       <PageHeader
-        eyebrow="Planificación"
         title="Siembra y temporada"
-        description="Cuándo sembrar según la lluvia típica del distrito, la fase de El Niño y el riesgo de helada en la etapa sensible del cultivo."
+        description="La mejor fecha de siembra según la lluvia típica, El Niño y el riesgo de helada en la etapa sensible del cultivo."
         icon={Sprout}
-        source="CHIRPS 1991-2025 · NOAA CPC (ONI) · SENAMHI · Tabla 4 de cultivos"
+        source="CHIRPS 1991-2025 · NOAA CPC (ONI) · SENAMHI · umbrales de daño por cultivo"
       />
 
-      <Panel title="Chacra" subtitle="Elige el distrito, el cultivo y la parte del terreno donde está tu chacra">
+      <Panel title="Chacra">
         <div className="flex flex-wrap items-end gap-4">
           <label className="flex min-w-64 flex-1 flex-col gap-1 text-xs font-semibold text-secondary">
             Distrito o estación
             <select value={locationId} onChange={(event) => setLocationId(event.target.value)} className="predictive-select rounded-control border border-border bg-app px-3 py-2 text-sm text-content">
               {grouped.map(([group, items]) => (
                 <optgroup key={group} label={group}>
-                  {items.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}
+                  {items.map((item) => <option key={item.id} value={item.id}>{item.tipo === 'ESTACION' ? item.nombre : titleCase(item.nombre)}</option>)}
                 </optgroup>
               ))}
             </select>
@@ -305,7 +304,7 @@ export default function Planting() {
 
         <Panel
           title={history ? `Cómo fue la lluvia en los ${history.anios} años ${history.fase_nombre} desde 1991` : 'Lluvia de la temporada según la fase de El Niño'}
-          subtitle="Porcentaje de años en que cada mes fue seco, normal o lluvioso para este distrito (en un año cualquiera, 1 de cada 3)"
+          subtitle="% de años en que cada mes fue seco, normal o lluvioso (en un año cualquiera, 1 de cada 3)"
         >
           {history ? (
             <ul className="space-y-1.5" aria-label="Meses de la temporada">
@@ -341,7 +340,7 @@ export default function Planting() {
       {outlook?.modelo && (
         <Panel
           title="Pronóstico para los próximos meses"
-          subtitle={`Probabilidad de que cada mes sea seco, normal o lluvioso (modelo europeo ECMWF, emitido el ${outlook.modelo.inicio}). Solo se resaltan los meses en que acertó más que el azar en este distrito`}
+          subtitle={`Probabilidad de que cada mes sea seco, normal o lluvioso (modelo europeo ECMWF, ${outlook.modelo.inicio}). Los meses atenuados no acertaron más que el azar en este distrito: para ellos, guíate por los años con la misma fase de El Niño.`}
         >
           <ul className="space-y-1.5" aria-label="Probabilidad por mes según el modelo">
             {outlook.modelo.meses.map((row) => (
@@ -355,14 +354,11 @@ export default function Planting() {
                 <span className="text-secondary tabular-nums">
                   {row.util
                     ? <>seco {row.prob_seco_pct} % · lluvioso {row.prob_lluvioso_pct} % <span className="text-muted">(acertó {row.aciertos_pct} %)</span></>
-                    : <>sin acierto comprobado aquí{row.aciertos_pct !== null ? ` (${row.aciertos_pct} %)` : ''}</>}
+                    : <>sin acierto comprobado aquí</>}
                 </span>
               </li>
             ))}
           </ul>
-          <p className="mt-3 text-xs leading-5 text-secondary">
-            Solo se resaltan los meses en que el modelo acertó más que el azar en este distrito ({outlook.modelo.criterio_util}). Los demás se muestran atenuados: para esos meses guíate por los años con la misma fase de El Niño.
-          </p>
         </Panel>
       )}
 

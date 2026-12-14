@@ -13,7 +13,7 @@ from app.services.ml_engine import ml_engine
 from app.services.risk_scale import scale_description
 from app.services.senamhi_csv import parse_senamhi_csv
 from app.services.ensemble_forecast import fetch_district_ensemble
-from app.services import climatology
+from app.services import climatology, planting_advisor, seasonal_outlook
 from app.services.weather_ingestion import (
     get_senamhi_diagnostics,
     get_sync_status,
@@ -351,6 +351,31 @@ def get_forecast_15_days(
         **forecast,
     }
 
+
+
+@router.get("/perspectiva-estacional")
+def get_seasonal_outlook(id: str = Query(..., pattern=r"^\d{6}$")):
+    """Cómo suele ser la lluvia de la temporada en años con la fase ENSO actual (ONI de NOAA)."""
+    try:
+        return seasonal_outlook.seasonal_outlook(id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/asesor-siembra")
+def get_planting_advice(
+    id: str = Query(..., pattern=r"^\d{6}$"),
+    cultivo: str = Query(..., min_length=3, max_length=40),
+    altitud_m: Optional[float] = Query(None, ge=1000, le=5000, description="Altitud de la chacra; por defecto la mediana del distrito"),
+):
+    """Riesgo de cada fecha de siembra (agua y helada en la etapa sensible) para un distrito y cultivo."""
+    oni = seasonal_outlook.current_oni()
+    try:
+        advice = planting_advisor.planting_advice(id, cultivo, oni["fase"] if oni else None, altitud_m=altitud_m)
+    except ValueError as exc:
+        status = 422 if "Cultivo" in str(exc) else 404
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
+    return {**advice, "enso": oni}
 
 
 @router.get("/climatologia")

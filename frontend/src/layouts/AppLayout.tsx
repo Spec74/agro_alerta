@@ -40,6 +40,7 @@ const navigation = [
     links: [
       { to: '/dashboard', label: 'Resumen', icon: LayoutDashboard },
       { to: '/pronostico', label: 'Pronóstico 15 días', icon: CloudRain },
+      { to: '/siembra', label: 'Siembra y temporada', icon: Sprout },
       { to: '/clima', label: 'Clima', icon: ThermometerSun },
       { to: '/mapa', label: 'Mapa vivo', icon: Map },
       { to: '/alertas', label: 'Alertas', icon: AlertTriangle },

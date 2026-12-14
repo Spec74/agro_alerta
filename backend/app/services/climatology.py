@@ -44,3 +44,8 @@ def monthly_calibration(location_id: str) -> Dict[int, Dict[str, Any]]:
     if not location:
         return {}
     return {int(month["mes"]): month.get("calibracion") or {} for month in location.get("mensual", [])}
+
+
+def station(station_id: str) -> Optional[Dict[str, Any]]:
+    """Metadatos de una estación SENAMHI de referencia (nombre, altitud, temperatura media típica diaria)."""
+    return (_load().get("estaciones") or {}).get(str(station_id).zfill(6))

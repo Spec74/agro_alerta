@@ -367,6 +367,14 @@ export const intelligenceApi = {
     api
       .get<Forecast15DaysResponse>("/pronostico/15dias", { params: { id, escenario }, timeout: 45000 })
       .then((r) => r.data),
+  getSeasonalOutlook: (id: string) =>
+    api.get<SeasonalOutlookResponse>("/perspectiva-estacional", { params: { id } }).then((r) => r.data),
+  getPlantingAdvice: (id: string, cultivo: string, altitudM?: number | null) =>
+    api
+      .get<PlantingAdviceResponse>("/asesor-siembra", {
+        params: { id, cultivo, ...(altitudM ? { altitud_m: Math.round(altitudM) } : {}) },
+      })
+      .then((r) => r.data),
   getClimatology: (id: string) =>
     api.get<ClimatologyResponse>("/climatologia", { params: { id } }).then((r) => r.data),
   /** Vista previa (no guarda) de un CSV exportado del portal de estaciones de SENAMHI. */
@@ -497,4 +505,69 @@ export interface ClimatologyResponse {
     /** Las heladas son de la estación SENAMHI de referencia, no del distrito (no se extrapolan). */
     referencia?: { id: string; nombre: string; altitud_m: number; es_propia: boolean; altitud_ubicacion_m: number };
   };
+}
+
+export type EnsoPhase = "nino" | "nina" | "neutro";
+
+export interface EnsoStatus {
+  temporada: string;
+  anio: number;
+  anomalia_c: number;
+  fase: EnsoPhase;
+  fase_nombre: string;
+  ultimos: Array<{ temporada: string; anio: number; anomalia_c: number }>;
+  fuente: string;
+}
+
+export interface EnsoRainHistory {
+  fase: EnsoPhase;
+  fase_nombre: string;
+  anios: number;
+  mensual: Array<{ mes: number; anios: number; seco_pct: number; normal_pct: number; lluvioso_pct: number }>;
+}
+
+export interface SeasonalOutlookResponse {
+  id: string;
+  enso: EnsoStatus | null;
+  historico: EnsoRainHistory | null;
+  todas_las_fases: Record<EnsoPhase, EnsoRainHistory | null>;
+  terciles: string;
+  fuente: string;
+}
+
+export interface PlantingDate {
+  fecha_siembra: string;
+  pasada: boolean;
+  lluvias_establecidas_pct: number;
+  seco_10d_pct: number;
+  lluvia_30d_mm_p50: number;
+  anios: number;
+  riesgo_agua: string;
+  etapa_sensible: string;
+  etapa_sensible_inicio: string | null;
+  etapa_sensible_fin: string | null;
+  madurez: string | null;
+  alcanza_madurez: boolean;
+  helada_etapa_sensible_pct: number | null;
+  riesgo_helada: string | null;
+  riesgo: string;
+  color: string;
+}
+
+export interface PlantingAdviceResponse {
+  id: string;
+  cultivo: string;
+  cultivo_clave: string;
+  t_base_c: number;
+  altitud_m: number;
+  altitud_mediana_distrito_m: number;
+  diferencia_altitud_estacion_m: number;
+  estacion_referencia: { id: string; nombre: string | null; altitud_m: number };
+  temporada: string;
+  base_agua: EnsoPhase | "todos";
+  fase_enso: EnsoPhase | null;
+  fechas: PlantingDate[];
+  mejor_ventana: { nivel: string | null; desde: string | null; hasta: string | null; fechas: string[] };
+  metodo: string;
+  enso: EnsoStatus | null;
 }

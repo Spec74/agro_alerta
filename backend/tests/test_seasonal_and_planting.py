@@ -1,0 +1,62 @@
+"""Fase 3 (perspectiva por fase ENSO) y fase 4 (asesor de siembra)."""
+from datetime import date
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.services import climatology, planting_advisor, seasonal_outlook
+
+ONI_TEXT = """ SEAS  YR   TOTAL   ANOM
+  JAS 2026  29.12   2.16
+  ASO 2026  29.28   2.51
+  SON 2026  29.44   2.73
+"""
+NINO = seasonal_outlook.parse_oni(ONI_TEXT)
+
+
+def test_parse_oni_classifies_phase():
+    assert NINO["temporada"] == "SON" and NINO["anio"] == 2026
+    assert NINO["anomalia_c"] == 2.73 and NINO["fase"] == "nino"
+    assert seasonal_outlook.enso_phase(-0.7) == "nina"
+    assert seasonal_outlook.enso_phase(0.2) == "neutro"
+
+
+def test_seasonal_outlook_uses_current_phase(monkeypatch):
+    climatology._data = None
+    monkeypatch.setattr(seasonal_outlook, "current_oni", lambda: NINO)
+    body = TestClient(app).get("/api/v1/perspectiva-estacional", params={"id": "050101"}).json()
+    assert body["enso"]["fase"] == "nino"
+    hist = body["historico"]
+    assert hist["fase"] == "nino" and hist["anios"] >= 4
+    for month in hist["mensual"]:
+        assert month["seco_pct"] + month["normal_pct"] + month["lluvioso_pct"] in (99, 100, 101)
+    assert TestClient(app).get("/api/v1/perspectiva-estacional", params={"id": "059999"}).status_code == 404
+
+
+def test_planting_advice_endpoint(monkeypatch):
+    climatology._data = None
+    monkeypatch.setattr(seasonal_outlook, "current_oni", lambda: NINO)
+    client = TestClient(app)
+    body = client.get("/api/v1/asesor-siembra", params={"id": "050101", "cultivo": "papa"}).json()
+    assert body["cultivo_clave"] == "papa" and body["base_agua"] == "nino"
+    assert len(body["fechas"]) == 30
+    assert body["mejor_ventana"]["nivel"] in ("BAJO", "MODERADO", "ALTO", "CRITICO")
+    assert client.get("/api/v1/asesor-siembra", params={"id": "050101", "cultivo": "cebolla"}).status_code == 422
+
+
+def test_higher_field_matures_later_and_can_fail():
+    climatology._data = None
+    low = planting_advisor.planting_advice("050601", "papa", "nino", date(2026, 9, 1), altitud_m=3430)
+    high = planting_advisor.planting_advice("050601", "papa", "nino", date(2026, 9, 1), altitud_m=4140)
+    first_low, first_high = low["fechas"][0], high["fechas"][0]
+    assert first_low["alcanza_madurez"] is True
+    assert first_high["alcanza_madurez"] is False and first_high["riesgo"] == "CRITICO"
+
+
+def test_dry_sowing_is_riskier_than_after_onset():
+    climatology._data = None
+    advice = planting_advisor.planting_advice("000666", "quinua", None, date(2026, 8, 15))
+    by_date = {r["fecha_siembra"][5:]: r for r in advice["fechas"]}
+    assert by_date["09-01"]["seco_10d_pct"] > by_date["12-01"]["seco_10d_pct"]
+    assert by_date["09-01"]["riesgo_agua"] in ("ALTO", "CRITICO")
+    assert advice["base_agua"] == "todos"

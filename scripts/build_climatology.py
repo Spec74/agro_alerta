@@ -10,6 +10,12 @@ Fuentes abiertas de referencia internacional:
 * Calibración del pronóstico: ERA5 (ECMWF) 2011-2020 vía Open-Meteo en las 5 estaciones SENAMHI,
   frente a la frecuencia de días con lluvia observada y a CHIRPS; cada distrito usa la zona de
   su estación más cercana.
+* ENSO: índice ONI (NOAA CPC). Cada temporada (set-ago) se clasifica por el ONI de NDJ y se
+  calcula, por distrito, cómo fue la lluvia mensual y la siembra en años Niño, Niña y neutros.
+* Siembra: para cada pentada de siembra (1 set - 31 ene) y cada año, si las lluvias ya estaban
+  establecidas y si hubo 10 días secos en los 30 siguientes.
+* Temperatura media diaria típica de cada estación SENAMHI (Tmax y Tmin observadas) para estimar
+  la fenología por grados-día en el asesor de siembra.
 
 Salida: backend/app/data/climatologia_ayacucho.json.
 Ejecutar desde la raíz del repositorio (necesita geopandas, solo offline):
@@ -37,6 +43,7 @@ OUT = DATA_DIR / "climatologia_ayacucho.json"
 
 CLIMATESERV = "https://climateserv.servirglobal.net/api"
 POWER_URL = "https://power.larc.nasa.gov/api/temporal/daily/point"
+ONI_URL = "https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt"
 ERA5_URL = "https://archive-api.open-meteo.com/v1/archive"
 
 RAIN_YEARS = range(1991, 2026)
@@ -52,6 +59,8 @@ ONSET_WINDOW_PENTADS = 6    # se revisan los 30 días siguientes al disparo
 ONSET_DRY_SPELL = 2         # falso inicio = 2 pentadas secas seguidas (10 días) en esa ventana
 QM_LEVELS = np.linspace(1, 99, 99)
 FROST_C = 0.0
+ENSO_THRESHOLD = 0.5
+MIN_ENSO_YEARS = 4
 WORKERS = 3
 
 
@@ -326,6 +335,130 @@ def _frost_season(days: list[date], tmin: np.ndarray) -> dict:
 
 
 
+def _oni() -> pd.DataFrame:
+    """ONI (NOAA CPC): temporada de 3 meses, año y anomalía. Caché local."""
+    path = CACHE / "oni.ascii.txt"
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(_get(ONI_URL).text, encoding="utf-8")
+    rows = [line.split() for line in path.read_text(encoding="utf-8").splitlines()[1:] if line.strip()]
+    return pd.DataFrame([(r[0], int(r[1]), float(r[3])) for r in rows], columns=["seas", "yr", "anom"])
+
+
+def _enso_by_season(oni: pd.DataFrame) -> dict[int, dict]:
+    """Temporada y (set y - ago y+1) -> fase ENSO según el ONI de NDJ (nov y - ene y+1)."""
+    out = {}
+    for y in RAIN_YEARS:
+        row = oni[(oni.seas == "NDJ") & (oni.yr == y)]
+        if row.empty:
+            continue
+        anom = float(row.anom.iloc[0])
+        fase = "nino" if anom >= ENSO_THRESHOLD else "nina" if anom <= -ENSO_THRESHOLD else "neutro"
+        out[y] = {"oni_ndj": anom, "fase": fase}
+    return out
+
+
+def _onset_index_by_season(series: np.ndarray, seasons_map, index) -> dict[int, int | None]:
+    """Índice de pentada del inicio agronómico por temporada (None si no hubo inicio)."""
+    out = {}
+    for y, candidates in seasons_map.items():
+        out[y] = None
+        for p in candidates:
+            i = index[p]
+            if i + 1 + ONSET_WINDOW_PENTADS >= len(series):
+                break
+            wet = series[i] + series[i + 1]
+            if not np.isfinite(wet) or wet < ONSET_WET_MM:
+                continue
+            after = series[i + 2:i + 2 + ONSET_WINDOW_PENTADS]
+            dry = after < ONSET_DRY_MM
+            if np.all(np.isfinite(after)) and not any(
+                dry[k:k + ONSET_DRY_SPELL].all() for k in range(len(dry) - ONSET_DRY_SPELL + 1)
+            ):
+                out[y] = i
+                break
+    return out
+
+
+def _sowing_stats(series: np.ndarray, seasons_map, index, onset_idx, enso) -> list[dict]:
+    """Por pentada de siembra: % de años con lluvias ya establecidas y con 10 días secos después."""
+    first = next(iter(seasons_map.values()))
+    rows = []
+    for pos, (_, m, k) in enumerate(first):
+        per_year = {}
+        for y, candidates in seasons_map.items():
+            i = index[candidates[pos]]
+            window = series[i:i + ONSET_WINDOW_PENTADS]
+            if window.size < ONSET_WINDOW_PENTADS or not np.all(np.isfinite(window)):
+                continue
+            dry = window < ONSET_DRY_MM
+            spell = any(dry[j:j + ONSET_DRY_SPELL].all() for j in range(len(dry) - ONSET_DRY_SPELL + 1))
+            established = onset_idx.get(y) is not None and onset_idx[y] <= i
+            per_year[y] = (established, spell, float(np.sum(window)))
+
+        def summary(years: list[int]) -> dict | None:
+            vals = [per_year[y] for y in years if y in per_year]
+            if len(vals) < MIN_ENSO_YEARS:
+                return None
+            return {
+                "anios": len(vals),
+                "lluvias_establecidas_pct": round(100.0 * np.mean([v[0] for v in vals]), 0),
+                "seco_10d_pct": round(100.0 * np.mean([v[1] for v in vals]), 0),
+                "lluvia_30d_mm_p50": round(float(np.median([v[2] for v in vals])), 0),
+            }
+
+        rows.append({
+            "fecha": f"{m:02d}-{1 + 5 * (k - 1):02d}",
+            "todos": summary(list(per_year)),
+            **{fase: summary([y for y, e in enso.items() if e["fase"] == fase]) for fase in ("nino", "nina", "neutro")},
+        })
+    return rows
+
+
+def _enso_monthly(series: np.ndarray, ym_all: dict, enso: dict, terciles: dict[int, tuple[float, float]]) -> dict:
+    """% de años con mes seco (< p33) / lluvioso (> p67) por fase ENSO, meses de la temporada."""
+    out = {}
+    for fase in ("nino", "nina", "neutro"):
+        months = []
+        for m in (9, 10, 11, 12, 1, 2, 3, 4):
+            totals = []
+            for y, e in enso.items():
+                if e["fase"] != fase:
+                    continue
+                yy = y if m >= 9 else y + 1
+                idx = ym_all.get((yy, m))
+                if idx is None:
+                    continue
+                vals = series[idx]
+                if np.all(np.isfinite(vals)):
+                    totals.append(float(np.sum(vals)))
+            if len(totals) < MIN_ENSO_YEARS:
+                continue
+            lo, hi = terciles[m]
+            totals = np.array(totals)
+            months.append({
+                "mes": m,
+                "anios": int(totals.size),
+                "seco_pct": round(100.0 * float((totals < lo).mean()), 0),
+                "normal_pct": round(100.0 * float(((totals >= lo) & (totals <= hi)).mean()), 0),
+                "lluvioso_pct": round(100.0 * float((totals > hi).mean()), 0),
+            })
+        out[fase] = {"anios": sum(1 for e in enso.values() if e["fase"] == fase), "mensual": months}
+    return out
+
+
+def _station_tmean_doy(obs: pd.DataFrame) -> dict[str, list[float]]:
+    """Temperatura media diaria típica (día del año 1-365, media móvil de 31 días) por estación."""
+    out = {}
+    valid = obs[(obs["origen"] == "observado")].dropna(subset=["tmin_c", "tmax_c"])
+    for sid, g in valid.groupby("estacion_id"):
+        doy = g.fecha.dt.day_of_year.clip(upper=365)
+        mean = ((g.tmin_c + g.tmax_c) / 2.0).groupby(doy).mean().reindex(range(1, 366)).interpolate(limit_direction="both")
+        smooth = pd.concat([mean.iloc[-15:], mean, mean.iloc[:15]]).rolling(31, center=True).mean().iloc[15:-15]
+        out[sid] = [round(float(v), 1) for v in smooth.to_numpy()]
+    return out
+
+
 def main() -> None:
     locs = _locations()
     ids = [loc["id"] for loc in locs]
@@ -355,6 +488,11 @@ def main() -> None:
     seasons_map = _season_candidates(pentads)
     ym_index = {(y, m): [pentad_index[(y, m, k)] for k in range(1, 7)] for y in NORMAL_YEARS for m in range(1, 13)}
     col = {loc_id: j for j, loc_id in enumerate(ids)}
+    ym_all = {(y, m): [pentad_index[(y, m, k)] for k in range(1, 7)] for y in RAIN_YEARS for m in range(1, 13)}
+    enso = _enso_by_season(_oni())
+    print(f"[OK] ONI: {sum(e['fase'] == 'nino' for e in enso.values())} temporadas Niño, "
+          f"{sum(e['fase'] == 'nina' for e in enso.values())} Niña")
+    tmean_doy = _station_tmean_doy(obs)
 
     # Calibración por zona (estación SENAMHI): umbral de día con lluvia y factor de cantidad.
     zone_calibration: dict[tuple[str, int], dict] = {}
@@ -445,9 +583,22 @@ def main() -> None:
                 "tmin_media_c": ref["mensual"][m]["tmin_media_c"],
                 "calibracion": zone_calibration[(nearest, m)],
             })
+        terciles = {}
+        for m in range(1, 13):
+            totals = [float(np.nansum(series[ym_index[(y, m)]])) for y in NORMAL_YEARS]
+            terciles[m] = (float(np.percentile(totals, 100 / 3)), float(np.percentile(totals, 200 / 3)))
+            mensual[m - 1]["lluvia_mm_p33"] = round(terciles[m][0], 1)
+            mensual[m - 1]["lluvia_mm_p67"] = round(terciles[m][1], 1)
+        onset_idx = _onset_index_by_season(series, seasons_map, pentad_index)
         result[loc["id"]] = {
+            "lat": round(loc["lat"], 4),
+            "lon": round(loc["lon"], 4),
+            "altitud_m": int(round(loc["alt"])),
+            "estacion_referencia": nearest,
             "mensual": mensual,
             "inicio_lluvias": _onset_stats(pentads, series, seasons_map, pentad_index),
+            "enso_lluvia": _enso_monthly(series, ym_all, enso, terciles),
+            "siembra": _sowing_stats(series, seasons_map, pentad_index, onset_idx, enso),
             "heladas": {
                 **ref["temporada"],
                 "referencia": {
@@ -464,8 +615,14 @@ def main() -> None:
             "lluvia": "CHIRPS v2 diario (UCSB CHC) vía ClimateSERV (NASA SERVIR), promedio del polígono distrital; normal 1991-2020",
             "heladas": "Estación SENAMHI de referencia: NASA POWER (MERRA-2) Tmin diaria 1991-2020 corregida por mapeo de cuantiles mensual con la Tmin observada en la propia estación. No se extrapola a cada distrito: la corrección no se transfiere entre estaciones (error de 1.5 a 6.7 °C en validación dejando una fuera)",
             "calibracion": "ERA5 (ECMWF) 2011-2020 en las 5 estaciones SENAMHI frente a la frecuencia observada y a CHIRPS",
+            "enso": "Índice ONI (NOAA CPC); temporada set-ago clasificada por el ONI de nov-ene (±0.5 °C)",
+            "fenologia": "Temperatura media diaria típica observada en la estación SENAMHI de referencia",
         },
         "correccion_tmin": qm_info,
+        "enso_temporadas": {str(y): e for y, e in enso.items()},
+        "estaciones": {
+            sid: {**station_frost[sid]["estacion"], "tmedia_dia_c": tmean_doy.get(sid)} for sid in station_frost
+        },
         "ubicaciones": result,
     }, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"[LISTO] {OUT} ({len(result)} ubicaciones)")

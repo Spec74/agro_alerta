@@ -71,6 +71,12 @@ export interface AccountUser {
   sms_disponible: boolean;
 }
 
+export interface SessionResponse {
+  token: string;
+  expira_en_horas: number;
+  usuario: AccountUser;
+}
+
 export interface AccountsStatus {
   registro_disponible: boolean;
   correo_disponible: boolean;
@@ -149,12 +155,15 @@ export const accountsApi = {
     telefono: string | null;
     acepta_terminos: boolean;
     acepta_alertas: boolean;
-  }) => api.post<{ mensaje: string }>("/cuenta/registro", body).then((r) => r.data),
-  login: (email: string, password: string) =>
+  }) => api.post<{ mensaje: string; espera: string }>("/cuenta/registro", body).then((r) => r.data),
+  waitForVerification: (token: string) =>
     api
-      .post<{ token: string; expira_en_horas: number; usuario: AccountUser }>("/cuenta/ingresar", { email, password })
+      .get<{ verificado: boolean } & Partial<SessionResponse>>("/cuenta/espera", { params: { token } })
       .then((r) => r.data),
-  verify: (token: string) => api.post<{ mensaje: string }>("/cuenta/verificar", { token }).then((r) => r.data),
+  login: (email: string, password: string) =>
+    api.post<SessionResponse>("/cuenta/ingresar", { email, password }).then((r) => r.data),
+  verify: (token: string) =>
+    api.post<{ mensaje: string } & SessionResponse>("/cuenta/verificar", { token }).then((r) => r.data),
   resendVerification: (email: string) =>
     api.post<{ mensaje: string }>("/cuenta/reenviar-verificacion", { email }).then((r) => r.data),
   requestReset: (email: string) => api.post<{ mensaje: string }>("/cuenta/recuperar", { email }).then((r) => r.data),

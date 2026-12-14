@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useAuth } from '../lib/auth'
 import { CheckCircle2, Loader2, MailX, ShieldCheck } from 'lucide-react'
 import { PageHeader, Panel } from '../components/ui'
 import { accountsApi, apiErrorMessage } from '../services/accountsApi'
@@ -20,15 +21,27 @@ export default function AccountLink({ mode }: { mode: Mode }) {
   const [message, setMessage] = useState('')
   const [password, setPassword] = useState('')
   const started = useRef(false)
+  const { startSession } = useAuth()
+  const navigate = useNavigate()
 
   useEffect(() => {
     if (mode === 'restablecer' || started.current) return
     started.current = true
-    const action = mode === 'verificar' ? accountsApi.verify(token) : accountsApi.unsubscribe(token)
-    action
+    if (mode === 'verificar') {
+      accountsApi.verify(token)
+        .then((result) => {
+          startSession(result)
+          setMessage('Correo confirmado. Ya ingresaste; te llevamos a tus parcelas…')
+          setState('ok')
+          window.setTimeout(() => navigate('/mis-parcelas', { replace: true }), 1500)
+        })
+        .catch((cause) => { setMessage(apiErrorMessage(cause, 'El enlace no es válido.')); setState('error') })
+      return
+    }
+    accountsApi.unsubscribe(token)
       .then((result) => { setMessage(result.mensaje); setState('ok') })
       .catch((cause) => { setMessage(apiErrorMessage(cause, 'El enlace no es válido.')); setState('error') })
-  }, [mode, token])
+  }, [mode, token, startSession, navigate])
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -67,8 +80,8 @@ export default function AccountLink({ mode }: { mode: Mode }) {
         )}
         {state === 'error' && <p role="alert" className="mt-3 text-sm text-danger">{message}</p>}
         {(state === 'ok' || state === 'error') && (
-          <Link to={mode === 'baja' ? '/mis-parcelas' : '/cuenta'} className="mt-4 inline-block text-sm font-semibold text-primary hover:underline">
-            {mode === 'baja' ? 'Ir a mis parcelas' : 'Ir a ingresar'}
+          <Link to={mode === 'restablecer' && state === 'ok' ? '/cuenta' : '/mis-parcelas'} className="mt-4 inline-block text-sm font-semibold text-primary hover:underline">
+            {mode === 'restablecer' && state === 'ok' ? 'Ir a ingresar' : 'Ir a mis parcelas'}
           </Link>
         )}
       </Panel>

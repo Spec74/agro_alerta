@@ -1,10 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { accountsApi, clearSession, readSession, saveSession, type AccountUser } from '../services/accountsApi'
+import { accountsApi, clearSession, readSession, saveSession, type AccountUser, type SessionResponse } from '../services/accountsApi'
 
 interface AuthState {
   user: AccountUser | null
   loading: boolean
   login: (email: string, password: string) => Promise<void>
+  startSession: (session: SessionResponse) => void
   logout: () => void
   setUser: (user: AccountUser) => void
 }
@@ -23,18 +24,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .finally(() => setLoading(false))
   }, [])
 
-  const login = useCallback(async (email: string, password: string) => {
-    const result = await accountsApi.login(email, password)
-    saveSession(result.token, result.expira_en_horas)
-    setUser(result.usuario)
+  const startSession = useCallback((session: SessionResponse) => {
+    saveSession(session.token, session.expira_en_horas)
+    setUser(session.usuario)
+    setLoading(false)
   }, [])
+
+  const login = useCallback(async (email: string, password: string) => {
+    startSession(await accountsApi.login(email, password))
+  }, [startSession])
 
   const logout = useCallback(() => {
     clearSession()
     setUser(null)
   }, [])
 
-  const value = useMemo(() => ({ user, loading, login, logout, setUser }), [user, loading, login, logout])
+  const value = useMemo(() => ({ user, loading, login, startSession, logout, setUser }), [user, loading, login, startSession, logout])
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 

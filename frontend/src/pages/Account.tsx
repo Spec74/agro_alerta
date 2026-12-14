@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Loader2, LogIn, UserPlus } from 'lucide-react'
+import { Loader2, LogIn, MailCheck, UserPlus } from 'lucide-react'
 import { PageHeader, Panel } from '../components/ui'
 import { useAuth } from '../lib/auth'
 import { accountsApi, apiErrorMessage, type AccountsStatus } from '../services/accountsApi'
@@ -11,7 +11,7 @@ const inputClass = 'w-full rounded-control border border-border bg-app px-3 py-2
 const labelClass = 'flex flex-col gap-1 text-xs font-semibold text-secondary'
 
 export default function Account() {
-  const { user, login } = useAuth()
+  const { user, login, startSession } = useAuth()
   const navigate = useNavigate()
   const [mode, setMode] = useState<Mode>('ingresar')
   const [status, setStatus] = useState<AccountsStatus | null>(null)
@@ -19,6 +19,8 @@ export default function Account() {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [needsVerification, setNeedsVerification] = useState(false)
+  const [waitToken, setWaitToken] = useState<string | null>(null)
+  const [waitEmail, setWaitEmail] = useState('')
   const [form, setForm] = useState({ email: '', password: '', nombre: '', telefono: '', terminos: false, alertas: true })
 
   useEffect(() => {
@@ -28,6 +30,28 @@ export default function Account() {
   useEffect(() => {
     if (user) navigate('/mis-parcelas', { replace: true })
   }, [user, navigate])
+
+  // Tras registrarse, esta pestaña espera a que el correo se confirme en cualquier dispositivo.
+  useEffect(() => {
+    if (!waitToken) return
+    let active = true
+    const deadline = Date.now() + 60 * 60 * 1000
+    const check = async () => {
+      if (!active || Date.now() > deadline) return
+      try {
+        const result = await accountsApi.waitForVerification(waitToken)
+        if (active && result.verificado && result.token && result.usuario && result.expira_en_horas) {
+          startSession({ token: result.token, usuario: result.usuario, expira_en_horas: result.expira_en_horas })
+        }
+      } catch {
+        // sin conexión momentánea: se reintenta en el siguiente ciclo
+      }
+    }
+    const timer = window.setInterval(check, 4000)
+    const onVisible = () => { if (document.visibilityState === 'visible') void check() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => { active = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible) }
+  }, [waitToken, startSession])
 
   const update = (key: keyof typeof form) => (value: string | boolean) => setForm((prev) => ({ ...prev, [key]: value }))
   const switchMode = (next: Mode) => { setMode(next); setError(null); setNotice(null); setNeedsVerification(false) }
@@ -49,8 +73,8 @@ export default function Account() {
           acepta_terminos: form.terminos,
           acepta_alertas: form.alertas,
         })
-        setNotice(`${result.mensaje} Abre el enlace del correo y luego ingresa.`)
-        setMode('ingresar')
+        setWaitEmail(form.email)
+        setWaitToken(result.espera)
       } else {
         setNotice((await accountsApi.requestReset(form.email)).mensaje)
       }
@@ -65,7 +89,7 @@ export default function Account() {
 
   const resend = async () => {
     try {
-      setNotice((await accountsApi.resendVerification(form.email)).mensaje)
+      setNotice((await accountsApi.resendVerification(waitEmail || form.email)).mensaje)
       setError(null)
       setNeedsVerification(false)
     } catch (cause) {
@@ -74,6 +98,30 @@ export default function Account() {
   }
 
   const unavailable = status !== null && !status.registro_disponible
+
+  if (waitToken) {
+    return (
+      <div className="mx-auto max-w-xl space-y-5">
+        <PageHeader eyebrow="Cuenta" title="Confirma tu correo" icon={MailCheck} description="Un paso más para activar tus alertas." />
+        <Panel title="Revisa tu correo">
+          <div className="space-y-3 text-sm text-content" role="status" aria-live="polite">
+            <p>Te enviamos un enlace a <strong>{waitEmail}</strong>. Ábrelo en este equipo o en tu celular.</p>
+            <p className="flex items-center gap-2 text-secondary">
+              <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+              Esperando la confirmación: esta página continuará sola.
+            </p>
+            <p className="text-xs text-muted">Si no lo ves en unos minutos, revisa la carpeta de spam o promociones.</p>
+          </div>
+          <div className="mt-4 flex flex-wrap gap-3 text-xs">
+            <button type="button" onClick={resend} className="font-semibold text-primary hover:underline">Reenviar el correo</button>
+            <button type="button" onClick={() => { setWaitToken(null); switchMode('ingresar') }} className="font-semibold text-secondary hover:underline">Ya confirmé, ingresar con mi contraseña</button>
+          </div>
+          {notice && <p role="status" className="mt-3 text-xs text-success">{notice}</p>}
+          {error && <p role="alert" className="mt-3 text-xs text-danger">{error}</p>}
+        </Panel>
+      </div>
+    )
+  }
 
   return (
     <div className="mx-auto max-w-xl space-y-5">

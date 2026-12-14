@@ -245,6 +245,11 @@ def _public_parcel(row: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _session_payload(user: Dict[str, Any]) -> Dict[str, Any]:
+    token = issue_session_token(settings.auth_secret, user["id"], password_version(user["password_hash"]), settings.auth_token_hours)
+    return {"token": token, "expira_en_horas": settings.auth_token_hours, "usuario": _public_user(user)}
+
+
 def _issue_link(conn, user_id: str, purpose: str, hours: int) -> str:
     token, token_hash = new_link_token()
     conn.execute(db.link_tokens.insert().values(
@@ -334,7 +339,12 @@ def register(body: RegisterIn, request: Request):
         if existing:
             if existing["email_verificado_en"] is None:
                 _send_link_email(dict(existing), "verificar", _issue_link(conn, existing["id"], "verificar", 48))
-            return {"mensaje": "Te enviamos un correo para confirmar tu cuenta."}
+                wait = _issue_link(conn, existing["id"], "espera", 1)
+            else:
+                # Cuenta ya verificada: mismo tipo de respuesta, con un código que nunca se resuelve
+                # (no revela que el correo existe).
+                wait = new_link_token()[0]
+            return {"mensaje": "Te enviamos un correo para confirmar tu cuenta.", "espera": wait}
         user_id = str(uuid.uuid4())
         user = {
             "id": user_id,
@@ -354,7 +364,8 @@ def register(body: RegisterIn, request: Request):
         }
         conn.execute(db.users.insert().values(**user))
         _send_link_email(user, "verificar", _issue_link(conn, user_id, "verificar", 48))
-    return {"mensaje": "Te enviamos un correo para confirmar tu cuenta."}
+        wait = _issue_link(conn, user_id, "espera", 1)
+    return {"mensaje": "Te enviamos un correo para confirmar tu cuenta.", "espera": wait}
 
 
 @router.post("/cuenta/verificar")
@@ -365,7 +376,29 @@ def verify_email(body: TokenIn):
         if not user_id:
             raise HTTPException(status_code=400, detail="El enlace no es válido o ya venció. Pide uno nuevo al ingresar.")
         conn.execute(update(db.users).where(db.users.c.id == user_id).values(email_verificado_en=now_lima(), actualizado_en=now_lima()))
-    return {"mensaje": "Correo confirmado. Ya puedes ingresar."}
+        user = conn.execute(select(db.users).where(db.users.c.id == user_id)).mappings().first()
+    # El enlace llegó al correo del titular: se inicia la sesión en el navegador donde se abrió.
+    return {"mensaje": "Correo confirmado.", **_session_payload(dict(user))}
+
+
+@router.get("/cuenta/espera")
+def wait_for_verification(request: Request, token: str = Query(..., min_length=20, max_length=200)):
+    """La pestaña de registro pregunta si el correo ya se confirmó (en cualquier dispositivo).
+
+    Al confirmarse devuelve una sesión una sola vez; el código vence en 1 hora.
+    """
+    _require_db()
+    _require_auth_secret()
+    _rate_limit(f"espera-ip:{_client_ip(request)}", 400, 3600)
+    with db.get_engine().begin() as conn:
+        row = conn.execute(select(db.link_tokens).where(db.link_tokens.c.hash == sha256_hex(token))).mappings().first()
+        if not row or row["proposito"] != "espera" or row["usado_en"] is not None or row["expira_en"] < now_lima():
+            return {"verificado": False}
+        user = conn.execute(select(db.users).where(db.users.c.id == row["usuario_id"])).mappings().first()
+        if not user or user["email_verificado_en"] is None or not user["activo"]:
+            return {"verificado": False}
+        conn.execute(update(db.link_tokens).where(db.link_tokens.c.hash == row["hash"]).values(usado_en=now_lima()))
+    return {"verificado": True, **_session_payload(dict(user))}
 
 
 @router.post("/cuenta/reenviar-verificacion", status_code=202)
@@ -394,8 +427,7 @@ def login(body: LoginIn, request: Request):
         raise HTTPException(status_code=401, detail="Correo o contraseña incorrectos.")
     if user["email_verificado_en"] is None:
         raise HTTPException(status_code=403, detail="Confirma tu correo antes de ingresar. Revisa tu bandeja de entrada.")
-    token = issue_session_token(settings.auth_secret, user["id"], password_version(user["password_hash"]), settings.auth_token_hours)
-    return {"token": token, "expira_en_horas": settings.auth_token_hours, "usuario": _public_user(dict(user))}
+    return _session_payload(dict(user))
 
 
 @router.post("/cuenta/recuperar", status_code=202)

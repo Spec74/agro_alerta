@@ -198,3 +198,27 @@ def test_email_template_is_simulated_without_brevo(monkeypatch):
     result = notifications.send_email("a@b.pe", "A", "Asunto", "<p>x</p>", "x")
     assert result["estado"] == "simulado"
     assert np.isfinite(1.0)
+
+
+def test_registration_tab_logs_in_after_confirmation_elsewhere(client):
+    r = client.post("/api/v1/cuenta/registro", json={
+        "email": "otro.dispositivo@example.com", "password": PASSWORD, "nombre": "Ana Cconislla",
+        "acepta_terminos": True, "acepta_alertas": True,
+    })
+    wait = r.json()["espera"]
+    assert client.get("/api/v1/cuenta/espera", params={"token": wait}).json() == {"verificado": False}
+    # El enlace se abre en otro dispositivo: ese navegador queda con sesión.
+    verified = client.post("/api/v1/cuenta/verificar", json={"token": _token_from(client.outbox[-1], "/verificar")}).json()
+    assert verified["usuario"]["email_verificado"] is True
+    assert client.get("/api/v1/cuenta/yo", headers={"Authorization": f"Bearer {verified['token']}"}).status_code == 200
+    # La pestaña de registro recibe su sesión una sola vez.
+    first = client.get("/api/v1/cuenta/espera", params={"token": wait}).json()
+    assert first["verificado"] is True and first["token"]
+    assert client.get("/api/v1/cuenta/espera", params={"token": wait}).json() == {"verificado": False}
+    # Un correo ya verificado no revela su existencia: el código nunca se resuelve.
+    again = client.post("/api/v1/cuenta/registro", json={
+        "email": "otro.dispositivo@example.com", "password": PASSWORD, "nombre": "X Y",
+        "acepta_terminos": True, "acepta_alertas": True,
+    }).json()
+    assert again["mensaje"] == r.json()["mensaje"]
+    assert client.get("/api/v1/cuenta/espera", params={"token": again["espera"]}).json() == {"verificado": False}

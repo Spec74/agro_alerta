@@ -25,6 +25,7 @@ from app.services.agro_physics import (
     compute_wet_bulb_temperature,
     evaluate_phenological_risk,
 )
+from app.services import climatology
 from app.services.open_meteo_forecast import fetch_open_meteo_conditions
 from app.services.risk_scale import (
     ESTRES_HIDRICO_A_NIVEL,
@@ -202,18 +203,6 @@ def _current_campaign_label(today: Optional[date] = None) -> str:
     today = today or datetime.now().date()
     start = today.year if today.month >= 9 else today.year - 1
     return f"Campaña {start}-{start + 1} · Sep-Abr"
-
-
-def _fenological_stage_for_month(month: int) -> str:
-    if month in (8, 9, 10):
-        return "Preparación y Siembra"
-    if month in (11, 12):
-        return "Emergencia y Desarrollo Vegetativo"
-    if month in (1, 2, 3):
-        return "Floración y Tuberización (Crítica)"
-    if month in (4, 5, 6):
-        return "Maduración y Cosecha"
-    return "Período entre campañas"
 
 
 def _radiative_frost_risk(
@@ -715,7 +704,7 @@ class AgroIntelligenceEngine:
             station_nwp = nwp_all.get(str(estacion_id).zfill(6), {})
 
         out: Dict[str, Any] = {}
-        obs_tmin = _safe_float(raw_last["tmin_c"], 4.0)
+        obs_tmin = _safe_float(raw_last["tmin_c"], None)
         altitud = _safe_float(X_last["altitud"].iloc[0], 3000.0) if "altitud" in X_last.columns else 3000.0
 
         for key_in, key_out in [("h1", "+1d"), ("h2", "+2d"), ("h3", "+3d")]:
@@ -770,9 +759,10 @@ class AgroIntelligenceEngine:
                 )
 
             X_aligned = X_h.reindex(columns=feat_cols, fill_value=np.nan if is_hybrid else 0.0)
-            fallback_tmin = obs_tmin if obs_tmin is not None else 4.0
-
-            tmin_est = _safe_float(reg.predict(X_aligned)[0], fallback_tmin) if reg is not None else fallback_tmin
+            # Sin regresor o sin predicción válida solo se acepta la última observación real.
+            tmin_est = _safe_float(reg.predict(X_aligned)[0], obs_tmin) if reg is not None else obs_tmin
+            if tmin_est is None:
+                raise RuntimeError(f"El modelo de heladas no produjo una Tmin válida para {estacion_id}")
 
             q10 = _safe_float(h_obj.get("q10_residual"), None)
             q90 = _safe_float(h_obj.get("q90_residual"), None)
@@ -782,7 +772,9 @@ class AgroIntelligenceEngine:
             if clf is not None:
                 proba_arr = clf.predict_proba(X_aligned)[0]
                 raw_prob = proba_arr[1] if len(proba_arr) > 1 else proba_arr[0]
-                prob = _safe_float(raw_prob, 0.05)
+                prob = _safe_float(raw_prob, None)
+                if prob is None and is_hybrid:
+                    prob = self._conformal_frost_prob(tmin_est, h_obj.get("residuals_cal"), q10, q90, threshold_c=0.0)
             elif is_hybrid:
                 prob = self._conformal_frost_prob(
                     tmin_est,
@@ -792,7 +784,9 @@ class AgroIntelligenceEngine:
                     threshold_c=0.0,
                 )
             else:
-                prob = 0.05
+                prob = None
+            if prob is None:
+                raise RuntimeError(f"El modelo de heladas no produjo una probabilidad para {estacion_id}")
 
             prob_pct = round(prob * 100.0, 1)
             nivel = frost_risk_level(prob_pct, tmin_est)
@@ -818,7 +812,7 @@ class AgroIntelligenceEngine:
         )
         observaciones_con_temperatura = observaciones_con_temperatura.dropna(subset=["fecha"])
         fecha_max_dt = observaciones_con_temperatura["fecha"].max()
-        fecha_max = fecha_max_dt.strftime("%Y-%m-%d") if pd.notna(fecha_max_dt) else "2026-01-01"
+        fecha_max = fecha_max_dt.strftime("%Y-%m-%d") if pd.notna(fecha_max_dt) else None
 
         ultimos_14 = (
             observaciones_con_temperatura.groupby("fecha", as_index=False)
@@ -1620,7 +1614,7 @@ class AgroIntelligenceEngine:
                         altitude_m=district_altitude,
                         observations=station_histories.get(station_id, pd.DataFrame()),
                         cultivo=cultivo,
-                        fecha_siembra=fecha_siembra,
+                        fecha_siembra=fecha_siembra or climatology.typical_sowing_date(centroid.get("ubigeo")),
                         tpi_2500_m=district_topography.get("tpi_2500_m"),
                         cad_index=district_topography.get("cad_index"),
                         tpi_ref_m=station_topography.get("tpi_2500_m"),
@@ -1700,7 +1694,7 @@ class AgroIntelligenceEngine:
                             altitude_m=profile_altitude,
                             observations=station_histories.get(station_id, pd.DataFrame()),
                             cultivo=cultivo,
-                            fecha_siembra=fecha_siembra,
+                            fecha_siembra=fecha_siembra or climatology.typical_sowing_date(centroid.get("ubigeo")),
                             tpi_2500_m=profile["tpi"],
                             cad_index=profile["cad"],
                             tpi_ref_m=station_topography.get("tpi_2500_m"),
@@ -1932,9 +1926,6 @@ class AgroIntelligenceEngine:
                     "cap_severidad": severity,
                     "cap_urgencia": urgency,
                     "cap_certeza": certainty,
-                    "etapa_fenologica_actual": _fenological_stage_for_month(
-                        datetime.now().month
-                    ),
                     "alerta_fogasa_sac": loss_percent >= 15.0
                     or severity in ("Severe", "Extreme"),
                     "cultivos_vulnerables": vulnerable_crops,
@@ -2075,13 +2066,26 @@ class AgroIntelligenceEngine:
             catalog[name] = entry
         return catalog
 
+    def _district_ubigeo(self, distrito: str, provincia: Optional[str]) -> Optional[str]:
+        """UBIGEO del distrito (catálogo de pronóstico) a partir del nombre normalizado."""
+        def fold(text: Any) -> str:
+            return unicodedata.normalize("NFKD", str(text)).encode("ascii", "ignore").decode("ascii").strip().upper()
+
+        target = fold(distrito)
+        candidates = [
+            loc for loc in self.get_forecast_locations()
+            if loc.get("tipo") == "DISTRITO" and fold(loc.get("nombre", "")) == target
+        ]
+        if provincia and len(candidates) > 1:
+            candidates = [c for c in candidates if str(c.get("provincia", "")).strip().upper() == provincia.strip().upper()] or candidates
+        return candidates[0]["id"] if candidates else None
+
     def predecir_integral(
         self,
         distrito: str,
         provincia: Optional[str] = None,
         cultivo: str = "PAPA",
-        tmin_simulada: Optional[float] = None,
-        hr_simulada: Optional[float] = None,
+        fecha_siembra: Optional[date] = None,
     ) -> Dict[str, Any]:
         dist_clean = distrito.strip().upper()
         match = self.riesgo_distrital[self.riesgo_distrital["distrito_norm"] == dist_clean]
@@ -2111,9 +2115,9 @@ class AgroIntelligenceEngine:
             .sort_values("fecha")
         )
         fecha_max = obs_estacion["fecha"].max()
-        fecha_base = fecha_max.strftime("%Y-%m-%d") if pd.notna(fecha_max) else "2026-01-01"
+        fecha_base = fecha_max.strftime("%Y-%m-%d") if pd.notna(fecha_max) else None
 
-        pronostico = self._predict_horizons(eid, tmin_simulada, hr_simulada)
+        pronostico = self._predict_horizons(eid)
         prob_campana = _safe_float(d_row.get("prob_riesgo_campana"), None)
         prob_camp_pct = round(prob_campana * 100.0, 1) if prob_campana is not None else None
         nivel_camp = campaign_risk_level(prob_camp_pct) if prob_camp_pct is not None else None
@@ -2131,18 +2135,19 @@ class AgroIntelligenceEngine:
         p24 = pronostico["+1d"]["probabilidad_helada_pct"]
         tmin24 = pronostico["+1d"]["tmin_estimada_c"]
         tmin_abs = _safe_round(obs_estacion["tmin_c"].tail(180).min(), 1, 0.0)
+        # Humedad: última observación válida de la estación (sin valores por defecto).
         hr_ref = (
-            float(hr_simulada)
-            if hr_simulada is not None
-            else (
-                _safe_float(obs_estacion["hr_pct"].dropna().iloc[-1], 60.0)
-                if "hr_pct" in obs_estacion.columns and obs_estacion["hr_pct"].notna().any()
-                else 60.0
-            )
+            _safe_float(obs_estacion["hr_pct"].dropna().iloc[-1], None)
+            if "hr_pct" in obs_estacion.columns and obs_estacion["hr_pct"].notna().any()
+            else None
         )
-        alt_ref = _safe_float(est.get("altitud"), 3000.0) or 3000.0
-        tw_24 = float(compute_wet_bulb_temperature(tmin24, hr_ref, alt_ref))
-        tipo_helada_24 = classify_frost_type(tmin24, tw_24, hr_ref)
+        alt_ref = _safe_float(est.get("altitud"), None)
+        tw_24 = (
+            float(compute_wet_bulb_temperature(tmin24, hr_ref, alt_ref))
+            if hr_ref is not None and alt_ref is not None and tmin24 is not None
+            else None
+        )
+        tipo_helada_24 = classify_frost_type(tmin24, tw_24, hr_ref) if tw_24 is not None else None
 
         crop_map = {
             "PAPA": "papa",
@@ -2153,12 +2158,19 @@ class AgroIntelligenceEngine:
             "HABA": "haba",
         }
         gdd_key = crop_map.get(cultivo_key)
+        district_id = self._district_ubigeo(dist_clean, provincia)
+        if fecha_siembra is not None:
+            sowing_date, sowing_origin = fecha_siembra, "declarada"
+        else:
+            sowing_date = climatology.typical_sowing_date(district_id)
+            sowing_origin = "inicio_lluvias_tipico" if sowing_date else None
         fenologia_gdd = None
-        if gdd_key is not None and not obs_estacion.empty:
+        if gdd_key is not None and not obs_estacion.empty and tw_24 is not None:
             try:
                 fenologia_gdd = evaluate_phenological_risk(
                     obs_df=obs_estacion,
                     cultivo=gdd_key,
+                    fecha_siembra=sowing_date,
                     tmin_pronosticada=tmin24,
                     tw_pronosticada=tw_24,
                     rh_pronosticada=hr_ref,
@@ -2224,12 +2236,14 @@ class AgroIntelligenceEngine:
                 "estacion_id": eid,
                 "altitud_msnm": _safe_int(est["altitud"], 0),
                 "fecha_base": fecha_base,
-                "modo_simulacion": tmin_simulada is not None or hr_simulada is not None,
+                "ubigeo": district_id,
+                "fecha_siembra": sowing_date.isoformat() if sowing_date else None,
+                "origen_fecha_siembra": sowing_origin,
             },
             "pronostico_heladas": pronostico,
             "fisica_andina": {
-                "temp_bulbo_humedo_24h_c": round(tw_24, 2),
-                "hr_referencia_pct": round(hr_ref, 1),
+                "temp_bulbo_humedo_24h_c": round(tw_24, 2) if tw_24 is not None else None,
+                "hr_referencia_pct": round(hr_ref, 1) if hr_ref is not None else None,
                 "tipo_helada_24h": tipo_helada_24,
                 "fenologia_gdd": fenologia_gdd,
             },

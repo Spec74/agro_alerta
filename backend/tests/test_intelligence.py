@@ -435,9 +435,7 @@ def test_map_keeps_official_districts_without_dra_metrics(tmp_path, monkeypatch)
     assert district_a["riesgo_radiativo"] == "ALTO"
     assert "fondos de valle" in district_a["riesgo_radiativo_explicacion"]
     assert district_a["alerta_fogasa_sac"] is True
-    assert district_a["etapa_fenologica_actual"] == ml_engine_module._fenological_stage_for_month(
-        ml_engine_module.datetime.now().month
-    )
+    assert "etapa_fenologica_actual" not in district_a  # sin etapas fijas por mes
     assert district_a["sup_en_riesgo_ha"] == 30.0
     assert [action["ventana"] for action in district_a["protocolo_finca"]] == [
         "24-48h antes",
@@ -459,12 +457,19 @@ def test_map_keeps_official_districts_without_dra_metrics(tmp_path, monkeypatch)
     json.dumps(response, allow_nan=False)
 
 
-def test_fenological_stage_for_campaign_months() -> None:
-    assert ml_engine_module._fenological_stage_for_month(8) == "Preparación y Siembra"
-    assert ml_engine_module._fenological_stage_for_month(11) == "Emergencia y Desarrollo Vegetativo"
-    assert ml_engine_module._fenological_stage_for_month(1) == "Floración y Tuberización (Crítica)"
-    assert ml_engine_module._fenological_stage_for_month(4) == "Maduración y Cosecha"
-    assert ml_engine_module._fenological_stage_for_month(7) == "Período entre campañas"
+def test_typical_sowing_date_follows_district_rain_onset() -> None:
+    from datetime import date
+
+    from app.services import climatology
+
+    climatology._data = None
+    onset = climatology.get_location("050108")["inicio_lluvias"]["fecha_p50"]  # Quinua
+    month, day = (int(x) for x in onset.split("-"))
+    after = date(2026 if month >= 8 else 2027, month, day)
+    assert climatology.typical_sowing_date("050108", after + __import__("datetime").timedelta(days=20)) == after
+    # Antes del inicio típico de lluvias aún no hay siembra de la campaña.
+    assert climatology.typical_sowing_date("050108", date(2026, 8, 20)) is None
+    assert climatology.typical_sowing_date("999999") is None
 
 
 def test_get_map_route_returns_200(monkeypatch) -> None:

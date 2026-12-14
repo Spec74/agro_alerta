@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import {
   Activity,
   AlertTriangle,
@@ -19,7 +19,6 @@ import {
   Printer,
   RefreshCw,
   ShieldAlert,
-  SlidersHorizontal,
   Sprout,
   ThermometerSnowflake,
   Wheat,
@@ -36,6 +35,9 @@ import {
 import { isAxiosError } from 'axios'
 import { EmptyState, PageHeader, Panel, StatusBadge } from '../components/ui'
 import { SenamhiCsvImport } from '../components/SenamhiCsvImport'
+import { ScenarioPicker, scenarioLink, useScenario } from '../components/ScenarioPicker'
+import { ParcelAlertsPanel } from '../components/ParcelAlertsPanel'
+import { useStations } from '../lib/useStations'
 import {
   formatObservationSource,
   intelligenceApi,
@@ -43,6 +45,9 @@ import {
   type ModelMetricsResponse,
   type PrediccionIntegralResponse,
   type DraPeriod,
+  type ClimatologyResponse,
+  type ForecastLocation,
+  type EnsoStatus,
 } from '../services/intelligenceApi'
 import {
   RISK_LEVELS_DESC,
@@ -50,7 +55,6 @@ import {
   emptyRiskCounts,
   isRiskLevel,
   riskLabel,
-  riskSymbol,
   riskTone,
   type RiskLevel,
   type RiskTone,
@@ -65,13 +69,15 @@ const moduleInfo = {
   },
   'Modelo predictivo': {
     section: 'Análisis',
-    description: 'Pronóstico a 24, 48 y 72 horas y evaluación del riesgo de campaña.',
+    heading: 'Predicción de heladas',
+    description: 'Helada a 24, 48 y 72 horas para tu distrito y cultivo, y riesgo de la campaña.',
     icon: BarChart3,
     tone: 'predictive',
   },
   'Modelo prescriptivo': {
     section: 'Análisis',
-    description: 'Acciones recomendadas según distrito, cultivo y etapa sensible.',
+    heading: 'Recomendaciones',
+    description: 'Qué hacer según el pronóstico, el cultivo y su etapa.',
     icon: Sprout,
     tone: 'prescriptive',
   },
@@ -83,7 +89,7 @@ const moduleInfo = {
   },
   'Gestión agrícola': {
     section: 'Gestión',
-    description: 'Cultivos, pérdidas agrícolas y calendario de campaña en Ayacucho.',
+    description: 'Umbrales de helada por cultivo, pérdidas registradas por la DRA y calendario de la campaña por distrito.',
     icon: Wheat,
     tone: 'agriculture',
   },
@@ -106,12 +112,6 @@ const RISK_ICON = {
   BAJO: CheckCircle2,
 } as const
 
-const RISK_RANGE: Record<RiskLevel, string> = {
-  BAJO: 'Prob. < 25 %',
-  MODERADO: '25 – 49 % o Tmin ≤ 0 °C',
-  ALTO: '50 – 74 % o Tmin ≤ −2 °C',
-  CRITICO: '≥ 75 % o Tmin ≤ −4 °C',
-}
 
 const cropCatalog: Record<string, { name: string; family: string }> = {
   PAPA: { name: 'Papa', family: 'Tubérculo andino' },
@@ -343,7 +343,7 @@ function AlertsWorkspace() {
 
   return (
     <div className="space-y-5">
-      <Panel title="Filtros de avisos operativos" subtitle="Filtra las estaciones según el nivel de probabilidad de helada a 24 horas">
+      <Panel title="Filtrar por nivel">
         <div className="flex flex-wrap gap-2">
           {[
             { id: 'TODOS', label: `Todos (${alertas.length})` },
@@ -368,38 +368,11 @@ function AlertsWorkspace() {
       </Panel>
 
       <div className="grid gap-5 xl:grid-cols-12">
-        <Panel title="Resumen por nivel" subtitle="Distribución actual de estaciones SENAMHI" className="xl:col-span-4">
-          <div className="space-y-3">
-            {RISK_LEVELS_DESC.map((level) => ({
-              label: `${riskSymbol(level)} ${riskLabel(level)} (${RISK_RANGE[level]})`,
-              count: conteo[level],
-              icon: RISK_ICON[level],
-              tone: riskTone(level),
-            })).map(({ label, count, icon: Icon, tone }) => (
-              <div
-                key={label}
-                className={`alert-level-summary alert-level-summary-${tone} flex items-center justify-between rounded-control border border-border px-3.5 py-3 shadow-panel`}
-              >
-                <span className="flex items-center gap-2.5 text-sm font-semibold text-content">
-                  <Icon aria-hidden="true" className="h-5 w-5 shrink-0" />
-                  {label}
-                </span>
-                <span className="text-sm font-extrabold tabular-nums text-content">{count} est.</span>
-              </div>
-            ))}
-          </div>
-          <div className="mt-4 rounded-control border border-border bg-app p-3 text-xs text-secondary">
-            Para evaluar medidas de protección por cultivo y distrito, visita el módulo de{' '}
-            <Link to="/prescriptivo" className="font-semibold text-primary underline">
-              Modelo prescriptivo
-            </Link>
-            .
-          </div>
-        </Panel>
+        <ParcelAlertsPanel className="xl:col-span-4" />
 
         <Panel
-          title="Boletín de vigilancia térmica (+24h · OASIS CAP v1.2)"
-          subtitle="Ordenado por probabilidad calibrada de helada meteorológica"
+          title="Estaciones SENAMHI: helada en las próximas 24 horas"
+          subtitle="Ordenadas de mayor a menor riesgo · formato de aviso OASIS CAP 1.2"
           className="xl:col-span-8"
           action={
             <a
@@ -499,15 +472,8 @@ function AlertsWorkspace() {
  * 3. MODELO PREDICTIVO (Multi-horizonte + Gráfico + Simulador + Riesgo Campaña)
  * ========================================================================== */
 function PredictiveWorkspace() {
-  const [searchParams] = useSearchParams()
-  const districtQuery = searchParams.get('distrito')?.trim().toUpperCase() ?? ''
-  const [distritos, setDistritos] = useState<Array<{ provincia_norm: string; distrito_norm: string }>>([])
-  const [distrito, setDistrito] = useState(() => districtQuery || 'LOS MOROCHUCOS')
-  const [cultivo, setCultivo] = useState('PAPA')
-  const [usarSimulacion, setUsarSimulacion] = useState(false)
-  const [tminSim, setTminSim] = useState<number>(0.5)
-  const [hrSim, setHrSim] = useState<number>(42)
-
+  const [scenario, setScenario] = useScenario()
+  const { distrito, cultivo, siembra } = scenario
   const [pred, setPred] = useState<PrediccionIntegralResponse | null>(null)
   const [metricas, setMetricas] = useState<ModelMetricsResponse | null>(null)
   const [loading, setLoading] = useState(true)
@@ -515,16 +481,9 @@ function PredictiveWorkspace() {
   const [reload, setReload] = useState(0)
 
   useEffect(() => {
-    if (districtQuery) setDistrito(districtQuery)
-  }, [districtQuery])
-
-  useEffect(() => {
-    Promise.all([intelligenceApi.getGestionAgricola(), intelligenceApi.getMetricasModelos()]).then(([gestion, met]) => {
-      if (gestion?.catalogo_distritos) {
-        setDistritos(gestion.catalogo_distritos)
-      }
-      setMetricas(met)
-    }).catch((cause) => console.error('No se pudieron cargar el catálogo o las métricas del modelo.', cause))
+    intelligenceApi.getMetricasModelos()
+      .then(setMetricas)
+      .catch((cause) => console.error('No se pudieron cargar las métricas del modelo.', cause))
   }, [])
 
   useEffect(() => {
@@ -532,12 +491,7 @@ function PredictiveWorkspace() {
     setLoading(true)
     setError(false)
     intelligenceApi
-      .getPrediccionIntegral({
-        distrito,
-        cultivo,
-        tmin_simulada: usarSimulacion ? tminSim : undefined,
-        hr_simulada: usarSimulacion ? hrSim : undefined,
-      })
+      .getPrediccionIntegral({ distrito, cultivo, fecha_siembra: siembra })
       .then((res) => {
         if (active) setPred(res)
       })
@@ -551,7 +505,7 @@ function PredictiveWorkspace() {
     return () => {
       active = false
     }
-  }, [distrito, cultivo, usarSimulacion, tminSim, hrSim, reload])
+  }, [distrito, cultivo, siembra, reload])
 
   const chartHorizontes = pred
     ? (['+1d', '+2d', '+3d'] as const).map((h, i) => ({
@@ -560,12 +514,6 @@ function PredictiveWorkspace() {
         tmin: pred.pronostico_heladas[h].tmin_estimada_c,
       }))
     : []
-  const identicalHorizons = pred
-    ? new Set((['+1d', '+2d', '+3d'] as const).map((h) => {
-        const forecast = pred.pronostico_heladas[h]
-        return `${forecast.probabilidad_helada_pct}|${forecast.tmin_estimada_c}`
-      })).size === 1
-    : false
   const selectedPrediction =
     pred &&
     normalizeSelection(pred.ubicacion.distrito) === normalizeSelection(distrito) &&
@@ -575,70 +523,13 @@ function PredictiveWorkspace() {
 
   return (
     <div className="space-y-5">
-      <Panel
-        title="Configuración de inferencia y simulador de escenarios"
-        subtitle="Elige distrito y cultivo para ver el pronóstico de heladas"
-      >
-        <div className="predictive-settings-grid">
-          <div className="predictive-field">
-            <label htmlFor="predictive-district" className="predictive-field-label">
-              <MapPin aria-hidden="true" />
-              Distrito de análisis
-            </label>
-            <select
-              id="predictive-district"
-              value={distrito}
-              onChange={(e) => setDistrito(e.target.value)}
-              className="predictive-select"
-            >
-              {distritos.length > 0 ? (
-                distritos.map((d) => (
-                  <option key={`${d.provincia_norm}-${d.distrito_norm}`} value={d.distrito_norm}>
-                    {d.distrito_norm} ({d.provincia_norm})
-                  </option>
-                ))
-              ) : (
-                <option value="LOS MOROCHUCOS">LOS MOROCHUCOS (CANGALLO)</option>
-              )}
-            </select>
-            <p className="predictive-field-hint">Zona usada para consultar estaciones y condiciones locales.</p>
-          </div>
-
-          <div className="predictive-field">
-            <label htmlFor="predictive-crop" className="predictive-field-label">
-              <Sprout aria-hidden="true" />
-              Cultivo evaluado
-            </label>
-            <select
-              id="predictive-crop"
-              value={cultivo}
-              onChange={(e) => setCultivo(e.target.value)}
-              className="predictive-select"
-            >
-              {Object.entries(cropCatalog).map(([value, crop]) => (
-                <option key={value} value={value}>{crop.name}</option>
-              ))}
-            </select>
-            <p className="predictive-field-hint">El umbral y las fases críticas corresponden al cultivo elegido.</p>
-          </div>
-
-          <label className={`simulation-toggle ${usarSimulacion ? 'is-active' : ''}`}>
-            <span className="simulation-toggle-checkbox">
-              <input
-                type="checkbox"
-                checked={usarSimulacion}
-                onChange={(e) => setUsarSimulacion(e.target.checked)}
-                aria-label="Activar simulador térmico manual"
-              />
-              <SlidersHorizontal aria-hidden="true" />
-            </span>
-            <span className="simulation-toggle-copy">
-              <strong>Simulador térmico manual</strong>
-              <span>Prueba escenarios ajustando Tmin y humedad.</span>
-            </span>
-            <span className="simulation-toggle-state">{usarSimulacion ? 'Activo' : 'Opcional'}</span>
-          </label>
-
+      <Panel title="Distrito y cultivo">
+        <ScenarioPicker
+          scenario={scenario}
+          onChange={setScenario}
+          sowingUsed={selectedPrediction ? { fecha: selectedPrediction.ubicacion.fecha_siembra ?? null, origen: selectedPrediction.ubicacion.origen_fecha_siembra ?? null } : null}
+        />
+        <div className="mt-4">
           <CropSelectionPreview
             crop={cultivo}
             threshold={selectedPrediction?.recomendaciones.umbral_helada_c}
@@ -650,67 +541,29 @@ function PredictiveWorkspace() {
             error={error}
           />
         </div>
-
-        {usarSimulacion && (
-          <div className="scenario-simulation-controls mt-4 grid gap-4 rounded-control border border-primary/30 bg-primary-soft p-4 sm:grid-cols-2" role="note">
-            <p className="sm:col-span-2 text-xs font-semibold text-primary">Simulación: los resultados siguientes usan valores manuales y no son un pronóstico observado.</p>
-            <div>
-              <div className="flex justify-between text-xs font-semibold text-content">
-                <span>Temperatura mínima actual simulada (Tmin)</span>
-                <span className="text-primary">{tminSim.toFixed(1)} °C</span>
-              </div>
-              <input
-                type="range"
-                min={-6}
-                max={12}
-                step={0.5}
-                value={tminSim}
-                onChange={(e) => setTminSim(parseFloat(e.target.value))}
-                className="mt-2 w-full accent-primary"
-              />
-            </div>
-            <div>
-              <div className="flex justify-between text-xs font-semibold text-content">
-                <span>Humedad relativa simulada (HR)</span>
-                <span className="text-primary">{hrSim}%</span>
-              </div>
-              <input
-                type="range"
-                min={15}
-                max={100}
-                step={1}
-                value={hrSim}
-                onChange={(e) => setHrSim(parseInt(e.target.value, 10))}
-                className="mt-2 w-full accent-primary"
-              />
-            </div>
-          </div>
-        )}
+        <Link to={scenarioLink('/prescriptivo', scenario)} className="mt-3 inline-block text-xs font-semibold text-primary hover:underline">
+          Ver qué hacer en este distrito y cultivo
+        </Link>
       </Panel>
 
       {loading || !pred ? (
-        <Panel title={error ? 'No se pudo obtener el pronóstico' : 'Ejecutando modelos...'} subtitle={error ? 'No se recibieron resultados de la API.' : 'Calculando probabilidades'}>
+        <Panel title={error ? 'No se pudo obtener el pronóstico' : 'Calculando el pronóstico…'}>
           <div className="flex items-center justify-center py-10 text-secondary">
             {error ? (
               <button type="button" onClick={() => setReload((value) => value + 1)} className="min-h-10 rounded-control bg-primary px-4 py-2 text-sm font-semibold text-on-primary">Reintentar</button>
             ) : (
               <>
                 <Loader2 className="mr-2 h-5 w-5 animate-spin text-primary" />
-                Procesando variables meteorológicas...
+                Calculando…
               </>
             )}
           </div>
         </Panel>
       ) : (
         <>
-          {identicalHorizons && (
-            <p className="rounded-control border border-watch/30 bg-watch-soft px-4 py-3 text-xs leading-5 text-content" role="status">
-              La API devolvió los mismos valores para 24, 48 y 72 horas. Se muestran sin modificarlos; no hay valores diferenciados por horizonte para confirmar.
-            </p>
-          )}
           <Panel
             title={`Pronóstico de heladas a corto plazo — ${pred.ubicacion.distrito}`}
-            subtitle={`Estación de referencia: ${pred.ubicacion.estacion_referencia} (${pred.ubicacion.altitud_msnm} m s. n. m.) · Base: ${pred.ubicacion.fecha_base}`}
+            subtitle={`Estación de referencia: ${pred.ubicacion.estacion_referencia} (${pred.ubicacion.altitud_msnm} m s. n. m.)${pred.ubicacion.fecha_base ? ` · último dato ${pred.ubicacion.fecha_base}` : ''}`}
           >
             <div className="grid gap-4 lg:grid-cols-12">
               <div className="grid gap-3 md:grid-cols-3 lg:col-span-8">
@@ -741,7 +594,6 @@ function PredictiveWorkspace() {
                           )}
                         </div>
                       </div>
-                      <p className="mt-3 border-t border-border pt-2 text-[11px] text-muted">{hData.modelo}</p>
                     </div>
                   )
                 })}
@@ -769,14 +621,14 @@ function PredictiveWorkspace() {
 
           {pred.fisica_andina && (
             <Panel
-              title="Física Agrometeorológica Andina (FAO-56) y Fenología Dinámica (GDD)"
-              subtitle={`Motor ${pred.modelo_version ?? 'Hybrid-MOS-Regional-v2'} · Temperatura de bulbo húmedo ajustada por presión barométrica de altura`}
+              title="Tipo de helada y etapa del cultivo"
+              subtitle="Temperatura de bulbo húmedo (FAO-56) para mañana y grados-día acumulados desde la siembra"
             >
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="rounded-control border border-border bg-app p-3.5">
                   <p className="text-xs text-muted">Bulbo húmedo Tw (+24h)</p>
                   <p className="mt-1 text-xl font-bold tabular-nums text-primary">
-                    {pred.fisica_andina.temp_bulbo_humedo_24h_c ?? '—'} °C
+                    {pred.fisica_andina.temp_bulbo_humedo_24h_c === null || pred.fisica_andina.temp_bulbo_humedo_24h_c === undefined ? 'Sin dato' : `${pred.fisica_andina.temp_bulbo_humedo_24h_c} °C`}
                   </p>
                   <p className="mt-1 text-[11px] text-muted">
                     HR ref: {pred.fisica_andina.hr_referencia_pct ?? '—'}%
@@ -785,7 +637,7 @@ function PredictiveWorkspace() {
                 <div className="rounded-control border border-border bg-app p-3.5">
                   <p className="text-xs text-muted">Clasificación psicrométrica</p>
                   <p className="mt-1 text-lg font-bold text-content">
-                    {(pred.fisica_andina.tipo_helada_24h ?? 'SIN_HELADA').replace('_', ' ')}
+                    {pred.fisica_andina.tipo_helada_24h ? pred.fisica_andina.tipo_helada_24h.replace('_', ' ') : 'Sin dato de humedad'}
                   </p>
                   <p className="mt-1 text-[11px] text-muted">
                     {pred.fisica_andina.tipo_helada_24h === 'HELADA_NEGRA'
@@ -949,9 +801,8 @@ function PredictiveWorkspace() {
  * 4. MODELO PRESCRIPTIVO (Recomendaciones Agronómicas)
  * ========================================================================== */
 function RecommendationsWorkspace() {
-  const [distritos, setDistritos] = useState<Array<{ provincia_norm: string; distrito_norm: string }>>([])
-  const [distrito, setDistrito] = useState('CHIARA')
-  const [cultivo, setCultivo] = useState('PAPA')
+  const [scenario, setScenario] = useScenario()
+  const { distrito, cultivo, siembra } = scenario
   const [pred, setPred] = useState<PrediccionIntegralResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
@@ -961,17 +812,11 @@ function RecommendationsWorkspace() {
   const [periodError, setPeriodError] = useState(false)
 
   useEffect(() => {
-    intelligenceApi.getGestionAgricola().then((gestion) => {
-      if (gestion?.catalogo_distritos) setDistritos(gestion.catalogo_distritos)
-    }).catch((cause) => console.error('No se pudo cargar el catálogo de distritos.', cause))
-  }, [])
-
-  useEffect(() => {
     let active = true
     setLoading(true)
     setError(false)
     intelligenceApi
-      .getPrediccionIntegral({ distrito, cultivo })
+      .getPrediccionIntegral({ distrito, cultivo, fecha_siembra: siembra })
       .then((res) => {
         if (active) setPred(res)
       })
@@ -985,7 +830,7 @@ function RecommendationsWorkspace() {
     return () => {
       active = false
     }
-  }, [distrito, cultivo, reload])
+  }, [distrito, cultivo, siembra, reload])
 
   useEffect(() => {
     const stationId = pred?.ubicacion.estacion_id
@@ -1015,8 +860,8 @@ function RecommendationsWorkspace() {
   return (
     <div className="grid gap-5 xl:grid-cols-12">
       <Panel
-        title="Recomendaciones agronómicas activas"
-        subtitle="Protocolos de mitigación generados a partir del pronóstico de heladas e índices de sequía"
+        title="Qué hacer ahora"
+        subtitle="Según el pronóstico de helada y los días secos de la estación de referencia"
         className="prescription-results-panel order-last xl:col-span-8"
       >
         {loading || !pred ? (
@@ -1039,7 +884,7 @@ function RecommendationsWorkspace() {
               </div>
               <div className="prescription-context-item">
                 <CalendarDays aria-hidden="true" />
-                <span><small>Datos base</small><strong>{pred.ubicacion.fecha_base}</strong></span>
+                <span><small>Último dato</small><strong>{pred.ubicacion.fecha_base ?? 'Sin dato'}</strong></span>
               </div>
               <div className="prescription-context-item prescription-context-item-threshold">
                 <ThermometerSnowflake aria-hidden="true" />
@@ -1111,84 +956,20 @@ function RecommendationsWorkspace() {
         )}
       </Panel>
 
-      <Panel
-        title="Define tu escenario"
-        subtitle="Elige la zona y el cultivo para personalizar el análisis"
-        className="prescription-config-panel order-first xl:col-span-4 xl:self-start"
-      >
-        <div className="prescription-query-grid">
-          <div className="prescription-query-field">
-            <label htmlFor="prescription-district" className="prescription-field-label">
-              <MapPin aria-hidden="true" />
-              Distrito de análisis
-            </label>
-            <select
-              id="prescription-district"
-              value={distrito}
-              onChange={(e) => setDistrito(e.target.value)}
-              className="prescription-select"
-            >
-              {distritos.length > 0 ? (
-                distritos.map((d) => (
-                  <option key={`${d.provincia_norm}-${d.distrito_norm}`} value={d.distrito_norm}>
-                    {d.distrito_norm} ({d.provincia_norm})
-                  </option>
-                ))
-              ) : (
-                <option value="CHIARA">CHIARA</option>
-              )}
-            </select>
-            <p className="prescription-field-hint">Ubicación que define la estación y el contexto agroclimático.</p>
-          </div>
-
-          <div className="prescription-query-field">
-            <label htmlFor="prescription-crop" className="prescription-field-label">
-              <Sprout aria-hidden="true" />
-              Cultivo evaluado
-            </label>
-            <select
-              id="prescription-crop"
-              value={cultivo}
-              onChange={(e) => setCultivo(e.target.value)}
-              className="prescription-select"
-            >
-              {Object.entries(cropCatalog).map(([value, crop]) => (
-                <option key={value} value={value}>{crop.name}</option>
-              ))}
-            </select>
-            <p className="prescription-field-hint">El pronóstico y las recomendaciones se filtran por este cultivo.</p>
-          </div>
-
-          <div className={`prescription-selected-crop crop-selection-preview-${normalizeSelection(cultivo).toLocaleLowerCase('es-PE').replace(/\s+/g, '-')}`}>
-            <CropIconBadge crop={cultivo} />
-            <div className="min-w-0">
-              <p>Cultivo seleccionado</p>
-              <strong>{selectedCrop.name}</strong>
-              <span>{selectedCrop.family} · {distrito}</span>
-            </div>
-          </div>
-
-          {pred && (
-            <div className="prescription-query-summary">
-              <div>
-                <span className="text-secondary">Estación base</span>
-                <span className="font-semibold text-content">{pred.ubicacion.estacion_referencia}</span>
-              </div>
-              <div>
-                <span className="text-secondary">Riesgo helada +24h</span>
-                <span className="font-semibold text-content">
-                  {pred.pronostico_heladas['+1d'].probabilidad_helada_pct}%
-                </span>
-              </div>
-              <div>
-                <span className="text-secondary">Riesgo campaña</span>
-                <span className="font-semibold text-content">
-                  {pred.riesgo_campana.probabilidad_perdida_pct === null ? 'Sin datos DRA' : `${pred.riesgo_campana.probabilidad_perdida_pct}%`}
-                </span>
-              </div>
-            </div>
-          )}
-        </div>
+      <Panel title="Distrito y cultivo" className="prescription-config-panel order-first xl:col-span-4 xl:self-start">
+        <ScenarioPicker
+          scenario={scenario}
+          onChange={setScenario}
+          sowingUsed={pred ? { fecha: pred.ubicacion.fecha_siembra ?? null, origen: pred.ubicacion.origen_fecha_siembra ?? null } : null}
+        />
+        {pred && (
+          <dl className="mt-4 space-y-1.5 text-xs">
+            <div className="flex justify-between gap-2"><dt className="text-secondary">Estación de referencia</dt><dd className="font-semibold text-content">{pred.ubicacion.estacion_referencia}</dd></div>
+            <div className="flex justify-between gap-2"><dt className="text-secondary">Helada mañana</dt><dd className="font-semibold text-content">{pred.pronostico_heladas['+1d'].probabilidad_helada_pct} %</dd></div>
+            <div className="flex justify-between gap-2"><dt className="text-secondary">Riesgo de campaña</dt><dd className="font-semibold text-content">{pred.riesgo_campana.probabilidad_perdida_pct === null ? 'Sin datos DRA' : `${pred.riesgo_campana.probabilidad_perdida_pct} %`}</dd></div>
+          </dl>
+        )}
+        <Link to={scenarioLink('/predictivo', scenario)} className="mt-3 inline-block text-xs font-semibold text-primary hover:underline">Ver el pronóstico detallado</Link>
       </Panel>
     </div>
   )
@@ -1493,14 +1274,6 @@ function AgricultureWorkspace() {
     )
   }
 
-  const calendarioCampana = [
-    // Mismos meses que `_fenological_stage_for_month` del backend.
-    { etapa: 'Preparación y Siembra', meses: 'Ago – Oct', mesesNum: [8, 9, 10], riesgo: 'Déficit hídrico inicial (CDD)', icon: Sprout },
-    { etapa: 'Emergencia y Desarrollo Vegetativo', meses: 'Nov – Dic', mesesNum: [11, 12], riesgo: 'Granizadas y veranillos', icon: Wheat },
-    { etapa: 'Floración y Tuberización (Crítica)', meses: 'Ene – Mar', mesesNum: [1, 2, 3], riesgo: 'Heladas radiativas y sequía intra-estival', icon: ThermometerSnowflake },
-    { etapa: 'Maduración y Cosecha', meses: 'Abr – Jun', mesesNum: [4, 5, 6], riesgo: 'Heladas tempranas de otoño', icon: CheckCircle2 },
-  ]
-  const currentMonth = Number(new Intl.DateTimeFormat('en-US', { month: 'numeric', timeZone: 'America/Lima' }).format(new Date()))
   const provinciasOrdenadas = [...data.estadisticas_provinciales_dra].sort((a, b) =>
     sortDescending
       ? b.pct_perdida_media - a.pct_perdida_media
@@ -1648,35 +1421,104 @@ function AgricultureWorkspace() {
         </Panel>
       </div>
 
-      <Panel
-        title="Calendario fenológico de campaña agrícola (Sierra de Ayacucho)"
-        subtitle="Campaña Sep–Abr; la fase en curso se resalta según la fecha de hoy"
-      >
-        <div className="relative grid gap-3 sm:grid-cols-2 lg:grid-cols-4 before:absolute before:left-3 before:top-3 before:hidden before:h-px before:w-[calc(100%-1.5rem)] before:bg-border lg:before:block">
-          {calendarioCampana.map((fase, index) => (
-            <article
-              key={fase.etapa}
-              aria-current={fase.mesesNum.includes(currentMonth) ? 'step' : undefined}
-              className={`agriculture-season-card agriculture-season-card-${index} relative rounded-control border bg-app p-4 ${fase.mesesNum.includes(currentMonth) ? 'border-primary ring-2 ring-primary/40' : 'border-border'}`}
-            >
-              <div className="agriculture-season-topline">
-                <span className="agriculture-season-icon"><fase.icon aria-hidden="true" /></span>
-                <span className="agriculture-season-months"><CalendarDays aria-hidden="true" />{fase.meses}</span>
-                <span className="agriculture-season-index">0{index + 1}</span>
-              </div>
-              <h3>{fase.etapa}</h3>
-              {fase.mesesNum.includes(currentMonth) && (
-                <span className="mt-1 inline-block rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-bold text-primary">Fase actual</span>
-              )}
-              <div className="agriculture-season-risk">
-                <span>Riesgo a monitorear</span>
-                <p><ThermometerSnowflake aria-hidden="true" />{fase.riesgo}</p>
-              </div>
-            </article>
-          ))}
-        </div>
-      </Panel>
+      <DistrictSeasonPanel />
     </div>
+  )
+}
+
+const MONTHS_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'set', 'oct', 'nov', 'dic']
+const SEASON_ORDER = [8, 9, 10, 11, 12, 1, 2, 3, 4, 5, 6, 7]
+
+function formatMonthDayShort(value?: string | null) {
+  if (!value) return '—'
+  const [month, day] = value.split('-').map(Number)
+  return `${day} ${MONTHS_SHORT[month - 1]}`
+}
+
+/** Calendario de la campaña calculado para el distrito elegido (CHIRPS 1991-2025 y heladas SENAMHI). */
+function DistrictSeasonPanel() {
+  const [locations, setLocations] = useState<ForecastLocation[]>([])
+  const [locationId, setLocationId] = useState('050101')
+  const [climate, setClimate] = useState<ClimatologyResponse | null>(null)
+  const [error, setError] = useState(false)
+
+  useEffect(() => {
+    intelligenceApi.getForecastLocations()
+      .then((items) => setLocations(items.filter((item) => item.tipo === 'DISTRITO').sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))))
+      .catch((cause) => console.error('No se pudo cargar el catálogo de distritos.', cause))
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    setError(false)
+    intelligenceApi.getClimatology(locationId)
+      .then((data) => { if (active) setClimate(data) })
+      .catch(() => { if (active) { setClimate(null); setError(true) } })
+    return () => { active = false }
+  }, [locationId])
+
+  const currentMonth = Number(new Intl.DateTimeFormat('en-US', { month: 'numeric', timeZone: 'America/Lima' }).format(new Date()))
+  const byMonth = new Map((climate?.mensual ?? []).map((month) => [month.mes, month]))
+  const maxRain = Math.max(1, ...(climate?.mensual ?? []).map((month) => month.lluvia_mm_p50))
+  const reference = climate?.heladas.referencia
+  const location = locations.find((item) => item.id === locationId)
+
+  return (
+    <Panel
+      title="Calendario de la campaña por distrito"
+      subtitle="Lluvia típica del distrito (CHIRPS 1991–2025) y noches con helada medidas por SENAMHI"
+      action={
+        <select aria-label="Distrito" value={locationId} onChange={(e) => setLocationId(e.target.value)} className="predictive-select max-w-[16rem]">
+          {locations.length === 0 && <option value={locationId}>AYACUCHO</option>}
+          {locations.map((item) => <option key={item.id} value={item.id}>{item.nombre} ({item.provincia})</option>)}
+        </select>
+      }
+    >
+      {error && <p role="alert" className="text-sm text-danger">No hay clima típico para este distrito.</p>}
+      {!climate && !error && <p className="flex items-center gap-2 text-sm text-secondary"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />Cargando…</p>}
+      {climate && (
+        <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-3 text-sm">
+            <div className="rounded-control border border-border bg-app p-3">
+              <p className="text-xs text-secondary">Inicio de lluvias</p>
+              <p className="mt-1 text-lg font-bold text-content">{formatMonthDayShort(climate.inicio_lluvias.fecha_p50)}</p>
+              <p className="text-xs text-muted">Normalmente entre {formatMonthDayShort(climate.inicio_lluvias.fecha_p20)} y {formatMonthDayShort(climate.inicio_lluvias.fecha_p80)}</p>
+            </div>
+            <div className="rounded-control border border-border bg-app p-3">
+              <p className="text-xs text-secondary">Falso inicio</p>
+              <p className="mt-1 text-lg font-bold text-content">{climate.inicio_lluvias.falso_inicio_pct ?? '—'} % de los años</p>
+              <p className="text-xs text-muted">Llueve y luego vienen 10 días secos</p>
+            </div>
+            <div className="rounded-control border border-border bg-app p-3">
+              <p className="text-xs text-secondary">Última helada de la temporada seca</p>
+              <p className="mt-1 text-lg font-bold text-content">{formatMonthDayShort(climate.heladas.ultima_helada_jul_dic_p50)}</p>
+              <p className="text-xs text-muted">{reference ? `Medida en ${reference.nombre} (${reference.altitud_m.toLocaleString('es-PE')} m)` : 'Estación de referencia'}</p>
+            </div>
+          </div>
+          <ol className="grid grid-cols-6 gap-1.5 sm:grid-cols-12" aria-label="Meses de la campaña, de agosto a julio">
+            {SEASON_ORDER.map((month) => {
+              const data = byMonth.get(month)
+              const frost = data?.prob_helada_dia_pct ?? 0
+              return (
+                <li key={month} aria-current={month === currentMonth ? 'date' : undefined}
+                  className={`rounded-control border p-1.5 text-center text-[11px] ${month === currentMonth ? 'border-primary ring-2 ring-primary/40' : 'border-border'} bg-app`}>
+                  <p className="font-semibold text-content">{MONTHS_SHORT[month - 1]}</p>
+                  <div className="mx-auto mt-1 flex h-12 w-3 items-end rounded-sm bg-border/40" aria-hidden="true">
+                    <div className="w-3 rounded-sm bg-primary" style={{ height: `${Math.round(((data?.lluvia_mm_p50 ?? 0) / maxRain) * 100)}%` }} />
+                  </div>
+                  <p className="mt-1 tabular-nums text-secondary">{Math.round(data?.lluvia_mm_p50 ?? 0)} mm</p>
+                  <p className={`tabular-nums ${frost >= 10 ? 'font-semibold text-alert' : 'text-muted'}`}>{frost >= 1 ? `${Math.round(frost)} % hel.` : '—'}</p>
+                </li>
+              )
+            })}
+          </ol>
+          <p className="text-xs text-secondary">
+            Barras: lluvia típica del mes en {location?.nombre ?? 'el distrito'}. “% hel.”: noches con helada en la estación de referencia (resaltado desde 10 %).{' '}
+            <Link to="/siembra" className="font-semibold text-primary hover:underline">Ver la mejor fecha de siembra por cultivo</Link>
+          </p>
+        </div>
+      )}
+    </Panel>
   )
 }
 
@@ -1733,20 +1575,19 @@ function ReportsWorkspace() {
     }
   }, [reload])
 
-  const estaciones = [
-    { id: '000665', nombre: 'LOS MOROCHUCOS (Cangallo · 3 330 m)' },
-    { id: '000664', nombre: 'WAYLLAPAMPA (Huamanga · 2 470 m)' },
-    { id: '000666', nombre: 'VILCASHUAMÁN (Vilcas Huamán · 3 490 m)' },
-    { id: '000742', nombre: 'PUQUIO (Lucanas · 3 214 m)' },
-    { id: '000743', nombre: 'CORACORA (Parinacochas · 3 149 m)' },
-  ]
+  const estaciones = useStations()
+  const [enso, setEnso] = useState<EnsoStatus | null>(null)
+
+  useEffect(() => {
+    intelligenceApi.getSeasonalOutlook('050101').then((outlook) => setEnso(outlook.enso)).catch(() => setEnso(null))
+  }, [])
 
   return (
     <div className="grid gap-5 xl:grid-cols-12">
       <Panel
-        title="Vista previa del boletín agroclimático"
-        subtitle="Resumen ejecutivo listo para descarga CSV o impresión PDF"
-        className="xl:col-span-8"
+        title="Boletín agroclimático"
+        subtitle="Imprime el boletín o descarga la serie diaria validada de la estación elegida"
+        className="xl:col-span-12"
         action={
           <div className="report-toolbar">
             <select
@@ -1757,7 +1598,7 @@ function ReportsWorkspace() {
             >
               {estaciones.map((e) => (
                 <option key={e.id} value={e.id}>
-                  {e.nombre}
+                  {e.label}
                 </option>
               ))}
             </select>
@@ -1814,9 +1655,14 @@ function ReportsWorkspace() {
                 </div>
               </div>
 
+              {enso && (
+                <p className="rounded-control bg-app p-3 text-xs text-content">
+                  <strong>El Niño – La Niña:</strong> {enso.fase_nombre} (ONI {enso.anomalia_c > 0 ? '+' : ''}{enso.anomalia_c.toFixed(2)} °C, {enso.temporada} {enso.anio}).
+                </p>
+              )}
               <div>
                 <h4 className="mb-2 text-xs font-bold uppercase tracking-wide text-secondary">
-                  Estado de vigilancia térmica (+24h) por estación
+                  Helada en las próximas 24 horas por estación
                 </h4>
                 <div className="report-alert-list">
                   {dashboard.ultimas_alertas.map((al) => (
@@ -1849,13 +1695,6 @@ function ReportsWorkspace() {
         </div>
       </Panel>
 
-      <Panel title="Cómo usar este boletín" className="report-sidebar xl:col-span-4">
-        <ol className="list-decimal space-y-2 pl-5 text-sm text-secondary">
-          <li>Elige la estación en el selector.</li>
-          <li><strong>Exportar CSV (OMM)</strong> descarga su serie diaria validada.</li>
-          <li><strong>Imprimir / PDF</strong> genera el boletín regional de esta página.</li>
-        </ol>
-      </Panel>
     </div>
   )
 }
@@ -1887,7 +1726,7 @@ export default function ModulePlaceholder({ title }: { title: string }) {
     <div className={`module-page module-page-${module.tone} space-y-6`}>
       <PageHeader
         eyebrow={module.section}
-        title={title}
+        title={'heading' in module ? module.heading : title}
         description={module.description}
         icon={module.icon}
         source={title === 'Gestión agrícola'
@@ -1896,7 +1735,7 @@ export default function ModulePlaceholder({ title }: { title: string }) {
             ? 'Fuentes y conteos por estación en la tabla'
             : title === 'Reportes'
               ? 'Procedencia meteorológica indicada por estación'
-              : 'Observaciones y pronósticos; origen de observaciones en Datasets'}
+              : 'Estaciones SENAMHI, modelo Hybrid-MOS y DRA Ayacucho'}
       />
       {content}
     </div>

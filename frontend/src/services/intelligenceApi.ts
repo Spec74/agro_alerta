@@ -76,8 +76,10 @@ export interface PrediccionIntegralResponse {
     estacion_referencia: string;
     estacion_id: string;
     altitud_msnm: number;
-    fecha_base: string;
-    modo_simulacion?: boolean;
+    fecha_base: string | null;
+    ubigeo?: string | null;
+    fecha_siembra?: string | null;
+    origen_fecha_siembra?: 'declarada' | 'inicio_lluvias_tipico' | null;
   };
   pronostico_heladas: {
     "+1d": HorizonteHelada;
@@ -219,7 +221,6 @@ export interface MapDistrict {
   cap_severidad: "Extreme" | "Severe" | "Moderate" | "Minor";
   cap_urgencia: "Immediate" | "Expected" | "Future";
   cap_certeza: "Observed" | "Likely" | "Possible";
-  etapa_fenologica_actual: string;
   alerta_fogasa_sac: boolean;
   cultivos_vulnerables: string[];
   cultivos_vulnerables_detalle: Array<{
@@ -346,8 +347,7 @@ export const intelligenceApi = {
   getPrediccionIntegral: (params: {
     distrito: string;
     cultivo: string;
-    tmin_simulada?: number;
-    hr_simulada?: number;
+    fecha_siembra?: string | null;
   }) =>
     api
       .get<PrediccionIntegralResponse>("/prediccion/integral", { params })

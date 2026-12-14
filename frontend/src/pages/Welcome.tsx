@@ -1,13 +1,15 @@
-import { ArrowRight, CloudSun, Leaf, ShieldCheck, Sprout } from 'lucide-react'
+import { ArrowRight, CloudSun, Leaf, MapPin, Sprout } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { useAuth } from '../lib/auth'
 
 const highlights = [
-  { icon: CloudSun, label: 'Clima en campo', tone: 'welcome-highlight-climate' },
-  { icon: ShieldCheck, label: 'Alertas tempranas', tone: 'welcome-highlight-alerts' },
-  { icon: Sprout, label: 'Decisiones agrícolas', tone: 'welcome-highlight-crops' },
+  { icon: CloudSun, label: 'Lluvia y helada a 15 días', to: '/pronostico', tone: 'welcome-highlight-climate' },
+  { icon: MapPin, label: 'Alertas para mis parcelas', to: '/mis-parcelas', tone: 'welcome-highlight-alerts' },
+  { icon: Sprout, label: 'Cuándo sembrar', to: '/siembra', tone: 'welcome-highlight-crops' },
 ]
 
 export default function Welcome() {
+  const { user } = useAuth()
   return (
     <div className="welcome-page">
       <section className="welcome-hero" aria-labelledby="welcome-title">
@@ -18,11 +20,11 @@ export default function Welcome() {
           </span>
           <h1 id="welcome-title">El clima cambia. <span>Tu campo puede anticiparse.</span></h1>
           <p>
-            AgroAlerta reúne monitoreo agroclimático, alertas de heladas y modelos predictivos
-            para acompañar mejores decisiones en la agricultura de Ayacucho.
+            Pronóstico de helada y lluvia para cada distrito de Ayacucho, alertas por correo para tus
+            parcelas y la mejor fecha de siembra según tu cultivo.
           </p>
-          <Link to="/dashboard" className="welcome-cta">
-            Explorar el dashboard
+          <Link to={user ? '/mis-parcelas' : '/cuenta'} className="welcome-cta">
+            {user ? 'Ver mis parcelas' : 'Registrar mis parcelas'}
             <ArrowRight aria-hidden="true" className="h-4 w-4" />
           </Link>
         </div>
@@ -40,16 +42,17 @@ export default function Welcome() {
         </div>
       </section>
 
-      <section className="welcome-highlights" aria-label="Funciones de AgroAlerta">
-        {highlights.map(({ icon: Icon, label, tone }) => (
-          <div key={label} className={`welcome-highlight ${tone}`}>
+      <nav className="welcome-highlights" aria-label="Accesos principales">
+        {highlights.map(({ icon: Icon, label, to, tone }) => (
+          <Link key={label} to={to} className={`welcome-highlight ${tone}`}>
             <span className="welcome-highlight-icon">
               <Icon aria-hidden="true" />
             </span>
             <span>{label}</span>
-          </div>
+            <ArrowRight aria-hidden="true" className="ml-auto h-4 w-4" />
+          </Link>
         ))}
-      </section>
+      </nav>
     </div>
   )
 }

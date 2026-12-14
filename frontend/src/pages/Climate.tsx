@@ -1,3 +1,4 @@
+import { useStations } from '../lib/useStations'
 import { useCallback, useEffect, useState } from 'react'
 import {
   CalendarDays,
@@ -65,13 +66,6 @@ type MonitoreoResponse = {
   }>
 }
 
-const ESTACIONES_AYACUCHO = [
-  { id: '000665', label: 'LOS MOROCHUCOS (Cangallo · 3 330 m)' },
-  { id: '000664', label: 'WAYLLAPAMPA (Huamanga · 2 470 m)' },
-  { id: '000666', label: 'VILCASHUAMÁN (Vilcas Huamán · 3 490 m)' },
-  { id: '000742', label: 'PUQUIO (Lucanas · 3 214 m)' },
-  { id: '000743', label: 'CORACORA (Parinacochas · 3 149 m)' },
-]
 
 const chartMargin = { top: 8, right: 12, left: -20, bottom: 0 }
 const axisTick = { fontSize: 11, fill: 'var(--text-muted)', fontWeight: 500, fontFamily: 'Manrope' }
@@ -98,6 +92,7 @@ function ChartFrame({ children, label, tone }: { children: React.ReactNode; labe
 }
 
 export default function Climate() {
+  const stations = useStations()
   const [estacionId, setEstacionId] = useState('000665')
   const [dias, setDias] = useState(30)
   const [data, setData] = useState<MonitoreoResponse | null>(null)
@@ -140,7 +135,7 @@ export default function Climate() {
   const controlesCabecera = (
     <div className="flex flex-wrap items-center gap-2">
       <div className="climate-station-selector flex flex-wrap gap-1.5 rounded-xl border border-border bg-surface p-1.5" role="group" aria-label="Seleccionar estación meteorológica">
-        {ESTACIONES_AYACUCHO.map((est, index) => (
+        {stations.map((est, index) => (
           <button
             key={est.id}
             type="button"

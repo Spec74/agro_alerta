@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import { AuthProvider } from './lib/auth'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Dashboard from './pages/Dashboard'
 import Welcome from './pages/Welcome'
@@ -58,19 +59,18 @@ const modelMetricsResponse = {
 }
 
 describe('Bienvenida', () => {
-  it('presenta el proyecto y enlaza al dashboard', () => {
+  it('presenta el proyecto y enlaza a los módulos principales', () => {
     render(
       <MemoryRouter>
-        <Welcome />
+        <AuthProvider><Welcome /></AuthProvider>
       </MemoryRouter>,
     )
 
     expect(screen.getByRole('heading', { name: /El clima cambia/ })).toBeInTheDocument()
-    expect(screen.getByText(/monitoreo agroclimático, alertas de heladas y modelos predictivos/)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Explorar el dashboard' })).toHaveAttribute('href', '/dashboard')
-    expect(screen.getByText('Clima en campo')).toBeInTheDocument()
-    expect(screen.getByText('Alertas tempranas')).toBeInTheDocument()
-    expect(screen.getByText('Decisiones agrícolas')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Registrar mis parcelas' })).toHaveAttribute('href', '/cuenta')
+    expect(screen.getByRole('link', { name: 'Lluvia y helada a 15 días' })).toHaveAttribute('href', '/pronostico')
+    expect(screen.getByRole('link', { name: 'Alertas para mis parcelas' })).toHaveAttribute('href', '/mis-parcelas')
+    expect(screen.getByRole('link', { name: 'Cuándo sembrar' })).toHaveAttribute('href', '/siembra')
   })
 })
 
@@ -210,7 +210,7 @@ describe('Módulos', () => {
 
     render(
       <MemoryRouter>
-        <ModulePlaceholder title="Alertas agroclimáticas" />
+        <AuthProvider><ModulePlaceholder title="Alertas agroclimáticas" /></AuthProvider>
       </MemoryRouter>,
     )
 
@@ -233,24 +233,27 @@ describe('Módulos', () => {
     vi.spyOn(intelligenceApi, 'getDatasets').mockImplementation(pending)
     vi.spyOn(intelligenceApi, 'getSyncStatus').mockImplementation(pending)
     vi.spyOn(intelligenceApi, 'getDashboard').mockImplementation(pending)
+    vi.spyOn(intelligenceApi, 'getForecastLocations').mockImplementation(pending)
+    vi.spyOn(intelligenceApi, 'getSeasonalOutlook').mockImplementation(pending)
+    vi.spyOn(intelligenceApi, 'getClimatology').mockImplementation(pending)
 
-    const titles = [
-      'Alertas agroclimáticas',
-      'Modelo predictivo',
-      'Modelo prescriptivo',
-      'Gestión de datasets',
-      'Gestión agrícola',
-      'Reportes',
+    const titles: Array<[string, string]> = [
+      ['Alertas agroclimáticas', 'Alertas agroclimáticas'],
+      ['Modelo predictivo', 'Predicción de heladas'],
+      ['Modelo prescriptivo', 'Recomendaciones'],
+      ['Gestión de datasets', 'Gestión de datasets'],
+      ['Gestión agrícola', 'Gestión agrícola'],
+      ['Reportes', 'Reportes'],
     ]
 
-    for (const title of titles) {
+    for (const [title, heading] of titles) {
       render(
         <MemoryRouter>
-          <ModulePlaceholder title={title} />
+          <AuthProvider><ModulePlaceholder title={title} /></AuthProvider>
         </MemoryRouter>,
       )
 
-      expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument()
       cleanup()
     }
   })
@@ -265,7 +268,7 @@ describe('Módulos', () => {
 
     render(
       <MemoryRouter initialEntries={['/prediccion?distrito=QUINUA']}>
-        <ModulePlaceholder title="Modelo predictivo" />
+        <AuthProvider><ModulePlaceholder title="Modelo predictivo" /></AuthProvider>
       </MemoryRouter>,
     )
 
@@ -275,7 +278,7 @@ describe('Módulos', () => {
       )
     })
 
-    fireEvent.change(screen.getByRole('combobox', { name: 'Cultivo evaluado' }), {
+    fireEvent.change(screen.getByRole('combobox', { name: 'Cultivo' }), {
       target: { value: 'QUINUA' },
     })
 
@@ -288,23 +291,22 @@ describe('Módulos', () => {
     })
   })
 
-  it('actualiza la ficha del cultivo seleccionado en Prescripción', () => {
-    const pending = () => new Promise<never>(() => {})
+  it('Prescripción conserva el distrito de la URL y consulta el cultivo elegido', async () => {
     vi.spyOn(intelligenceApi, 'getGestionAgricola').mockResolvedValue({
       catalogo_distritos: [{ provincia_norm: 'HUAMANGA', distrito_norm: 'CHIARA' }],
     })
-    vi.spyOn(intelligenceApi, 'getPrediccionIntegral').mockImplementation(pending)
+    const request = vi.spyOn(intelligenceApi, 'getPrediccionIntegral').mockImplementation(() => new Promise<never>(() => {}))
 
-    const { getByRole, getByText } = render(
-      <MemoryRouter>
-        <ModulePlaceholder title="Modelo prescriptivo" />
+    const { getByRole } = render(
+      <MemoryRouter initialEntries={['/prescriptivo?distrito=CHIARA']}>
+        <AuthProvider><ModulePlaceholder title="Modelo prescriptivo" /></AuthProvider>
       </MemoryRouter>,
     )
 
-    expect(getByRole('heading', { name: 'Define tu escenario' })).toBeInTheDocument()
-    fireEvent.change(getByRole('combobox', { name: 'Cultivo evaluado' }), {
-      target: { value: 'HABA' },
+    expect(getByRole('heading', { name: 'Distrito y cultivo' })).toBeInTheDocument()
+    fireEvent.change(getByRole('combobox', { name: 'Cultivo' }), { target: { value: 'HABA' } })
+    await waitFor(() => {
+      expect(request).toHaveBeenLastCalledWith(expect.objectContaining({ distrito: 'CHIARA', cultivo: 'HABA' }))
     })
-    expect(getByText('Leguminosa · CHIARA')).toBeInTheDocument()
   })
 })

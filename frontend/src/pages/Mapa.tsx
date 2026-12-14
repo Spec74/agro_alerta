@@ -874,7 +874,7 @@ function DistrictDrawer({
         </div>
       </section>
       <Link to={predictionLink} className="flex min-h-10 items-center justify-center gap-2 rounded-xl bg-cyan-600 px-4 py-2 text-sm font-bold text-slate-950 transition hover:bg-cyan-500">
-        <Thermometer className="h-4 w-4" /> Abrir simulador predictivo
+        <Thermometer className="h-4 w-4" /> Ver predicción de 72 horas del distrito
       </Link>
     </aside>
   )

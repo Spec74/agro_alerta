@@ -115,16 +115,14 @@ def get_prediccion(
     distrito: str = Query(..., description="Nombre del distrito en Ayacucho"),
     provincia: Optional[str] = Query(None),
     cultivo: str = Query("PAPA"),
-    tmin_simulada: Optional[float] = Query(None),
-    hr_simulada: Optional[float] = Query(None),
+    fecha_siembra: Optional[date] = Query(None, description="Si se omite: inicio típico de lluvias del distrito"),
 ):
     try:
         return ml_engine.predecir_integral(
             distrito=distrito,
             provincia=provincia,
             cultivo=cultivo,
-            tmin_simulada=tmin_simulada,
-            hr_simulada=hr_simulada,
+            fecha_siembra=fecha_siembra,
         )
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

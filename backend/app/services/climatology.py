@@ -49,3 +49,24 @@ def monthly_calibration(location_id: str) -> Dict[int, Dict[str, Any]]:
 def station(station_id: str) -> Optional[Dict[str, Any]]:
     """Metadatos de una estación SENAMHI de referencia (nombre, altitud, temperatura media típica diaria)."""
     return (_load().get("estaciones") or {}).get(str(station_id).zfill(6))
+
+
+def typical_sowing_date(location_id: Optional[str], today: Optional["date"] = None) -> Optional["date"]:
+    """Fecha de siembra de la campaña actual = inicio típico de lluvias del distrito (mediana CHIRPS).
+
+    Si en la campaña actual aún no llega esa fecha, se devuelve la de la campaña anterior solo si
+    todavía estamos dentro de su ciclo (antes de setiembre); si no, None (aún no se siembra).
+    """
+    from datetime import date as _date
+
+    if not location_id:
+        return None
+    location = get_location(location_id)
+    onset = ((location or {}).get("inicio_lluvias") or {}).get("fecha_p50")
+    if not onset:
+        return None
+    today = today or _date.today()
+    month, day = (int(x) for x in onset.split("-"))
+    season_year = today.year if today.month >= 8 else today.year - 1
+    sowing = _date(season_year if month >= 8 else season_year + 1, month, day)
+    return sowing if sowing <= today else None

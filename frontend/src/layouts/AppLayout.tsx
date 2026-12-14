@@ -17,6 +17,7 @@ import {
   Moon,
   Search,
   Sprout,
+  ClipboardCheck,
   Sun,
   ThermometerSun,
   CloudRain,
@@ -50,10 +51,10 @@ const navigation = [
     ],
   },
   {
-    section: 'Análisis IA',
+    section: 'Análisis',
     links: [
-      { to: '/predictivo', label: 'Predicción IA', icon: BarChart3 },
-      { to: '/prescriptivo', label: 'Prescripción', icon: Sprout },
+      { to: '/predictivo', label: 'Predicción de heladas', icon: BarChart3 },
+      { to: '/prescriptivo', label: 'Recomendaciones', icon: ClipboardCheck },
     ],
   },
   {
@@ -83,7 +84,7 @@ export default function AppLayout() {
   const [apiStatus, setApiStatus] = useState<'checking' | 'online' | 'offline'>('checking')
   const location = useLocation()
   const pageTitle = location.pathname === '/prediccion'
-    ? 'Predicción IA'
+    ? 'Predicción de heladas'
     : routeTitles[location.pathname] ?? 'AgroAlerta'
   const immersiveMap = location.pathname === '/mapa'
 

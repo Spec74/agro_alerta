@@ -1,3 +1,4 @@
+import { API_BASE_URL } from "../lib/apiBase";
 import axios, { AxiosError } from "axios";
 
 const SESSION_KEY = "agroalerta.sesion";
@@ -31,7 +32,7 @@ export function clearSession() {
 }
 
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || "http://localhost:8000/api/v1",
+  baseURL: API_BASE_URL,
   timeout: 30000,
 });
 

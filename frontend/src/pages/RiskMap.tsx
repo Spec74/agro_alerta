@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { CircleMarker, GeoJSON, MapContainer, Polygon, TileLayer, Tooltip } from 'react-leaflet'
+import { CircleMarker, GeoJSON, MapContainer, Polygon, TileLayer, Tooltip, useMap } from 'react-leaflet'
 import type { Feature, FeatureCollection, Geometry } from 'geojson'
 import type { Layer, PathOptions } from 'leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -11,6 +11,30 @@ import { accountsApi, type Parcel } from '../services/accountsApi'
 import { intelligenceApi, type RegionalForecast, type RegionalLocation } from '../services/intelligenceApi'
 
 type Hazard = 'helada' | 'lluvia'
+
+/**
+ * Leaflet calcula el encuadre con el tamaño del contenedor al montarse; en un contenedor flexible
+ * ese tamaño llega después. Se reajusta y se encuadra Ayacucho cuando el contenedor cambia de tamaño.
+ */
+function FitToRegion({ bounds }: { bounds: [[number, number], [number, number]] }) {
+  const map = useMap()
+  useEffect(() => {
+    const container = map.getContainer()
+    let fitted = false
+    const fit = () => {
+      map.invalidateSize()
+      if (!fitted && container.clientHeight > 0) {
+        map.fitBounds(bounds, { padding: [8, 8] })
+        fitted = true
+      }
+    }
+    fit()
+    const observer = new ResizeObserver(fit)
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [map, bounds])
+  return null
+}
 
 const AYACUCHO_BOUNDS: [[number, number], [number, number]] = [[-15.9, -75.4], [-12.0, -72.6]]
 const LEVELS_DESC: RiskLevel[] = ['CRITICO', 'ALTO', 'MODERADO', 'BAJO']
@@ -119,8 +143,13 @@ export default function RiskMap() {
 
   return (
     <div className="relative h-full w-full">
-      <MapContainer bounds={AYACUCHO_BOUNDS} minZoom={7} maxBounds={[[-16.6, -76.4], [-11.4, -71.6]]} className="h-full w-full" zoomControl={false}>
+      <MapContainer bounds={AYACUCHO_BOUNDS} minZoom={6.5} zoomSnap={0.25} zoomDelta={0.5} maxBounds={[[-16.6, -76.4], [-11.4, -71.6]]} className="h-full w-full" zoomControl={false}>
         <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}" attribution="Mapa base &copy; Esri, HERE, Garmin, OpenStreetMap" maxZoom={16} />
+        <FitToRegion bounds={AYACUCHO_BOUNDS} />
+        {geo && !data && (
+          <GeoJSON key="contorno" data={geo} filter={(feature) => feature.geometry?.type !== 'Point'}
+            style={() => ({ color: '#94a3b8', weight: 0.8, fillColor: '#334155', fillOpacity: 0.35 })} interactive={false} />
+        )}
         {geo && data && (
           <GeoJSON key={`${hazard}-${date}-${selected}`} data={geo} filter={(feature) => feature.geometry?.type !== "Point"} style={style as never} onEachFeature={onEachFeature as never} />
         )}
@@ -135,7 +164,7 @@ export default function RiskMap() {
         })}
         {parcels.map((parcel) => (parcel.contorno
           ? <Polygon key={parcel.id} positions={parcel.contorno.map(([lon, lat]) => [lat, lon] as [number, number])} pathOptions={{ color: '#ffffff', weight: 2, fillOpacity: 0 }}><Tooltip>Mi parcela: {parcel.nombre}</Tooltip></Polygon>
-          : <CircleMarker key={parcel.id} center={[parcel.lat, parcel.lon]} radius={7} pathOptions={{ color: '#ffffff', weight: 3, fillColor: '#16a34a', fillOpacity: 1 }}><Tooltip>Mi parcela: {parcel.nombre}</Tooltip></CircleMarker>))}
+          : <CircleMarker key={parcel.id} center={[parcel.lat, parcel.lon]} radius={7} pathOptions={{ color: '#0f172a', weight: 3, fillColor: '#ffffff', fillOpacity: 1 }}><Tooltip>Mi parcela: {parcel.nombre}</Tooltip></CircleMarker>))}
       </MapContainer>
 
       {/* Controles: peligro y día */}
@@ -184,8 +213,10 @@ export default function RiskMap() {
                   <span className="ml-auto tabular-nums text-muted">{counts[item.word] ?? 0}</span>
                 </li>))}
             <li className="flex items-center gap-2 text-muted"><span className="h-4 w-4 rounded-sm" style={{ backgroundColor: NO_DATA, opacity: 0.5 }} aria-hidden="true" />Sin pronóstico</li>
+            <li className="flex items-center gap-2 border-t border-border/60 pt-1 text-secondary"><span className="mx-0.5 h-3 w-3 rounded-full border-2 border-white bg-[#0f172a]" aria-hidden="true" />Estación SENAMHI</li>
+            {parcels.length > 0 && <li className="flex items-center gap-2 text-secondary"><span className="mx-0.5 h-3 w-3 rounded-full border-[3px] border-[#0f172a] bg-white" aria-hidden="true" />Mi parcela</li>}
           </ul>
-          <p className="mt-2 max-w-[15rem] text-[11px] leading-4 text-muted">Ensamble de 5 modelos calibrado con SENAMHI. Distritos en el número de la derecha.</p>
+          <p className="mt-2 max-w-[15rem] text-[11px] leading-4 text-muted">Pronóstico de 5 modelos calibrado con SENAMHI. El número indica cuántos distritos tienen ese nivel.</p>
         </section>
       )}
 

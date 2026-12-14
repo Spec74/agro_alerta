@@ -1,3 +1,4 @@
+import { titleCase } from '../lib/text'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ChevronDown, CloudRain, CloudSun, Loader2, MapPin, Snowflake, Sprout } from 'lucide-react'
@@ -22,7 +23,6 @@ const dayFormat = new Intl.DateTimeFormat('es-PE', { weekday: 'long', day: 'nume
 const shortDay = new Intl.DateTimeFormat('es-PE', { weekday: 'short', day: 'numeric', timeZone: 'UTC' })
 const formatDay = (iso: string) => dayFormat.format(new Date(`${iso}T12:00:00Z`))
 const formatShort = (iso: string) => shortDay.format(new Date(`${iso}T12:00:00Z`))
-const titleCase = (text: string | null | undefined) => (text ?? '').toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase())
 const sentence = (text: string) => {
   const lower = text.toLowerCase().replace(/(\d+) d\b/g, '$1 días')
   return lower.charAt(0).toUpperCase() + lower.slice(1)

@@ -1,3 +1,4 @@
+import { titleCase } from '../lib/text'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { CloudRain, Loader2, RefreshCw, Snowflake } from 'lucide-react'
@@ -327,7 +328,7 @@ export default function Forecast15() {
             </p>
           </Panel>
 
-          {climate && <ClimatologyPanel data={climate} placeName={data.ubicacion.nombre} />}
+          {climate && <ClimatologyPanel data={climate} placeName={titleCase(data.ubicacion.nombre)} />}
         </div>
       )}
     </div>

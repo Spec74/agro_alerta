@@ -1,3 +1,4 @@
+import { titleCase } from '../lib/text'
 import { useEffect, useMemo, useState } from 'react'
 import { CalendarDays, Loader2, Sprout, Waves } from 'lucide-react'
 import { PageHeader, Panel, StatusBadge } from '../components/ui'
@@ -13,7 +14,6 @@ import { RISK_SCALE, isRiskLevel, riskShortLabel, riskTone } from '../lib/riskSc
 import { DistrictSeasonPanel } from '../components/DistrictSeasonPanel'
 import { useSearchParams } from 'react-router-dom'
 
-const titleCase = (text: string) => text.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (m) => m.toUpperCase())
 
 const CROPS = [
   { id: 'papa', label: 'Papa' },

@@ -39,7 +39,7 @@ RISK_SCALE: dict[str, dict[str, Any]] = {
         "color_iso22324": "amarillo",
         "color_hex": "#ca8a04",
         "cap_severity": "Moderate",
-        "accion": "Esté atento: prepare las medidas de protección.",
+        "accion": "Mantente atento y prepara las medidas de protección.",
     },
     "ALTO": {
         "nivel_aviso": 3,
@@ -49,7 +49,7 @@ RISK_SCALE: dict[str, dict[str, Any]] = {
         "color_iso22324": "naranja",
         "color_hex": "#ea580c",
         "cap_severity": "Severe",
-        "accion": "Prepárese: aplique la protección antes del anochecer.",
+        "accion": "Prepárate: aplica la protección antes del anochecer.",
     },
     "CRITICO": {
         "nivel_aviso": 4,
@@ -59,7 +59,7 @@ RISK_SCALE: dict[str, dict[str, Any]] = {
         "color_iso22324": "rojo",
         "color_hex": "#dc2626",
         "cap_severity": "Extreme",
-        "accion": "Actúe ya: helada severa probable; proteja cultivos y animales.",
+        "accion": "Actúa ya: helada severa probable; protege cultivos y animales.",
     },
 }
 

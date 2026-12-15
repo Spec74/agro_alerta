@@ -170,6 +170,16 @@ export interface ParcelStatus {
   generado_utc: string;
 }
 
+export type SentAlert = {
+  parcela: string | null
+  fecha_evento: string
+  peligro: 'helada' | 'sequia_siembra'
+  nivel: AlertLevel
+  canal: 'email' | 'sms'
+  estado: 'enviado' | 'fallido' | 'simulado'
+  enviado_en: string
+}
+
 export const accountsApi = {
   status: () => api.get<AccountsStatus>("/cuenta/estado").then((r) => r.data),
   register: (body: {
@@ -199,6 +209,7 @@ export const accountsApi = {
   updateMe: (body: Partial<Pick<AccountUser, "nombre" | "telefono" | "notificar_email" | "notificar_sms" | "nivel_minimo">> & { acepta_alertas?: boolean }) =>
     api.patch<AccountUser>("/cuenta/yo", body).then((r) => r.data),
   exportData: () => api.get<unknown>("/cuenta/yo/datos").then((r) => r.data),
+  sentAlerts: () => api.get<{ avisos: SentAlert[] }>("/cuenta/yo/avisos").then((r) => r.data.avisos),
   deleteAccount: () => api.delete("/cuenta/yo"),
   parcels: () => api.get<{ parcelas: Parcel[]; maximo: number }>("/parcelas").then((r) => r.data),
   createParcel: (body: ParcelInput) => api.post<Parcel>("/parcelas", body).then((r) => r.data),

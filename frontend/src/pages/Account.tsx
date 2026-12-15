@@ -166,10 +166,12 @@ export default function Account() {
           )}
           {mode === 'registro' && (
             <>
-              <label className={labelClass}>
-                Celular (opcional, para SMS)
-                <input type="tel" inputMode="tel" autoComplete="tel-national" placeholder="987654321" value={form.telefono} onChange={(e) => update('telefono')(e.target.value)} className={inputClass} />
-              </label>
+              {status?.sms_disponible && (
+                <label className={labelClass}>
+                  Celular (opcional, para SMS)
+                  <input type="tel" inputMode="tel" autoComplete="tel-national" placeholder="987654321" value={form.telefono} onChange={(e) => update('telefono')(e.target.value)} className={inputClass} />
+                </label>
+              )}
               <label className="flex items-start gap-2 text-xs text-content">
                 <input type="checkbox" required checked={form.terminos} onChange={(e) => update('terminos')(e.target.checked)} className="mt-0.5" />
                 <span>Acepto que AgroAlerta guarde mis datos y la ubicación de mis parcelas para calcular alertas, según la <Link to="/privacidad" className="font-semibold text-primary underline">política de privacidad</Link> (Ley 29733).</span>

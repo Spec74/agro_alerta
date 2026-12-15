@@ -6,7 +6,8 @@ Para cada parcela activa:
    estación SENAMHI de referencia llevada a la altitud de la parcela (-0.65 °C/100 m). Sin fecha
    de siembra se usa la etapa más sensible del cultivo (criterio conservador).
 2. Umbrales de helada de esa etapa (Tabla 4: alerta y daño).
-3. Pronóstico por ensambles ECMWF + GEFS en el punto exacto y a la altitud de la parcela:
+3. Ensamble multimodelo calibrado (ECMWF IFS y AIFS, NOAA GEFS, ECCC GEPS, UKMO; 172 escenarios)
+   en el punto exacto y a la altitud de la parcela:
    probabilidad de que la mínima de los próximos 3 días no supere cada umbral.
 4. Nivel (escala única de 4 niveles):
    CRÍTICO  si P(Tmin <= daño) >= 50 %
@@ -17,6 +18,8 @@ Para cada parcela activa:
 
 Cada alerta se envía una sola vez por parcela, peligro, fecha, canal y nivel (si el nivel sube,
 se vuelve a enviar). Un correo por usuario y ejecución agrupa todas sus parcelas.
+Si el servidor estaba apagado a la hora programada (p. ej. por un despliegue), el envío se
+recupera al arrancar.
 """
 from __future__ import annotations
 
@@ -178,19 +181,29 @@ def evaluate_parcel(parcel: Dict[str, Any], today: Optional[date] = None) -> Dic
 # ---------------------------------------------------------------------------
 # Despacho
 # ---------------------------------------------------------------------------
+WEEKDAYS_ES = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+
+
+def spanish_day(iso: str) -> str:
+    """'2026-12-15' -> 'martes 15/12' (sin depender del idioma del servidor)."""
+    d = date.fromisoformat(iso)
+    return f"{WEEKDAYS_ES[d.weekday()]} {d.day:02d}/{d.month:02d}"
+
+
 HAZARD_NAMES = {"helada": "Helada", "sequia_siembra": "Pocas lluvias tras la siembra"}
 
 
 def _render_email(user: Dict[str, Any], items: List[Dict[str, Any]], unsubscribe_url: str) -> tuple[str, str, str]:
     worst = max((event["nivel"] for _, _, event in items), key=NIVELES.index)
     spec = RISK_SCALE[worst]
-    subject = f"Alerta {worst.lower().replace('critico', 'crítica')}: " + (
+    level_word = {"MODERADO": "moderado", "ALTO": "alto", "CRITICO": "crítico"}.get(worst, worst.lower())
+    subject = f"Alerta de nivel {level_word}: " + (
         "helada en tu parcela" if any(e["peligro"] == "helada" for _, _, e in items) else "pocas lluvias tras la siembra"
     )
     blocks_html, lines = [], []
     for parcel, status, event in items:
         espec = RISK_SCALE[event["nivel"]]
-        day = datetime.strptime(event["fecha"], "%Y-%m-%d").strftime("%A %d/%m")
+        day = spanish_day(event["fecha"])
         if event["peligro"] == "helada":
             what = (
                 f"Probabilidad de que la temperatura baje de {status['umbral_alerta_c']} °C (umbral de alerta de "
@@ -222,16 +235,16 @@ def _render_email(user: Dict[str, Any], items: List[Dict[str, Any]], unsubscribe
     app_url = settings.public_app_url.rstrip("/")
     body = (
         f"<h1 style='font-size:22px;margin:0'>Hola {html.escape(user['nombre'].split(' ')[0])},</h1>"
-        f"<p style='font-size:15px;line-height:22px'>El pronóstico por ensambles (ECMWF y NOAA, 82 escenarios) "
-        f"indica riesgo <strong>{html.escape(worst)}</strong> en tus parcelas. {html.escape(spec['accion'])}</p>"
+        f"<p style='font-size:15px;line-height:22px'>El pronóstico de 5 modelos (Unión Europea, EE. UU., Canadá y "
+        f"Reino Unido; 172 escenarios, corregidos con SENAMHI) indica riesgo <strong>{html.escape(worst)}</strong> en tus parcelas. {html.escape(spec['accion'])}</p>"
         + "".join(blocks_html)
-        + f"<p style='font-size:14px'><a href='{app_url}/mis-parcelas' style='color:#1d6b3a;font-weight:bold'>Ver el detalle de tus parcelas</a></p>"
+        + f"<p style='font-size:14px'><a href='{app_url}/mis-parcelas' style='color:#0b57d0;font-weight:bold'>Ver el detalle de tus parcelas</a></p>"
     )
     footer = (
         "Recibes este correo porque registraste parcelas en AgroAlerta Ayacucho y aceptaste recibir alertas. "
         "Es información de apoyo; ante emergencias sigue los avisos oficiales de SENAMHI y de tu municipalidad. "
-        f"<a href='{app_url}/mis-parcelas' style='color:#1d6b3a'>Cambiar preferencias</a> · "
-        f"<a href='{unsubscribe_url}' style='color:#1d6b3a'>Dejar de recibir alertas</a>"
+        f"<a href='{app_url}/mis-parcelas' style='color:#0b57d0'>Cambiar preferencias</a> · "
+        f"<a href='{unsubscribe_url}' style='color:#0b57d0'>Dejar de recibir alertas</a>"
     )
     text = (
         f"Hola {user['nombre'].split(' ')[0]},\n\nRiesgo {worst} en tus parcelas. {spec['accion']}\n\n"
@@ -354,7 +367,7 @@ def dispatch_alerts(today: Optional[date] = None) -> Dict[str, Any]:
                     _record(conn, parcel["id"], user["id"], event, "email", result)
                 summary["correos" if result["estado"] != "fallido" else "fallidos"] += 1
             for parcel, status, event in pending_sms:
-                day = datetime.strptime(event["fecha"], "%Y-%m-%d").strftime("%d/%m")
+                day = spanish_day(event["fecha"])
                 text = (
                     f"AgroAlerta: {HAZARD_NAMES[event['peligro']]} NIVEL {event['nivel']} el {day} en "
                     f"{parcel['nombre']}. {(event['acciones'] or [''])[0]}"
@@ -368,8 +381,55 @@ def dispatch_alerts(today: Optional[date] = None) -> Dict[str, Any]:
 ALERT_RUN_TIMES = ((7, 45), (17, 0))  # tras la sincronización de la mañana y antes de la noche fría
 
 
+LAST_RUN_KEY = "ultimo_despacho_alertas"
+
+
+def _last_slot(now: datetime) -> datetime:
+    """Último horario programado que ya pasó (hoy o ayer)."""
+    slots = [now.replace(hour=h, minute=m, second=0, microsecond=0) for h, m in ALERT_RUN_TIMES]
+    past = [t for t in slots if t <= now]
+    return max(past) if past else max(slots) - timedelta(days=1)
+
+
+def _read_last_run() -> Optional[datetime]:
+    if not db.is_ready():
+        return None
+    with db.get_engine().connect() as conn:
+        row = conn.execute(select(db.cache_entries.c.generado_en).where(db.cache_entries.c.clave == LAST_RUN_KEY)).first()
+    return row[0].replace(tzinfo=LIMA_TZ) if row else None
+
+
+def _write_last_run(when: datetime) -> None:
+    if not db.is_ready():
+        return
+    with db.get_engine().begin() as conn:
+        conn.execute(db.cache_entries.delete().where(db.cache_entries.c.clave == LAST_RUN_KEY))
+        conn.execute(db.cache_entries.insert().values(clave=LAST_RUN_KEY, generado_en=when.replace(tzinfo=None), contenido="{}"))
+
+
+def missed_run(now: Optional[datetime] = None, last_run: Optional[datetime] = None) -> bool:
+    """True si el último horario ya pasó y no hay registro de que se haya despachado después."""
+    now = now or datetime.now(LIMA_TZ)
+    slot = _last_slot(now)
+    # Solo se recupera dentro de las 8 h siguientes: un aviso más viejo ya no sirve.
+    return (last_run is None or last_run < slot) and now - slot <= timedelta(hours=8)
+
+
+def _run_dispatch() -> Dict[str, Any]:
+    result = dispatch_alerts()
+    if result.get("estado") == "OK":
+        _write_last_run(datetime.now(LIMA_TZ))
+    return result
+
+
 async def alerts_scheduler_loop() -> None:
-    """Despacha alertas por parcela dos veces al día (America/Lima)."""
+    """Despacha alertas por parcela dos veces al día (America/Lima) y recupera el envío perdido al arrancar."""
+    await asyncio.sleep(20)
+    try:
+        if missed_run(last_run=await asyncio.to_thread(_read_last_run)):
+            logger.info("Recuperando el despacho de alertas no realizado: %s", await asyncio.to_thread(_run_dispatch))
+    except Exception:
+        logger.exception("Falló la recuperación del despacho de alertas")
     while True:
         now = datetime.now(LIMA_TZ)
         candidates = []
@@ -381,7 +441,7 @@ async def alerts_scheduler_loop() -> None:
         target = min(candidates)
         await asyncio.sleep((target - now).total_seconds())
         try:
-            result = await asyncio.to_thread(dispatch_alerts)
+            result = await asyncio.to_thread(_run_dispatch)
             logger.info("Despacho de alertas por parcela: %s", result)
         except Exception:
             logger.exception("Falló el despacho de alertas por parcela")

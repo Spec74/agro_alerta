@@ -519,6 +519,26 @@ def update_me(body: PreferencesIn, user: Dict[str, Any] = Depends(current_user))
     return _public_user(dict(row))
 
 
+@router.get("/cuenta/yo/avisos")
+def my_sent_alerts(user: Dict[str, Any] = Depends(current_user)):
+    """Últimos avisos enviados al usuario, con su parcela, para verlos en Mis parcelas."""
+    with db.get_engine().begin() as conn:
+        rows = conn.execute(
+            select(db.deliveries, db.parcels.c.nombre.label("parcela_nombre"))
+            .select_from(db.deliveries.outerjoin(db.parcels, db.parcels.c.id == db.deliveries.c.parcela_id))
+            .where(db.deliveries.c.usuario_id == user["id"])
+            .order_by(db.deliveries.c.creado_en.desc())
+            .limit(30)
+        ).mappings().all()
+    return {
+        "avisos": [
+            {"parcela": r["parcela_nombre"], "fecha_evento": r["fecha_evento"].isoformat(), "peligro": r["peligro"],
+             "nivel": r["nivel"], "canal": r["canal"], "estado": r["estado"], "enviado_en": r["creado_en"].isoformat()}
+            for r in rows
+        ],
+    }
+
+
 @router.get("/cuenta/yo/datos")
 def export_my_data(user: Dict[str, Any] = Depends(current_user)):
     """Derecho de acceso (Ley 29733): todos los datos personales guardados del usuario."""
@@ -735,4 +755,6 @@ def run_dispatch(x_sync_key: Optional[str] = Header(default=None, alias="X-Sync-
         raise HTTPException(status_code=503, detail="SYNC_API_KEY no está configurada en el backend")
     if not x_sync_key or not hmac.compare_digest(x_sync_key, settings.sync_api_key):
         raise HTTPException(status_code=401, detail="Clave de sincronización inválida")
-    return dispatch_alerts()
+    from app.accounts.alerts import _run_dispatch
+
+    return _run_dispatch()

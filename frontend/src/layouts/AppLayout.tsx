@@ -288,7 +288,7 @@ export default function AppLayout() {
                       {recentAlerts.slice(0, 5).map((al) => (
                         <li key={al.estacion_id}>
                           <Link
-                            to={`/mapa?estacion=${al.estacion_id}`}
+                            to={`/mapa?id=${al.estacion_id}`}
                             onClick={() => setAlertsOpen(false)}
                             className="flex items-center justify-between rounded-lg px-2 py-1.5 text-xs transition hover:bg-elevated"
                           >

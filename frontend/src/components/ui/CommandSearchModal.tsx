@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Command, MapPin, RadioTower, Search } from 'lucide-react'
+import { searchDistricts } from '../../lib/districtSearch'
+import { titleCase } from '../../lib/text'
 import { intelligenceApi } from '../../services/intelligenceApi'
 
 type SearchItem = {
@@ -54,24 +56,17 @@ export function CommandSearchModal({ open, onClose }: { open: boolean; onClose: 
     let active = true
     setLoading(true)
     setError(null)
-    void intelligenceApi.getMapa()
-      .then((response) => {
+    void intelligenceApi.getForecastLocations()
+      .then((locations) => {
         if (!active) return
-        const districts = response.distritos_riesgo.map((district) => ({
-          id: `district-${district.provincia_norm}-${district.distrito_norm}`,
-          kind: 'Distrito' as const,
-          label: district.distrito_norm,
-          detail: district.provincia_norm,
-          href: `/mapa?distrito=${encodeURIComponent(district.distrito_norm)}&provincia=${encodeURIComponent(district.provincia_norm)}`,
-        }))
-        const stations = response.estaciones.map((station) => ({
-          id: `station-${station.estacion_id}`,
-          kind: 'Estación' as const,
-          label: station.nombre,
-          detail: `${station.provincia} · ${station.estacion_id}`,
-          href: `/mapa?estacion=${encodeURIComponent(station.estacion_id)}`,
-        }))
-        setGeographicItems([...districts, ...stations])
+        // Distritos y estaciones llevan al mapa, que los selecciona, acerca y resalta.
+        setGeographicItems(locations.map((loc) => ({
+          id: `${loc.tipo}-${loc.id}`,
+          kind: loc.tipo === 'ESTACION' ? 'Estación' as const : 'Distrito' as const,
+          label: loc.tipo === 'ESTACION' ? loc.nombre : titleCase(loc.nombre),
+          detail: `${titleCase(loc.provincia ?? '')} · ${loc.id}`,
+          href: `/mapa?id=${encodeURIComponent(loc.id)}`,
+        })))
       })
       .catch((cause: unknown) => {
         if (!active) return
@@ -89,10 +84,14 @@ export function CommandSearchModal({ open, onClose }: { open: boolean; onClose: 
 
   const results = useMemo(() => {
     const needle = normalize(query.trim())
-    const items = [...modules, ...geographicItems]
-    return (needle
-      ? items.filter((item) => normalize(`${item.label} ${item.detail} ${item.kind}`).includes(needle))
-      : modules).slice(0, 40)
+    if (!needle) return modules
+    const moduleHits = modules.filter((item) => normalize(`${item.label} ${item.detail}`).includes(needle))
+    // Lugares: misma búsqueda tolerante a tildes y errores de tipeo que el buscador del mapa.
+    const byId = new Map(geographicItems.map((item) => [item.id.split('-').slice(1).join('-'), item]))
+    const placeHits = searchDistricts(query, geographicItems.map((item) => ({
+      id: item.id.split('-').slice(1).join('-'), nombre: item.label, provincia: item.detail.split(' · ')[0],
+    })), 12).map((match) => byId.get(match.id)!).filter(Boolean)
+    return [...placeHits, ...moduleHits].slice(0, 20)
   }, [geographicItems, query])
 
   useEffect(() => {

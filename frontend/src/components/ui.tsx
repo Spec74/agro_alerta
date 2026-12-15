@@ -1,5 +1,5 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react'
-import { Clock3, Download, type LucideIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { Clock3, type LucideIcon } from 'lucide-react'
 
 type PageHeaderProps = {
   title: string
@@ -64,30 +64,6 @@ export function SurfacePanel({ title, subtitle, action, children, className = ''
 }
 
 export const Panel = SurfacePanel
-
-export function ChartActions() {
-  return (
-    <div className="flex items-center gap-2">
-      <select
-        aria-label="Periodo del gráfico"
-        disabled
-        title="El periodo se podrá elegir al conectar una fuente de datos"
-        className="h-10 rounded-control border border-border bg-surface px-3 text-sm font-semibold text-content shadow-sm disabled:cursor-not-allowed disabled:opacity-90"
-      >
-        <option>7 días</option>
-      </select>
-      <button
-        type="button"
-        disabled
-        aria-label="Exportar gráfico"
-        title="La exportación estará disponible con datos conectados"
-        className="rounded-control border border-border bg-surface p-2.5 text-primary shadow-sm transition hover:bg-app disabled:cursor-not-allowed disabled:text-muted disabled:opacity-90"
-      >
-        <Download aria-hidden="true" className="h-4 w-4" />
-      </button>
-    </div>
-  )
-}
 
 type MetricCardProps = {
   label: string
@@ -173,25 +149,3 @@ export function StatusPill({ children, status }: StatusBadgeProps) {
 
 export const StatusBadge = StatusPill
 
-export const Badge = StatusPill
-
-type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: 'primary' | 'secondary' | 'ghost' | 'danger'
-}
-
-export function Button({ variant = 'primary', className = '', type = 'button', ...props }: ButtonProps) {
-  const variants = {
-    primary: 'bg-primary text-on-primary hover:bg-primary-hover',
-    secondary: 'border border-border bg-surface text-content hover:bg-elevated',
-    ghost: 'text-secondary hover:bg-elevated hover:text-content',
-    danger: 'bg-danger text-white hover:opacity-90',
-  }
-
-  return (
-    <button
-      type={type}
-      className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-full px-5 text-sm font-medium transition duration-150 disabled:pointer-events-none disabled:opacity-50 ${variants[variant]} ${className}`}
-      {...props}
-    />
-  )
-}

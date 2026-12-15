@@ -133,6 +133,13 @@ def test_dispatch_sends_once_per_event_and_respects_unsubscribe(client, monkeypa
     mail = client.outbox[-1]
     assert "helada" in mail["subject"].lower() and "Papa alta" in mail["text"]
     assert "/baja?token=" in mail["text"]
+    assert any(day in mail["text"] for day in alerts.WEEKDAYS_ES), "el día debe ir en castellano"
+    assert "172 escenarios" in mail["html"]
+    # El productor ve el aviso enviado en Mis parcelas.
+    sent = client.get("/api/v1/cuenta/yo/avisos", headers=headers).json()["avisos"]
+    assert sent and sent[0]["parcela"] == "Papa alta" and sent[0]["canal"] == "email" and sent[0]["estado"] in ("enviado", "simulado")
+    # Queda registrada la hora del despacho: tras un reinicio no se repite.
+    assert alerts._read_last_run() is not None
     # Segunda ejecución con el mismo pronóstico: no se repite el correo.
     assert client.post("/api/v1/alertas/despachar", headers={"X-Sync-Key": "clave-sync"}).json()["correos"] == 0
     assert len(client.outbox) == sent_before + 1
@@ -289,3 +296,16 @@ def test_migration_adds_new_columns_to_existing_table():
     assert db.init_accounts_db()
     columns = {c["name"] for c in inspect(engine).get_columns("agro_parcelas")}
     assert {"contorno", "origen_area", "cultivo"} <= columns
+
+
+def test_spanish_day_and_missed_run_recovery():
+    from datetime import datetime
+
+    assert alerts.spanish_day("2026-12-15") == "martes 15/12"
+    tz = alerts.LIMA_TZ
+    at_0800 = datetime(2026, 12, 15, 8, 0, tzinfo=tz)
+    assert alerts.missed_run(at_0800, None) is True
+    assert alerts.missed_run(at_0800, datetime(2026, 12, 15, 7, 46, tzinfo=tz)) is False
+    assert alerts.missed_run(at_0800, datetime(2026, 12, 14, 17, 1, tzinfo=tz)) is True
+    # Pasadas 8 h del horario ya no se recupera (el aviso perdió vigencia).
+    assert alerts.missed_run(datetime(2026, 12, 15, 16, 30, tzinfo=tz), datetime(2026, 12, 14, 17, 1, tzinfo=tz)) is False

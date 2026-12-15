@@ -161,7 +161,9 @@ export default function RiskMap() {
       list.set(p.ubigeo, { id: p.ubigeo, nombre: p.nombre_fuente ?? p.distrito_norm ?? p.ubigeo, provincia: p.provincia_fuente ?? p.provincia_norm ?? '', lat: p.centroide_lat, lon: p.centroide_lon })
     }
     for (const loc of Object.values(byId)) {
-      if (loc.tipo === 'DISTRITO' && !list.has(loc.id)) list.set(loc.id, { id: loc.id, nombre: loc.nombre, provincia: loc.provincia ?? '', lat: loc.lat, lon: loc.lon })
+      if (list.has(loc.id)) continue
+      // Distritos sin polígono y estaciones SENAMHI: se encuentran y se marcan por su punto.
+      if (loc.tipo === 'DISTRITO' || loc.tipo === 'ESTACION') list.set(loc.id, { id: loc.id, nombre: loc.nombre, provincia: loc.provincia ?? '', lat: loc.lat, lon: loc.lon })
     }
     return [...list.values()]
   }, [polygons, byId])

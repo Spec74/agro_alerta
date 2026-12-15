@@ -57,16 +57,6 @@ export interface TopographicHorizonForecast {
   fuente_variables_fisicas: string | null;
 }
 
-export interface TopographicProfile {
-  altitud_valle_p10_m?: number | null;
-  altitud_ladera_p85_m?: number | null;
-  tpi_valle_p10_m?: number | null;
-  tpi_2500_m?: number | null;
-  cad_valle_p90?: number | null;
-  cad_index?: number | null;
-  pronostico: Record<"+1d" | "+2d" | "+3d", TopographicHorizonForecast>;
-}
-
 export interface PrediccionIntegralResponse {
   modelo_version?: string;
   intervalos_conformales_disponibles?: boolean;
@@ -113,148 +103,6 @@ export interface PrediccionIntegralResponse {
     criterio_umbral?: "etapa_actual" | "etapa_mas_sensible" | "referencial";
     etapa_referencia?: string | null;
     acciones: Array<{ amenaza: string; recomendacion: string }>;
-  };
-}
-
-export interface MapTimelineStep {
-  index: number;
-  fecha: string;
-  etiqueta: string;
-  es_pronostico: boolean;
-  mae_c: number | null;
-}
-
-export interface MapTimeSeriesPoint {
-  tmin_c: number | null;
-  tmax_c: number | null;
-  pp_mm: number | null;
-  hr_pct: number | null;
-  prob_helada_pct: number | null;
-}
-
-export interface MapStation {
-  estacion_id: string;
-  nombre: string;
-  provincia: string;
-  distrito: string;
-  lat: number;
-  lon: number;
-  altitud: number;
-  altitud_msnm: number;
-  fecha_obs: string | null;
-  /** Fuente de la última observación (SENAMHI_REAL, OPEN_METEO_CALIBRATED…). */
-  fuente_obs?: string | null;
-  /** Fecha del último dato oficial de SENAMHI (real o histórico). */
-  fecha_ultimo_dato_senamhi?: string | null;
-  tmin_actual_c: number | null;
-  tmax_actual_c: number | null;
-  amplitud_termica_c: number | null;
-  pp_24h_mm: number | null;
-  hr_actual_pct: number | null;
-  vpd_actual_kpa: number | null;
-  spi3: number | null;
-  dias_secos_consecutivos: number;
-  dias_helada_mes: number;
-  nivel_riesgo_actual: RiskLevel;
-  probabilidad_helada_24h_pct: number;
-  tmin_pronosticada_24h_c: number | null;
-  serie_10d: MapTimeSeriesPoint[];
-  tpi_500_m?: number | null;
-  tpi_2500_m?: number | null;
-  cad_index?: number | null;
-  modelo_version?: string;
-  pronostico: Record<"+1d" | "+2d" | "+3d", Omit<HorizonteHelada, "modelo" | "tmin_estimada_c"> & {
-    tmin_estimada_c: number | null;
-    temp_bulbo_humedo_c?: number | null;
-    tipo_helada?: "SIN_HELADA" | "HELADA_BLANCA" | "HELADA_NEGRA" | null;
-    anomalia_topografica_cad_c?: number | null;
-    fenologia?: PhenologyRisk | null;
-  }>;
-}
-
-export interface MapDistrict {
-  ubigeo: string | null;
-  provincia_norm: string;
-  distrito_norm: string;
-  centroide_lat: number | null;
-  centroide_lon: number | null;
-  estacion_id: string | null;
-  estacion_nombre: string | null;
-  estacion_altitud_msnm: number | null;
-  altitud_referencia_msnm: number | null;
-  distancia_estacion_km: number | null;
-  delta_termico_c: number;
-  temperatura_ajustada_por_altitud: boolean;
-  temperatura_ajustada_por_topografia?: boolean;
-  tpi_2500_m?: number | null;
-  cad_index?: number | null;
-  pronostico_topografico?: Record<"+1d" | "+2d" | "+3d", TopographicHorizonForecast>;
-  fondo_valle?: TopographicProfile;
-  ladera_media?: TopographicProfile;
-  fecha_obs: string | null;
-  tmin_actual_c: number | null;
-  tmax_actual_c: number | null;
-  amplitud_termica_c: number | null;
-  pp_24h_mm: number | null;
-  hr_actual_pct: number | null;
-  vpd_actual_kpa: number | null;
-  spi3: number | null;
-  dias_secos_consecutivos: number;
-  nivel_estres_hidrico: "NORMAL" | "LEVE" | "MODERADO" | "SEVERO";
-  riesgo_radiativo: "BAJO" | "MODERADO" | "ALTO";
-  riesgo_radiativo_explicacion: string;
-  probabilidad_helada_24h_pct: number;
-  tmin_pronosticada_24h_c: number | null;
-  probabilidad_helada_48h_pct: number;
-  tmin_pronosticada_48h_c: number | null;
-  probabilidad_helada_72h_pct: number;
-  tmin_pronosticada_72h_c: number | null;
-  nivel_riesgo_actual: RiskLevel;
-  sup_sembrada_prom_ha: number;
-  pct_perdida_prom: number;
-  prob_riesgo_campana: number;
-  sup_en_riesgo_ha: number;
-  datos_dra_disponibles: boolean;
-  /** Última campaña con registro DRA para el distrito (p. ej. "2022-23"). */
-  ultima_campana_dra?: string | null;
-  cap_evento: string;
-  cap_severidad: "Extreme" | "Severe" | "Moderate" | "Minor";
-  cap_urgencia: "Immediate" | "Expected" | "Future";
-  cap_certeza: "Observed" | "Likely" | "Possible";
-  alerta_fogasa_sac: boolean;
-  cultivos_vulnerables: string[];
-  cultivos_vulnerables_detalle: Array<{
-    cultivo: string;
-    umbral_critico_c: number;
-  }>;
-  accion_recomendada: string;
-  protocolo_finca: Array<{
-    ventana: "24-48h antes" | "6-12h antes (noche)" | "Post-evento / Manejo de humedad";
-    accion: string;
-  }>;
-}
-
-export interface MapResponse {
-  modelo_version?: string;
-  intervalos_conformales_disponibles?: boolean;
-  topografia_disponible?: boolean;
-  nwp_diagnostico?: string | null;
-  estaciones: MapStation[];
-  distritos_riesgo: MapDistrict[];
-  timeline_steps: MapTimelineStep[];
-  resumen_regional: {
-    distritos_critico?: number;
-    distritos_alto: number;
-    distritos_moderado: number;
-    distritos_bajo: number;
-    total_distritos: number;
-    distritos_con_datos_dra: number;
-    periodo_dra?: DraPeriod;
-    distritos_sin_datos_dra: number;
-    sup_sembrada_total_ha: number;
-    sup_en_riesgo_total_ha: number;
-    sup_sembrada_expuesta_ha: number;
-    emitido_en: string;
   };
 }
 
@@ -336,14 +184,7 @@ export const intelligenceApi = {
   getMonitoreo: (estacionId: string, dias = 30) =>
     api.get(`/monitoreo/${estacionId}`, { params: { dias } }).then((r) => r.data),
   getAlertas: () => api.get<{ alertas: AlertItem[] }>("/alertas").then((r) => r.data.alertas),
-  getAlertasCap: () => api.get("/alertas/cap").then((r) => r.data),
   getUrlExportarCapXml: () => `${api.defaults.baseURL}/alertas/cap?formato=xml`,
-  getMapa: () => api.get<MapResponse>("/mapa", { timeout: 60000 }).then((r) => r.data),
-  getPrediccionHeladas: (params: {
-    cultivo: "papa" | "maiz" | "quinua" | "cebada" | "haba";
-    fecha_siembra?: string;
-    estacion_id?: string;
-  }) => api.get<MapResponse>("/prediccion/heladas", { params, timeout: 60000 }).then((r) => r.data),
   getPrediccionIntegral: (params: {
     distrito?: string;
     ubigeo?: string;

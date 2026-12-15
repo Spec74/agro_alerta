@@ -26,15 +26,15 @@ export const RISK_SCALE: Record<RiskLevel, RiskSpec> = {
   },
   MODERADO: {
     rank: 1, label: 'Moderado', operational: 'Vigilancia', tone: 'watch', iso22324: 'amarillo',
-    mapHex: '#facc15', symbol: '!', cap: 'Moderate', action: 'Esté atento: prepare las medidas de protección.',
+    mapHex: '#facc15', symbol: '!', cap: 'Moderate', action: 'Mantente atento y prepara las medidas de protección.',
   },
   ALTO: {
     rank: 2, label: 'Alto', operational: 'Alerta', tone: 'alert', iso22324: 'naranja',
-    mapHex: '#f97316', symbol: '▲', cap: 'Severe', action: 'Prepárese: aplique la protección antes del anochecer.',
+    mapHex: '#f97316', symbol: '▲', cap: 'Severe', action: 'Prepárate: aplica la protección antes del anochecer.',
   },
   CRITICO: {
     rank: 3, label: 'Crítico', operational: 'Peligro', tone: 'danger', iso22324: 'rojo',
-    mapHex: '#ef4444', symbol: '◆', cap: 'Extreme', action: 'Actúe ya: helada severa probable; proteja cultivos y animales.',
+    mapHex: '#ef4444', symbol: '◆', cap: 'Extreme', action: 'Actúa ya: helada severa probable; protege cultivos y animales.',
   },
 }
 
@@ -70,22 +70,4 @@ export function frostRiskLevel(probabilityPct: number | null | undefined, tminC:
   return 'BAJO'
 }
 
-/** Riesgo de pérdida de campaña (probabilidad histórica %), mismos cortes que el backend. */
-export function campaignRiskLevel(probabilityPct: number): RiskLevel {
-  if (probabilityPct >= 75) return 'CRITICO'
-  if (probabilityPct >= 55) return 'ALTO'
-  if (probabilityPct >= 35) return 'MODERADO'
-  return 'BAJO'
-}
-
-export function emptyRiskCounts(): Record<RiskLevel, number> {
-  return { CRITICO: 0, ALTO: 0, MODERADO: 0, BAJO: 0 }
-}
-
 /** Estrés hídrico (NORMAL/LEVE/MODERADO/SEVERO) proyectado sobre la misma escala de color. */
-export function waterStressLevel(value: string | null | undefined): RiskLevel {
-  if (value === 'SEVERO') return 'CRITICO'
-  if (value === 'MODERADO') return 'ALTO'
-  if (value === 'LEVE') return 'MODERADO'
-  return 'BAJO'
-}

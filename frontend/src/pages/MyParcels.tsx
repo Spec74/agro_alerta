@@ -1,3 +1,4 @@
+import { titleCase } from '../lib/text'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { CircleMarker, MapContainer, Polygon, TileLayer, Tooltip } from 'react-leaflet'
@@ -15,6 +16,7 @@ import {
   type AlertLevel,
   type Parcel,
   type ParcelStatus,
+  type SentAlert,
 } from '../services/accountsApi'
 
 const inputClass = 'w-full rounded-control border border-border bg-app px-3 py-2 text-sm text-content focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30'
@@ -168,7 +170,7 @@ function ParcelCard({ parcel, onChange, onDelete }: { parcel: Parcel; onChange: 
         <div>
           <h3 id={`parcela-${parcel.id}`} className="text-base font-bold text-content">{parcel.nombre}</h3>
           <p className="text-xs text-secondary">
-            {parcel.cultivo_nombre} · {parcel.distrito ?? '—'} · {Math.round(parcel.altitud_m).toLocaleString('es-PE')} m
+            {parcel.cultivo_nombre} · {parcel.distrito ? titleCase(parcel.distrito) : '—'} · {Math.round(parcel.altitud_m).toLocaleString('es-PE')} m
             {parcel.area_ha ? ` · ${formatArea(parcel.area_ha)}${parcel.origen_area === 'declarada' ? ' (declarada)' : ''}` : ''}
             {parcel.fecha_siembra ? ` · sembrada el ${formatDay(parcel.fecha_siembra)}` : ' · sin fecha de siembra'}
           </p>
@@ -230,9 +232,42 @@ function ParcelCard({ parcel, onChange, onDelete }: { parcel: Parcel; onChange: 
       </div>
       {moving && <LocationEditor parcel={parcel} onCancel={() => setMoving(false)} onSaved={(updated) => { onChange(updated); setMoving(false) }} />}
       <p className="mt-2 text-xs text-muted">
-        {parcel.lat.toFixed(5)}, {parcel.lon.toFixed(5)} · {parcel.origen_ubicacion === 'contorno' ? `contorno de ${parcel.contorno ? parcel.contorno.length - 1 : 0} esquinas` : parcel.origen_ubicacion === 'gps' ? `GPS ±${parcel.precision_m ?? '?'} m` : parcel.origen_ubicacion === 'mapa' ? 'marcada en el mapa' : 'coordenadas escritas'} · altitud: {parcel.origen_altitud}
+        {parcel.lat.toFixed(5)}, {parcel.lon.toFixed(5)} · {parcel.origen_ubicacion === 'contorno' ? `contorno de ${parcel.contorno ? parcel.contorno.length - 1 : 0} esquinas` : parcel.origen_ubicacion === 'gps' ? (parcel.precision_m ? `GPS ±${Math.round(parcel.precision_m)} m` : 'GPS') : parcel.origen_ubicacion === 'mapa' ? 'marcada en el mapa' : 'coordenadas escritas'} · altitud: {parcel.origen_altitud}
       </p>
     </article>
+  )
+}
+
+const HAZARD_LABEL = { helada: 'Helada', sequia_siembra: 'Pocas lluvias tras la siembra' } as const
+const STATE_LABEL = { enviado: 'Enviado', simulado: 'Registrado (correo en modo de prueba)', fallido: 'No se pudo enviar' } as const
+const sentFormat = new Intl.DateTimeFormat('es-PE', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima' })
+const eventFormat = new Intl.DateTimeFormat('es-PE', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' })
+
+/** Avisos ya enviados al productor: qué, para qué parcela y cuándo (transparencia del servicio). */
+function SentAlerts() {
+  const [items, setItems] = useState<SentAlert[] | null>(null)
+  useEffect(() => { accountsApi.sentAlerts().then(setItems).catch(() => setItems([])) }, [])
+  return (
+    <Panel title="Avisos enviados" subtitle="Últimos avisos de helada y de falta de lluvia para tus parcelas">
+      {items === null && <p className="flex items-center gap-2 text-sm text-secondary"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />Cargando…</p>}
+      {items && items.length === 0 && <p className="text-sm text-secondary">Aún no hubo avisos: tus parcelas no tuvieron riesgo desde que las registraste. Revisamos el pronóstico a las 7:45 y a las 17:00.</p>}
+      {items && items.length > 0 && (
+        <ul className="divide-y divide-border">
+          {items.map((item) => (
+            <li key={`${item.enviado_en}-${item.parcela}-${item.peligro}-${item.canal}`} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+              <span className="min-w-0">
+                <span className="font-medium text-content">{HAZARD_LABEL[item.peligro]} · {item.parcela ?? 'Parcela eliminada'}</span>
+                <span className="block text-xs text-secondary">Para el {eventFormat.format(new Date(`${item.fecha_evento}T12:00:00Z`))} · {item.canal === 'email' ? 'correo' : 'SMS'} del {sentFormat.format(new Date(item.enviado_en))}</span>
+              </span>
+              <span className="flex items-center gap-2">
+                <StatusBadge status={riskTone(item.nivel)}>{riskShortLabel(item.nivel)}</StatusBadge>
+                <span className={`text-xs ${item.estado === 'fallido' ? 'text-danger' : 'text-muted'}`}>{STATE_LABEL[item.estado]}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
   )
 }
 
@@ -282,23 +317,25 @@ function Preferences() {
             <input type="checkbox" checked={user.notificar_email} disabled={!user.acepta_alertas} onChange={(e) => save({ notificar_email: e.target.checked })} />
             Por correo
           </label>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={user.notificar_sms} disabled={!user.acepta_alertas || !user.sms_disponible} onChange={(e) => save({ notificar_sms: e.target.checked })} />
-            Por SMS (niveles alto y crítico){!user.sms_disponible && <span className="text-xs text-muted"> · aún no habilitado</span>}
-          </label>
+          {user.sms_disponible && (
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={user.notificar_sms} disabled={!user.acepta_alertas} onChange={(e) => save({ notificar_sms: e.target.checked })} />
+              Por SMS (niveles alto y crítico)
+            </label>
+          )}
           <label className={`${labelClass} max-w-xs`}>
             Avisarme
             <select value={user.nivel_minimo} onChange={(e) => save({ nivel_minimo: e.target.value as AlertLevel })} className={inputClass}>
               {LEVEL_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
           </label>
-          <div className="flex items-end gap-2">
+          {user.sms_disponible && <div className="flex items-end gap-2">
             <label className={`${labelClass} max-w-[12rem]`}>
               Celular
               <input type="tel" inputMode="tel" placeholder="987654321" value={phone} onChange={(e) => setPhone(e.target.value)} className={inputClass} />
             </label>
             <button type="button" onClick={() => save({ telefono: phone || null })} className="rounded-control border border-border px-3 py-2 text-xs font-semibold text-content">Guardar</button>
-          </div>
+          </div>}
           <p className="text-xs text-muted">Revisamos tus parcelas a las 7:45 y a las 17:00 y te avisamos una sola vez por cada evento.</p>
         </fieldset>
         <div className="space-y-3 text-sm">
@@ -405,6 +442,7 @@ export default function MyParcels() {
         </div>
       </Panel>
 
+      <SentAlerts />
       <Preferences />
     </div>
   )

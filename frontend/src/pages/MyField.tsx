@@ -254,7 +254,7 @@ export default function MyField() {
           )}
         <div className="mt-3 flex flex-wrap gap-4 text-xs font-semibold">
           <Link to={`/pronostico?id=${districtId}`} className="text-primary hover:underline">Ver los 15 días con gráficos</Link>
-          <Link to="/mapa" className="text-primary hover:underline">Ver en el mapa de riesgo</Link>
+          <Link to={`/mapa?id=${districtId}`} className="text-primary hover:underline">Ver en el mapa de riesgo</Link>
         </div>
       </Panel>
 

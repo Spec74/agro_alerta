@@ -241,8 +241,8 @@ export default function Forecast15() {
                     <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'var(--chart-grid)', opacity: 0.4 }}
                       labelFormatter={(value) => chartDay(String(value))}
                       formatter={(value) => [likelihoodText(Number(value)), 'Lluvia de 1 mm o más']} />
-                    <ReferenceLine y={30} stroke={CHART_COLORS.reference} strokeDasharray="4 4" label={{ value: 'posible', position: 'right', fill: 'var(--text-secondary)', fontSize: 11 }} />
-                    <ReferenceLine y={60} stroke={CHART_COLORS.reference} strokeDasharray="4 4" label={{ value: 'probable', position: 'right', fill: 'var(--text-secondary)', fontSize: 11 }} />
+                    <ReferenceLine y={30} stroke={CHART_COLORS.reference} strokeDasharray="4 4" label={{ value: 'posible', position: 'right', fill: 'var(--text-secondary)', fontSize: 12 }} />
+                    <ReferenceLine y={60} stroke={CHART_COLORS.reference} strokeDasharray="4 4" label={{ value: 'probable', position: 'right', fill: 'var(--text-secondary)', fontSize: 12 }} />
                     <Bar dataKey="lluvia" fill={CHART_COLORS.rain} radius={[4, 4, 0, 0]} maxBarSize={28} />
                   </BarChart>
                 </ResponsiveContainer>
@@ -267,7 +267,7 @@ export default function Forecast15() {
                       formatter={(value, name) => name === 'rango' && Array.isArray(value)
                         ? [`${value[0]} a ${value[1]} °C`, '8 de cada 10 casos']
                         : [`${value} °C`, 'Mínima más probable']} />
-                    <ReferenceLine y={0} stroke={CHART_COLORS.reference} strokeWidth={1.5} label={{ value: '0 °C', position: 'right', fill: 'var(--text-secondary)', fontSize: 11 }} />
+                    <ReferenceLine y={0} stroke={CHART_COLORS.reference} strokeWidth={1.5} label={{ value: '0 °C', position: 'right', fill: 'var(--text-secondary)', fontSize: 12 }} />
                     <Area dataKey="rango" stroke="none" fill={CHART_COLORS.tmin} fillOpacity={0.3} isAnimationActive={false} />
                     <Line dataKey="tmin" stroke={CHART_COLORS.tmin} strokeWidth={2} dot={{ r: 4, strokeWidth: 2, stroke: 'var(--bg-surface)', fill: CHART_COLORS.tmin }} connectNulls={false} />
                   </ComposedChart>
@@ -280,7 +280,7 @@ export default function Forecast15() {
             <div className="overflow-x-auto">
               <table className="w-full min-w-[760px] text-left text-sm">
                 <caption className="sr-only">Pronóstico diario de lluvia y helada para {data.ubicacion.nombre}</caption>
-                <thead className="border-b border-border text-xs uppercase tracking-wide text-secondary">
+                <thead className="border-b border-border text-xs  text-secondary">
                   <tr>
                     <th scope="col" className="px-3 py-2">Día</th>
                     <th scope="col" className="px-3 py-2 text-right">Prob. lluvia</th>
@@ -296,23 +296,23 @@ export default function Forecast15() {
                     <tr key={day.fecha} className="border-b border-border/60">
                       <th scope="row" className="px-3 py-2 font-semibold text-content">
                         {formatDay(day.fecha)}
-                        {(day.modelos ?? 5) <= LOW_CONFIDENCE_MODELS && <span className="block text-[11px] font-normal text-muted">menor confianza ({day.modelos} {day.modelos === 1 ? 'modelo' : 'modelos'})</span>}
+                        {(day.modelos ?? 5) <= LOW_CONFIDENCE_MODELS && <span className="block text-xs font-normal text-muted">menor confianza ({day.modelos} {day.modelos === 1 ? 'modelo' : 'modelos'})</span>}
                       </th>
                       <td className="px-3 py-2 text-right tabular-nums">
                         {pct(day.lluvia.prob_ge_1mm_pct)}
                         {data.calibracion_local && day.lluvia.prob_ge_1mm_sin_calibrar_pct !== undefined && day.lluvia.prob_ge_1mm_sin_calibrar_pct !== day.lluvia.prob_ge_1mm_pct && (
-                          <span className="block text-[11px] text-muted">modelo sin calibrar: {pct(day.lluvia.prob_ge_1mm_sin_calibrar_pct ?? null)}</span>
+                          <span className="block text-xs text-muted">modelo sin calibrar: {pct(day.lluvia.prob_ge_1mm_sin_calibrar_pct ?? null)}</span>
                         )}
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums">
                         {mm(day.lluvia.mm_p50)}
-                        <span className="block text-[11px] text-muted">{day.lluvia.mm_p10 ?? '—'}–{day.lluvia.mm_p90 ?? '—'} mm</span>
+                        <span className="block text-xs text-muted">{day.lluvia.mm_p10 ?? '—'}–{day.lluvia.mm_p90 ?? '—'} mm</span>
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums">{pct(day.lluvia.prob_ge_10mm_pct)}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{pct(day.helada.prob_tmin_le_0_pct)}</td>
                       <td className="px-3 py-2 text-right tabular-nums">
                         {day.helada.tmin_p50_c ?? '—'} °C
-                        <span className="block text-[11px] text-muted">{day.helada.tmin_p10_c ?? '—'} a {day.helada.tmin_p90_c ?? '—'} °C</span>
+                        <span className="block text-xs text-muted">{day.helada.tmin_p10_c ?? '—'} a {day.helada.tmin_p90_c ?? '—'} °C</span>
                       </td>
                       <td className="px-3 py-2"><StatusBadge status={riskTone(day.helada.nivel_riesgo)}>{riskLabel(day.helada.nivel_riesgo)}</StatusBadge></td>
                     </tr>

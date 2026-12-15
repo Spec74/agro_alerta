@@ -66,9 +66,7 @@ export default function AppLayout() {
   )
   const [apiStatus, setApiStatus] = useState<'checking' | 'online' | 'offline'>('checking')
   const location = useLocation()
-  const pageTitle = location.pathname === '/prediccion'
-    ? 'Predicción de heladas'
-    : routeTitles[location.pathname] ?? 'AgroAlerta'
+  const pageTitle = routeTitles[location.pathname] ?? null
   const immersiveMap = location.pathname === '/mapa'
   const section = sectionFor(location.pathname)
 
@@ -128,14 +126,14 @@ export default function AppLayout() {
       <a href="#contenido-principal" className="skip-link">Saltar al contenido principal</a>
       {open && (
         <button
-          className="fixed inset-0 z-30 bg-content/20 backdrop-blur-sm lg:hidden"
+          className="fixed inset-0 z-30 bg-content/20 lg:hidden"
           onClick={() => setOpen(false)}
           aria-label="Cerrar menú de navegación"
         />
       )}
 
       <aside
-        className={`app-sidebar fixed inset-y-0 left-0 z-40 flex w-sidebar flex-col border-r border-border bg-surface/70 text-content transition-all duration-200 backdrop-blur-2xl ${
+        className={`app-sidebar fixed inset-y-0 left-0 z-40 flex w-sidebar flex-col border-r border-border bg-surface text-content transition-all duration-200 ${
           open ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         } ${collapsed ? 'lg:w-sidebar-collapsed' : 'lg:w-sidebar'}`}
       >
@@ -145,12 +143,12 @@ export default function AppLayout() {
             aria-label="Ir a la página principal de AgroAlerta"
             className="flex min-w-0 items-center gap-3 text-content transition-opacity hover:opacity-80"
           >
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary-soft text-on-primary-soft">
               <Sprout className="h-4.5 w-4.5" strokeWidth={1.8} />
             </span>
             <span className={`min-w-0 ${collapsed ? 'lg:hidden' : ''}`}>
-              <span className="block truncate font-display text-xs font-bold tracking-[0.14em]">AGROALERTA</span>
-              <span className="mt-0.5 block text-[10px] text-muted">Ayacucho · Perú</span>
+              <span className="block truncate font-display text-xs font-bold">AGROALERTA</span>
+              <span className="mt-0.5 block text-xs text-muted">Ayacucho · Perú</span>
             </span>
           </Link>
           <button
@@ -173,7 +171,7 @@ export default function AppLayout() {
         <nav aria-label="Navegación principal" className="flex-1 space-y-6 overflow-y-auto px-2.5 py-5">
           {navigation.map(({ section, links }) => (
             <section key={section}>
-              <h2 className={`mb-2 px-2.5 text-[11px] font-semibold uppercase tracking-[0.17em] text-muted ${collapsed ? 'lg:hidden' : ''}`}>
+              <h2 className={`mb-2 px-2.5 text-xs font-semibold  text-muted ${collapsed ? 'lg:hidden' : ''}`}>
                 {section}
               </h2>
               <div className="space-y-1">
@@ -186,16 +184,16 @@ export default function AppLayout() {
                     aria-label={collapsed ? label : undefined}
                     className={() => {
                       const isActive = match.some((path) => location.pathname === path || location.pathname.startsWith(`${path}/`))
-                      return `relative flex min-h-10 items-center gap-3 rounded-xl px-2.5 py-2 text-xs transition-colors ${
+                      return `relative flex min-h-11 items-center gap-3 rounded-full px-4 py-2 text-sm transition-colors ${
                         collapsed ? 'lg:justify-center lg:px-0' : ''
                       } ${
                         isActive
-                          ? 'bg-primary/10 font-semibold text-primary before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-primary'
+                          ? 'bg-primary-soft font-semibold text-on-primary-soft'
                           : 'text-secondary hover:bg-elevated hover:text-content'
                       }`
                     }}
                   >
-                    <Icon aria-hidden="true" className="h-[17px] w-[17px] shrink-0" strokeWidth={1.8} />
+                    <Icon aria-hidden="true" className="h-5 w-5 shrink-0" strokeWidth={1.8} />
                     <span className={collapsed ? 'lg:hidden' : ''}>{label}</span>
                   </NavLink>
                 ))}
@@ -205,7 +203,7 @@ export default function AppLayout() {
         </nav>
 
         <div className={`border-t border-border px-3.5 py-3.5 ${collapsed ? 'lg:px-2' : ''}`}>
-          <div className={`flex items-center gap-2 text-[10px] text-muted ${collapsed ? 'lg:justify-center' : ''}`} title={collapsed ? 'Telemetría agrometeorológica' : undefined}>
+          <div className={`flex items-center gap-2 text-xs text-muted ${collapsed ? 'lg:justify-center' : ''}`} title={collapsed ? 'Telemetría agrometeorológica' : undefined}>
             <Activity className="h-3.5 w-3.5 shrink-0 text-primary" strokeWidth={1.8} />
             <span className={collapsed ? 'lg:hidden' : ''} role="status">
               {apiStatus === 'online' ? 'Servicio en línea' : apiStatus === 'offline' ? 'Servicio sin conexión' : 'Verificando servicio…'}
@@ -215,7 +213,7 @@ export default function AppLayout() {
       </aside>
 
       <div className={`min-h-screen transition-[padding] duration-200 ${collapsed ? 'lg:pl-sidebar-collapsed' : 'lg:pl-sidebar'}`}>
-        <header className="app-topbar sticky top-0 z-20 h-14 border-b-0 bg-app/60 backdrop-blur-2xl">
+        <header className="app-topbar sticky top-0 z-20 h-14 border-b-0 bg-app">
           <div className="flex h-full items-center gap-3 px-3.5 sm:px-5 xl:px-6">
             <button
               className="rounded-lg p-2 text-secondary transition hover:bg-elevated lg:hidden"
@@ -225,67 +223,59 @@ export default function AppLayout() {
               <Menu className="h-4.5 w-4.5" strokeWidth={1.8} />
             </button>
 
-            <p className="min-w-0 truncate text-[11px] font-medium text-muted">
-              <span className="text-secondary">AgroAlerta</span>
-              <span className="px-1.5 text-muted">/</span>
-              <span className="text-content">{pageTitle}</span>
+            <p className="min-w-0 truncate text-xs font-medium text-muted">
+              <span className={pageTitle ? 'text-secondary' : 'text-content'}>AgroAlerta</span>
+              {pageTitle && <><span className="px-1.5 text-muted">/</span><span className="text-content">{pageTitle}</span></>}
             </p>
 
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
-              className="ml-auto flex h-9 min-w-0 max-w-[25rem] flex-1 items-center gap-2 rounded-lg border border-border bg-surface px-3 text-left text-xs text-muted transition hover:bg-elevated sm:ml-4"
+              className="ml-auto flex h-10 min-w-0 max-w-[28rem] flex-1 items-center gap-2 rounded-full bg-elevated px-4 text-left text-sm text-muted transition hover:bg-elevated-2 sm:ml-4"
               aria-label="Buscar distrito o estación (Ctrl+K)"
             >
-              <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-primary" />
+              <Search aria-hidden="true" className="h-4 w-4 shrink-0 text-secondary" />
               <span className="hidden truncate sm:inline">Buscar distrito o estación…</span>
               <span className="truncate sm:hidden">Buscar…</span>
-              <kbd className="ml-auto hidden shrink-0 items-center gap-0.5 rounded border border-border px-1.5 py-0.5 font-mono text-[11px] text-muted md:inline-flex">
+              <kbd className="ml-auto hidden shrink-0 items-center gap-0.5 rounded border border-border px-1.5 py-0.5 font-mono text-xs text-muted md:inline-flex">
                 <Command className="h-2.5 w-2.5" /> K
               </kbd>
             </button>
 
-            <div className="flex shrink-0 items-center gap-2 rounded-full border border-border bg-surface px-2.5 py-1.5 text-[11px] text-secondary sm:px-3 sm:text-[10px]" aria-live="polite">
-              <span className={`h-1.5 w-1.5 rounded-full ${apiStatus === 'online' ? 'bg-primary' : apiStatus === 'offline' ? 'bg-subtle' : 'animate-pulse bg-primary'}`} />
-              <span className="hidden sm:inline">{apiStatus === 'online' ? 'En línea' : apiStatus === 'offline' ? 'Sin conexión' : 'Verificando'}</span>
-              <span className="hidden text-muted md:inline">·</span>
-              <span className="hidden md:inline">Ayacucho</span>
-            </div>
-
             <button
               type="button"
               onClick={toggleTheme}
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border bg-surface text-secondary transition hover:bg-elevated hover:text-content"
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-secondary transition hover:bg-elevated hover:text-content"
               aria-label={theme === 'light' ? 'Activar tema oscuro' : 'Activar tema claro'}
               title={theme === 'light' ? 'Tema oscuro' : 'Tema claro'}
             >
               {theme === 'light'
-                ? <Moon aria-hidden="true" className="h-4 w-4" strokeWidth={1.8} />
-                : <Sun aria-hidden="true" className="h-4 w-4" strokeWidth={1.8} />}
+                ? <Moon aria-hidden="true" className="h-5 w-5" strokeWidth={1.8} />
+                : <Sun aria-hidden="true" className="h-5 w-5" strokeWidth={1.8} />}
             </button>
 
             <div className="relative hidden sm:block">
               <button
                 type="button"
                 onClick={() => setAlertsOpen((v) => !v)}
-                className="relative inline-flex rounded-lg border border-border bg-surface p-2 text-secondary transition hover:bg-elevated hover:text-content"
+                className="relative grid h-10 w-10 place-items-center rounded-full text-secondary transition hover:bg-elevated hover:text-content"
                 aria-label="Notificaciones de alertas activas"
                 aria-expanded={alertsOpen}
                 title="Notificaciones"
               >
-                <Bell className="h-4 w-4" strokeWidth={1.8} />
+                <Bell className="h-5 w-5" strokeWidth={1.8} />
                 {recentAlerts.some((a) => a.nivel_riesgo !== 'BAJO') && (
                   <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-danger" />
                 )}
               </button>
               {alertsOpen && (
-                <div className="absolute right-0 top-11 z-50 w-80 rounded-xl border border-border bg-surface p-3 shadow-2xl">
+                <div className="absolute right-0 top-11 z-50 w-80 rounded-2xl border border-border bg-surface p-3 shadow-elevated">
                   <div className="mb-2 flex items-center justify-between border-b border-border pb-2">
                     <span className="text-xs font-bold text-content">Avisos térmicos (+24h)</span>
                     <Link
                       to="/mi-campo"
                       onClick={() => setAlertsOpen(false)}
-                      className="text-[11px] font-semibold text-primary hover:underline"
+                      className="text-xs font-semibold text-primary hover:underline"
                     >
                       Ver todos
                     </Link>
@@ -303,12 +293,12 @@ export default function AppLayout() {
                           >
                             <span className="min-w-0 truncate">
                               <strong className="block truncate text-content">{al.estacion_nombre}</strong>
-                              <span className="text-[10px] text-muted">
+                              <span className="text-xs text-muted">
                                 Tmin {al.tmin_pronosticada_24h_c} °C · {al.probabilidad_24h_pct}%
                               </span>
                             </span>
                             <span
-                              className={`ml-2 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              className={`ml-2 shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${
                                 RISK_BADGE_CLASS[riskTone(al.nivel_riesgo)]
                               }`}
                             >
@@ -324,7 +314,7 @@ export default function AppLayout() {
             </div>
             <Link
               to={user ? '/mis-parcelas' : '/cuenta'}
-              className="grid h-8 min-w-8 shrink-0 place-items-center rounded-full border border-primary/20 bg-primary/10 px-2 text-[10px] font-semibold text-primary"
+              className="grid h-8 min-w-8 shrink-0 place-items-center rounded-full bg-primary-soft px-2 text-xs font-medium text-on-primary-soft"
               aria-label={user ? `Mi cuenta: ${user.nombre}` : 'Ingresar o crear cuenta'}
               title={user ? user.nombre : 'Ingresar'}
             >

@@ -45,7 +45,7 @@ export function DistrictSeasonPanel({ climate, placeName }: { climate: Climatolo
           const frost = data?.prob_helada_dia_pct ?? 0
           return (
             <li key={month} aria-current={month === currentMonth ? 'date' : undefined}
-              className={`rounded-control border bg-app p-1.5 text-center text-[11px] ${month === currentMonth ? 'border-primary ring-2 ring-primary/40' : 'border-border'}`}>
+              className={`rounded-control border bg-app p-1.5 text-center text-xs ${month === currentMonth ? 'border-primary ring-2 ring-primary/40' : 'border-border'}`}>
               <p className="font-semibold text-content">{MONTHS[month - 1]}</p>
               <div className="mx-auto mt-1 flex h-12 w-3 items-end rounded-sm bg-border/40" aria-hidden="true">
                 <div className="w-3 rounded-sm bg-[#3b82f6]" style={{ height: `${Math.round(((data?.lluvia_mm_p50 ?? 0) / maxRain) * 100)}%` }} />

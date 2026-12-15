@@ -121,7 +121,7 @@ export function CommandSearchModal({ open, onClose }: { open: boolean; onClose: 
         aria-modal="true"
         aria-label="Buscador global"
       >
-        <div className="flex items-center gap-3 border-b border-white/[0.08] px-4">
+        <div className="flex items-center gap-3 border-b border-border px-4">
           <Search aria-hidden="true" className="h-4 w-4 shrink-0 text-primary" />
           <input
             ref={inputRef}
@@ -148,7 +148,7 @@ export function CommandSearchModal({ open, onClose }: { open: boolean; onClose: 
             aria-controls="global-search-results"
             aria-activedescendant={results[activeIndex] ? `search-result-${results[activeIndex].id}` : undefined}
           />
-          <kbd className="rounded border border-white/10 px-1.5 py-1 text-[10px] text-muted">ESC</kbd>
+          <kbd className="rounded border border-border px-1.5 py-1 text-xs text-muted">ESC</kbd>
         </div>
         <div id="global-search-results" role="listbox" aria-label="Resultados" className="max-h-[min(60vh,28rem)] overflow-y-auto p-2">
           {results.map((item, index) => {
@@ -164,14 +164,14 @@ export function CommandSearchModal({ open, onClose }: { open: boolean; onClose: 
                 onClick={() => choose(item)}
                 className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition ${index === activeIndex ? 'bg-elevated' : 'hover:bg-elevated/70'}`}
               >
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/[0.08] bg-app text-primary">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-border bg-app text-primary">
                   <Icon aria-hidden="true" className="h-4 w-4" />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium text-content">{item.label}</span>
-                  <span className="block truncate text-[11px] text-muted">{item.detail}</span>
+                  <span className="block truncate text-xs text-muted">{item.detail}</span>
                 </span>
-                <span className="text-[9px] uppercase tracking-wider text-muted">{item.kind}</span>
+                <span className="text-xs  text-muted">{item.kind}</span>
               </button>
             )
           })}
@@ -181,7 +181,7 @@ export function CommandSearchModal({ open, onClose }: { open: boolean; onClose: 
             <p className="px-3 py-4 text-xs text-muted">No hay coincidencias.</p>
           )}
         </div>
-        <div className="flex items-center justify-between border-t border-white/[0.08] px-4 py-2 text-[10px] text-muted">
+        <div className="flex items-center justify-between border-t border-border px-4 py-2 text-xs text-muted">
           <span>↑ ↓ para moverse · Enter para abrir</span>
           <span>{results.length} resultados</span>
         </div>

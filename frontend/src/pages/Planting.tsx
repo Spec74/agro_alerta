@@ -204,21 +204,21 @@ export default function Planting() {
                   return (
                     <li key={row.fecha_siembra} className="min-w-0 flex-1 text-center"
                       aria-label={`${formatDate(row.fecha_siembra)}: riesgo ${spec ? spec.label.toLowerCase() : 'sin dato'}${isBest ? ', mejor ventana' : ''}${row.pasada ? ', ya pasó' : ''}`}>
-                      <span aria-hidden="true" className={`flex h-7 items-center justify-center rounded-sm text-[11px] font-bold text-black/80 ${row.pasada ? 'opacity-40' : ''} ${isToday ? 'ring-2 ring-content' : ''}`}
+                      <span aria-hidden="true" className={`flex h-7 items-center justify-center rounded-sm text-xs font-bold text-black/80 ${row.pasada ? 'opacity-40' : ''} ${isToday ? 'ring-2 ring-content' : ''}`}
                         style={{ backgroundColor: spec?.mapHex ?? 'var(--border)' }}>
                         {isBest ? '★' : spec?.symbol}
                       </span>
-                      <span aria-hidden="true" className={`mt-1 block text-[10px] ${isToday ? 'font-bold text-content' : 'text-muted'}`}>
+                      <span aria-hidden="true" className={`mt-1 block text-xs ${isToday ? 'font-bold text-content' : 'text-muted'}`}>
                         {isToday ? 'hoy' : row.fecha_siembra.slice(5, 7) !== advice.fechas[advice.fechas.indexOf(row) - 1]?.fecha_siembra.slice(5, 7) ? MONTHS[Number(row.fecha_siembra.slice(5, 7)) - 1] : '\u00a0'}
                       </span>
                     </li>
                   )
                 })}
               </ol>
-              <p className="mt-2 flex flex-wrap gap-3 text-[11px] text-secondary" aria-hidden="true">
+              <p className="mt-2 flex flex-wrap gap-3 text-xs text-secondary" aria-hidden="true">
                 {(['BAJO', 'MODERADO', 'ALTO', 'CRITICO'] as const).map((level) => (
                   <span key={level} className="flex items-center gap-1">
-                    <span className="inline-flex h-3 w-3 items-center justify-center rounded-sm text-[8px] text-black/80" style={{ backgroundColor: RISK_SCALE[level].mapHex }}>{RISK_SCALE[level].symbol}</span>
+                    <span className="inline-flex h-3 w-3 items-center justify-center rounded-sm text-xs text-black/80" style={{ backgroundColor: RISK_SCALE[level].mapHex }}>{RISK_SCALE[level].symbol}</span>
                     {RISK_SCALE[level].label}
                   </span>
                 ))}
@@ -295,7 +295,7 @@ export default function Planting() {
                 {enso.fase === 'nino' && ' En años El Niño las lluvias en el sur de Ayacucho tienden a ser más irregulares y escasas.'}
                 {enso.fase === 'nina' && ' En años La Niña las lluvias tienden a ser más abundantes en la segunda mitad de la temporada.'}
               </p>
-              <p className="mt-2 text-[11px] text-muted">{enso.fuente}</p>
+              <p className="mt-2 text-xs text-muted">{enso.fuente}</p>
             </>
           ) : (
             <p className="mt-1 text-sm text-secondary">No se pudo consultar el índice de NOAA. Las cifras de siembra usan todos los años.</p>
@@ -314,10 +314,10 @@ export default function Planting() {
                 return (
                   <li key={month} className="grid grid-cols-[2.5rem_minmax(0,1fr)_8.5rem] items-center gap-2 text-xs">
                     <span className="font-semibold text-content">{MONTHS[month - 1]}</span>
-                    <span className="flex h-4 overflow-hidden rounded-sm" aria-hidden="true">
-                      <span className="bg-alert" style={{ width: `${row.seco_pct}%` }} />
-                      <span style={{ width: `${row.normal_pct}%`, backgroundColor: "var(--text-muted)", opacity: 0.55 }} />
-                      <span className="bg-primary" style={{ width: `${row.lluvioso_pct}%` }} />
+                    <span className="flex h-4 gap-[2px] overflow-hidden rounded-sm" aria-hidden="true">
+                      <span style={{ width: `${row.seco_pct}%`, backgroundColor: 'var(--chart-dry)' }} />
+                      <span style={{ width: `${row.normal_pct}%`, backgroundColor: "var(--border-strong)" }} />
+                      <span style={{ width: `${row.lluvioso_pct}%`, backgroundColor: 'var(--chart-precipitation)' }} />
                     </span>
                     <span className="text-secondary tabular-nums">
                       <span className={row.seco_pct >= 45 ? 'font-bold text-content' : ''}>seco {row.seco_pct} %</span> · lluvioso {row.lluvioso_pct} %
@@ -325,10 +325,10 @@ export default function Planting() {
                   </li>
                 )
               })}
-              <li className="flex flex-wrap gap-3 pt-1 text-[11px] text-secondary" aria-hidden="true">
-                <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-alert" />Seco</span>
-                <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: "var(--text-muted)", opacity: 0.55 }} />Normal</span>
-                <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-primary" />Lluvioso</span>
+              <li className="flex flex-wrap gap-3 pt-1 text-xs text-secondary" aria-hidden="true">
+                <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: 'var(--chart-dry)' }} />Seco</span>
+                <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: "var(--border-strong)" }} />Normal</span>
+                <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: 'var(--chart-precipitation)' }} />Lluvioso</span>
               </li>
             </ul>
           ) : (
@@ -346,10 +346,10 @@ export default function Planting() {
             {outlook.modelo.meses.map((row) => (
               <li key={`${row.anio}-${row.mes}`} className={`grid grid-cols-[4.5rem_minmax(0,1fr)_minmax(9rem,auto)] items-center gap-2 text-xs ${row.util ? '' : 'opacity-50'}`}>
                 <span className="font-semibold text-content">{MONTHS[row.mes - 1]} {row.anio}</span>
-                <span className="flex h-4 overflow-hidden rounded-sm" aria-hidden="true">
-                  <span className="bg-alert" style={{ width: `${row.prob_seco_pct}%` }} />
-                  <span style={{ width: `${row.prob_normal_pct}%`, backgroundColor: 'var(--text-muted)', opacity: 0.55 }} />
-                  <span className="bg-primary" style={{ width: `${row.prob_lluvioso_pct}%` }} />
+                <span className="flex h-4 gap-[2px] overflow-hidden rounded-sm" aria-hidden="true">
+                  <span style={{ width: `${row.prob_seco_pct}%`, backgroundColor: 'var(--chart-dry)' }} />
+                  <span style={{ width: `${row.prob_normal_pct}%`, backgroundColor: 'var(--border-strong)' }} />
+                  <span style={{ width: `${row.prob_lluvioso_pct}%`, backgroundColor: 'var(--chart-precipitation)' }} />
                 </span>
                 <span className="text-secondary tabular-nums">
                   {row.util

@@ -245,7 +245,7 @@ export default function MyField() {
                     <p className="text-xs font-semibold capitalize text-content">{formatShort(day.fecha)}</p>
                     <Icon aria-hidden="true" className={`mx-auto my-2 h-6 w-6 ${frost ? 'text-primary' : 'text-secondary'}`} />
                     <p className="text-sm font-bold tabular-nums text-content">{day.tmin_p50 ?? '—'} °C</p>
-                    <p className="text-[11px] text-secondary">lluvia {likelihoodText(day.lluvia_prob)}</p>
+                    <p className="text-xs text-secondary">lluvia {likelihoodText(day.lluvia_prob)}</p>
                     {frost && <span className="mt-1 inline-block"><StatusBadge status={riskTone(day.helada_nivel)}>Helada {riskShortLabel(day.helada_nivel).toLowerCase()}</StatusBadge></span>}
                   </li>
                 )

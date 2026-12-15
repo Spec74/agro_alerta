@@ -24,7 +24,7 @@ function PageSkeleton() {
       <div className="h-4 w-72 max-w-full animate-pulse rounded bg-elevated/80" />
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {Array.from({ length: 4 }, (_, index) => (
-          <div key={index} className="h-28 animate-pulse rounded-xl border border-white/[0.08] bg-surface" />
+          <div key={index} className="h-28 animate-pulse rounded-xl border border-border bg-surface" />
         ))}
       </div>
     </div>

@@ -30,7 +30,7 @@ export class RouteErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.error) {
       return (
-        <section className="mx-auto flex min-h-64 max-w-xl flex-col justify-center rounded-2xl border border-white/[0.08] bg-surface p-6 text-content shadow-elevated" role="alert">
+        <section className="mx-auto flex min-h-64 max-w-xl flex-col justify-center rounded-2xl border border-border bg-surface p-6 text-content shadow-elevated" role="alert">
           <span className="mb-4 grid h-10 w-10 place-items-center rounded-xl bg-danger-soft text-danger">
             <AlertTriangle aria-hidden="true" className="h-5 w-5" />
           </span>
@@ -45,7 +45,7 @@ export class RouteErrorBoundary extends Component<Props, State> {
               <RefreshCw aria-hidden="true" className="h-4 w-4" />
               Reintentar
             </button>
-            <a href="/dashboard" className="inline-flex min-h-10 items-center rounded-lg border border-white/10 px-3.5 py-2 text-sm font-medium text-secondary hover:bg-elevated">
+            <a href="/dashboard" className="inline-flex min-h-10 items-center rounded-lg border border-border px-3.5 py-2 text-sm font-medium text-secondary hover:bg-elevated">
               Ir al resumen
             </a>
           </div>

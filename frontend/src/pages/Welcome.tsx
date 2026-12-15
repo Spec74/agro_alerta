@@ -1,4 +1,4 @@
-import { ArrowRight, CloudSun, Leaf, MapPin, Sprout } from 'lucide-react'
+import { ArrowRight, CloudSun, MapPin, Sprout } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 
@@ -23,18 +23,6 @@ export default function Welcome() {
             {user ? 'Ver mis parcelas' : 'Registrar mis parcelas'}
             <ArrowRight aria-hidden="true" className="h-4 w-4" />
           </Link>
-        </div>
-
-        <div className="welcome-illustration" aria-hidden="true">
-          <div className="welcome-sun-orbit" aria-hidden="true" />
-          <span className="welcome-illustration-icon welcome-icon-sun"><CloudSun aria-hidden="true" /></span>
-          <span className="welcome-illustration-icon welcome-icon-leaf"><Leaf aria-hidden="true" /></span>
-          <span className="welcome-illustration-icon welcome-icon-sprout"><Sprout aria-hidden="true" /></span>
-          <div className="welcome-field-lines" aria-hidden="true">
-            <span />
-            <span />
-            <span />
-          </div>
         </div>
       </section>
 

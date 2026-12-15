@@ -229,7 +229,7 @@ function ParcelCard({ parcel, onChange, onDelete }: { parcel: Parcel; onChange: 
         )}
       </div>
       {moving && <LocationEditor parcel={parcel} onCancel={() => setMoving(false)} onSaved={(updated) => { onChange(updated); setMoving(false) }} />}
-      <p className="mt-2 text-[11px] text-muted">
+      <p className="mt-2 text-xs text-muted">
         {parcel.lat.toFixed(5)}, {parcel.lon.toFixed(5)} · {parcel.origen_ubicacion === 'contorno' ? `contorno de ${parcel.contorno ? parcel.contorno.length - 1 : 0} esquinas` : parcel.origen_ubicacion === 'gps' ? `GPS ±${parcel.precision_m ?? '?'} m` : parcel.origen_ubicacion === 'mapa' ? 'marcada en el mapa' : 'coordenadas escritas'} · altitud: {parcel.origen_altitud}
       </p>
     </article>

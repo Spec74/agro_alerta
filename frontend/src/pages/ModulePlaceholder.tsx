@@ -267,7 +267,7 @@ function DatasetsWorkspace() {
       >
         <div className="overflow-x-auto">
           <table className="w-full min-w-[820px] text-left text-sm">
-            <thead className="border-b border-border bg-app text-xs uppercase tracking-wide text-secondary">
+            <thead className="border-b border-border bg-app text-xs  text-secondary">
               <tr>
                 {['Dataset / Estación', 'Fuente', 'Cobertura Temporal', 'Días Válidos OMM', 'Calidad', 'Descarga'].map(
                   (heading) => (
@@ -306,7 +306,7 @@ function DatasetsWorkspace() {
                 </tr>
               ) : (
                 datasets.map((ds) => (
-                  <tr key={ds.estacion_id} className="hover:bg-app/60">
+                  <tr key={ds.estacion_id} className="hover:bg-app">
                     <td className="px-3 py-3.5">
                       <p className="font-semibold text-content">
                         {ds.nombre} ({ds.estacion_id})
@@ -518,7 +518,7 @@ function AgricultureWorkspace() {
         >
           <div className="agriculture-balance-table-wrap overflow-x-auto">
             <table className="agriculture-balance-table w-full text-left text-sm">
-              <thead className="border-b border-border bg-app text-xs uppercase text-secondary">
+              <thead className="border-b border-border bg-app text-xs text-secondary">
                 <tr>
                   <th scope="col" className="px-3 py-2.5 font-semibold">Provincia</th>
                   <th scope="col" className="px-3 py-2.5 text-right font-semibold">Distritos</th>
@@ -533,7 +533,7 @@ function AgricultureWorkspace() {
               </thead>
               <tbody className="divide-y divide-border">
                 {provinciasOrdenadas.map((prov) => (
-                  <tr key={prov.provincia_norm} className="hover:bg-app/60">
+                  <tr key={prov.provincia_norm} className="hover:bg-app">
                     <td className="px-3 py-2.5 font-semibold text-content">{prov.provincia_norm}</td>
                     <td className="px-3 py-2.5 text-right tabular-nums text-secondary">
                       <span className="agriculture-table-value agriculture-table-value-district">{prov.distritos}</span>
@@ -686,7 +686,7 @@ function ReportsWorkspace() {
               <FileText className="h-5 w-5" />
             </span>
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-primary">AgroAlerta · Ayacucho</p>
+              <p className="text-xs font-semibold text-primary">AgroAlerta · Ayacucho</p>
               <h3 className="mt-1 text-lg font-bold text-content">Boletín Técnico Agroclimático Regional</h3>
               <p className="mt-1 text-xs text-muted">
                 Fuente meteorológica: {Array.from(new Set(datasets.flatMap((dataset) => Object.keys(dataset.fuentes_por_estacion ?? {}))))
@@ -720,7 +720,7 @@ function ReportsWorkspace() {
                 </p>
               )}
               <div>
-                <h4 className="mb-2 text-xs font-bold uppercase tracking-wide text-secondary">
+                <h4 className="mb-2 text-xs font-bold  text-secondary">
                   Helada en las próximas 24 horas por estación
                 </h4>
                 <div className="report-alert-list">

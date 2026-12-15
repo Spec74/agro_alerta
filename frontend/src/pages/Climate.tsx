@@ -132,7 +132,7 @@ export default function Climate() {
 
   const controlesCabecera = (
     <div className="flex flex-wrap items-center gap-2">
-      <div className="climate-station-selector flex flex-wrap gap-1.5 rounded-xl border border-border bg-surface p-1.5" role="group" aria-label="Seleccionar estación meteorológica">
+      <div className="climate-station-selector" role="group" aria-label="Seleccionar estación meteorológica">
         {stations.map((est, index) => (
           <button
             key={est.id}
@@ -149,7 +149,7 @@ export default function Climate() {
         ))}
       </div>
 
-      <div className="climate-period-selector flex gap-1 rounded-xl border border-border bg-surface p-1" role="group" aria-label="Seleccionar ventana temporal">
+      <div className="climate-period-selector" role="group" aria-label="Seleccionar ventana temporal">
         {[14, 30, 90].map((period) => (
           <button
             key={period}
@@ -213,28 +213,28 @@ export default function Climate() {
     {
       label: 'Mínima del periodo',
       value: resumen_periodo.tmin_minima_c !== null ? `${resumen_periodo.tmin_minima_c} °C` : '—',
-      detail: `Tmax máxima: ${resumen_periodo.tmax_maxima_c ?? '—'} °C`,
+      detail: `Máxima del periodo: ${resumen_periodo.tmax_maxima_c ?? '—'} °C`,
       icon: Thermometer,
       variable: 'temperature' as const,
     },
     {
-      label: 'Precipitación Acumulada',
+      label: 'Lluvia acumulada',
       value: resumen_periodo.pp_acumulada_mm !== null ? `${resumen_periodo.pp_acumulada_mm} mm` : '—',
       detail: `Acumulado en ${serie_diaria.length} días válidos`,
       icon: CloudRain,
       variable: 'precipitation' as const,
     },
     {
-      label: 'Humedad Relativa Media',
+      label: 'Humedad relativa media',
       value: hrPromedio !== '—' ? `${hrPromedio} %` : '—',
       detail: 'Promedio diario observado',
       icon: Droplets,
       variable: 'humidity' as const,
     },
     {
-      label: 'Días de Helada (≤ 0 °C)',
+      label: 'Días con helada (≤ 0 °C)',
       value: `${resumen_periodo.dias_helada_0c} d`,
-      detail: `Helada agrometeorológica (≤ 2°C): ${resumen_periodo.dias_helada_agro_2c} d`,
+      detail: `Con 2 °C o menos (daño en cultivos sensibles): ${resumen_periodo.dias_helada_agro_2c} días`,
       icon: Snowflake,
       variable: 'frost' as const,
     },
@@ -516,7 +516,7 @@ export default function Climate() {
       >
         <div className="climate-records-table-wrap max-h-96 overflow-auto">
           <table className="climate-records-table w-full min-w-[720px] text-left text-sm">
-            <thead className="sticky top-0 border-b border-border bg-app text-xs uppercase tracking-wide text-secondary">
+            <thead className="sticky top-0 border-b border-border bg-app text-xs  text-secondary">
               <tr>
                 <th scope="col" className="px-3 py-3 font-semibold"><span className="climate-table-heading"><CalendarDays aria-hidden="true" />Fecha</span></th>
                 <th scope="col" className="px-3 py-3 font-semibold"><span className="climate-table-heading climate-table-heading-temperature"><Thermometer aria-hidden="true" />Tmin <small>°C</small></span></th>
@@ -527,7 +527,7 @@ export default function Climate() {
             </thead>
             <tbody className="divide-y divide-border">
               {paginatedRows.map((row, index) => (
-                <tr key={row.fecha} className={`climate-record-row ${index % 2 === 0 ? 'bg-surface' : 'bg-app/60'}`}>
+                <tr key={row.fecha} className={`climate-record-row ${index % 2 === 0 ? 'bg-surface' : 'bg-app'}`}>
                   <th scope="row" className="px-3 py-2.5 font-medium tabular-nums text-content">
                     <span className="climate-table-date"><CalendarDays aria-hidden="true" />{row.fecha}</span>
                   </th>

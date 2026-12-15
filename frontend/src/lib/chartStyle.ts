@@ -13,7 +13,7 @@ export const CHART_COLORS = {
   reference: 'var(--text-muted)',
 } as const
 
-export const axisTick = { fontSize: 11, fill: 'var(--text-muted)' }
+export const axisTick = { fontSize: 12, fill: 'var(--text-muted)' }
 
 export const tooltipStyle = {
   background: 'var(--bg-surface)',

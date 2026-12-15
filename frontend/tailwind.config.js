@@ -4,13 +4,13 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        display: ['Manrope', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-        sans: ['Manrope', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-        mono: ['Manrope', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        display: ['"Google Sans Flex Variable"', '"Google Sans"', 'Roboto', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        sans: ['"Google Sans Flex Variable"', '"Google Sans"', 'Roboto', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        mono: ['"Google Sans Flex Variable"', '"Google Sans"', 'Roboto', 'ui-sans-serif', 'system-ui', 'sans-serif'],
       },
       fontSize: {
-        page: ['1.5rem', { lineHeight: '2rem', letterSpacing: '-0.03em' }],
-        metric: ['1.75rem', { lineHeight: '2.125rem', letterSpacing: '-0.025em' }],
+        page: ['1.5rem', { lineHeight: '2rem' }],
+        metric: ['1.75rem', { lineHeight: '2.25rem' }],
       },
       spacing: {
         sidebar: '14.75rem',
@@ -19,13 +19,13 @@ export default {
       },
       borderRadius: {
         control: '0.5rem',
-        panel: '0.75rem',
+        panel: '1rem',
         badge: '9999px',
       },
       boxShadow: {
-        panel: '0 1px 3px rgb(15 23 42 / 0.06)',
-        elevated: '0 8px 24px rgb(15 23 42 / 0.12)',
-        glass: 'var(--glass-shadow)',
+        panel: 'none',
+        elevated: '0 2px 6px rgb(0 0 0 / 0.15), 0 1px 2px rgb(0 0 0 / 0.3)',
+        glass: 'none',
       },
       colors: {
         primary: 'var(--color-primary)',
@@ -36,6 +36,8 @@ export default {
         app: 'var(--bg-canvas)',
         surface: 'var(--bg-surface)',
         elevated: 'var(--bg-elevated)',
+        'elevated-2': 'var(--bg-elevated-2)',
+        'on-primary-soft': 'var(--color-on-primary-soft)',
         border: 'var(--border-color)',
         content: 'var(--text-content)',
         secondary: 'var(--text-secondary)',

@@ -32,7 +32,7 @@ export function sectionFor(pathname: string): SectionGroup | undefined {
 /** Barra de pestañas como navegación secundaria (WAI-ARIA: enlaces con aria-current, no role="tablist"). */
 export function SectionTabs({ group, compact = false }: { group: SectionGroup; compact?: boolean }) {
   return (
-    <nav aria-label={group.name} className={`overflow-x-auto border-b border-border ${compact ? 'bg-surface px-3' : 'mb-5'}`}>
+    <nav aria-label={group.name} className={`overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden border-b border-border ${compact ? 'bg-surface px-3' : 'mb-5'}`}>
       <ul className="flex min-w-max gap-1">
         {group.tabs.map((tab) => (
           <li key={tab.to}>

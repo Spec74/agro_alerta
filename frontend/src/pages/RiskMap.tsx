@@ -16,6 +16,18 @@ type Hazard = 'helada' | 'lluvia'
  * Leaflet calcula el encuadre con el tamaño del contenedor al montarse; en un contenedor flexible
  * ese tamaño llega después. Se reajusta y se encuadra Ayacucho cuando el contenedor cambia de tamaño.
  */
+/** Mapa base claro u oscuro según el tema de la aplicación (como Google Maps). */
+function useAppTheme() {
+  const read = () => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
+  const [theme, setTheme] = useState<'dark' | 'light'>(read)
+  useEffect(() => {
+    const observer = new MutationObserver(() => setTheme(read()))
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    return () => observer.disconnect()
+  }, [])
+  return theme
+}
+
 function FitToRegion({ bounds }: { bounds: [[number, number], [number, number]] }) {
   const map = useMap()
   useEffect(() => {
@@ -57,6 +69,7 @@ function districtDay(location: RegionalLocation | undefined, date: string) {
 }
 
 export default function RiskMap() {
+  const theme = useAppTheme()
   const { user } = useAuth()
   const [data, setData] = useState<RegionalForecast | null>(null)
   const [progress, setProgress] = useState<string | null>(null)
@@ -144,7 +157,7 @@ export default function RiskMap() {
   return (
     <div className="relative h-full w-full">
       <MapContainer bounds={AYACUCHO_BOUNDS} minZoom={6.5} zoomSnap={0.25} zoomDelta={0.5} maxBounds={[[-16.6, -76.4], [-11.4, -71.6]]} className="h-full w-full" zoomControl={false}>
-        <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}" attribution="Mapa base &copy; Esri, HERE, Garmin, OpenStreetMap" maxZoom={16} />
+        <TileLayer key={`${theme}-base`} url={`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${theme === 'dark' ? 'Dark' : 'Light'}_Gray_Base/MapServer/tile/{z}/{y}/{x}`} attribution="Mapa base &copy; Esri, HERE, Garmin, OpenStreetMap" maxZoom={16} />
         <FitToRegion bounds={AYACUCHO_BOUNDS} />
         {geo && !data && (
           <GeoJSON key="contorno" data={geo} filter={(feature) => feature.geometry?.type !== 'Point'}
@@ -153,7 +166,7 @@ export default function RiskMap() {
         {geo && data && (
           <GeoJSON key={`${hazard}-${date}-${selected}`} data={geo} filter={(feature) => feature.geometry?.type !== "Point"} style={style as never} onEachFeature={onEachFeature as never} />
         )}
-        <TileLayer url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}" maxZoom={16} />
+        <TileLayer key={`${theme}-base`} url={`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${theme === 'dark' ? 'Dark' : 'Light'}_Gray_Reference/MapServer/tile/{z}/{y}/{x}`} maxZoom={16} />
         {stations.map((station) => {
           const ref = byId[station.id]
           return ref ? (
@@ -168,7 +181,7 @@ export default function RiskMap() {
       </MapContainer>
 
       {/* Controles: peligro y día */}
-      <section aria-label="Qué mostrar en el mapa" className="absolute left-3 right-3 top-3 z-[500] rounded-panel border border-border bg-surface/95 p-3 shadow-panel sm:right-auto sm:w-[26rem]">
+      <section aria-label="Qué mostrar en el mapa" className="absolute left-3 right-3 top-3 z-[500] rounded-panel border border-border bg-surface p-3 shadow-panel sm:right-auto sm:w-[26rem]">
         <h1 className="text-base font-bold text-content">Mapa de riesgo por distrito</h1>
         <div role="radiogroup" aria-label="Peligro" className="mt-2 flex gap-1 rounded-control border border-border bg-app p-1">
           {([['helada', 'Helada', Snowflake], ['lluvia', 'Lluvia', CloudRain]] as const).map(([value, label, Icon]) => (
@@ -183,7 +196,7 @@ export default function RiskMap() {
             <span className="flex justify-between"><span>Día</span><span className="text-content">{dayIndex === 0 ? 'Hoy' : formatDay(date)}</span></span>
             <input type="range" min={0} max={dates.length - 1} step={1} value={dayIndex} onChange={(e) => setDayIndex(Number(e.target.value))}
               aria-valuetext={dayIndex === 0 ? 'Hoy' : formatDay(date)} className="mt-1 w-full accent-primary" />
-            <span className="flex justify-between text-[11px] font-normal text-muted"><span>Hoy</span><span>+{dates.length - 1} días</span></span>
+            <span className="flex justify-between text-xs font-normal text-muted"><span>Hoy</span><span>+{dates.length - 1} días</span></span>
           </label>
         )}
         {!data && !error && (
@@ -196,13 +209,13 @@ export default function RiskMap() {
 
       {/* Leyenda fija: color, símbolo y palabra (no solo color) */}
       {data && (
-        <section aria-label="Leyenda" className="absolute bottom-3 left-3 z-[500] rounded-panel border border-border bg-surface/95 p-3 text-xs shadow-panel">
+        <section aria-label="Leyenda" className="absolute bottom-3 left-3 z-[500] rounded-panel border border-border bg-surface p-3 text-xs shadow-panel">
           <p className="mb-1.5 font-bold text-content">{hazard === 'helada' ? `Riesgo de helada · ${dayIndex === 0 ? 'hoy' : formatDay(date)}` : `Lluvia (1 mm o más) · ${dayIndex === 0 ? 'hoy' : formatDay(date)}`}</p>
           <ul className="space-y-1">
             {hazard === 'helada'
               ? LEVELS_DESC.map((level) => (
                 <li key={level} className="flex items-center gap-2">
-                  <span className="grid h-4 w-4 place-items-center rounded-sm text-[10px] font-bold text-slate-900" style={{ backgroundColor: riskMapColor(level) }} aria-hidden="true">{riskSymbol(level)}</span>
+                  <span className="grid h-4 w-4 place-items-center rounded-sm text-xs font-bold text-slate-900" style={{ backgroundColor: riskMapColor(level) }} aria-hidden="true">{riskSymbol(level)}</span>
                   <span className="text-content">{riskShortLabel(level)}</span>
                   <span className="ml-auto tabular-nums text-muted">{counts[level] ?? 0}</span>
                 </li>))
@@ -216,7 +229,7 @@ export default function RiskMap() {
             <li className="flex items-center gap-2 border-t border-border/60 pt-1 text-secondary"><span className="mx-0.5 h-3 w-3 rounded-full border-2 border-white bg-[#0f172a]" aria-hidden="true" />Estación SENAMHI</li>
             {parcels.length > 0 && <li className="flex items-center gap-2 text-secondary"><span className="mx-0.5 h-3 w-3 rounded-full border-[3px] border-[#0f172a] bg-white" aria-hidden="true" />Mi parcela</li>}
           </ul>
-          <p className="mt-2 max-w-[15rem] text-[11px] leading-4 text-muted">Pronóstico de 5 modelos calibrado con SENAMHI. El número indica cuántos distritos tienen ese nivel.</p>
+          <p className="mt-2 max-w-[15rem] text-xs leading-4 text-muted">Pronóstico de 5 modelos calibrado con SENAMHI. El número indica cuántos distritos tienen ese nivel.</p>
         </section>
       )}
 
@@ -232,16 +245,16 @@ export default function RiskMap() {
           </div>
           {selectedDay && (
             <div className="mt-3 space-y-2 text-sm">
-              <p className="text-xs font-semibold uppercase text-secondary">{dayIndex === 0 ? 'Hoy' : formatDay(date)}</p>
+              <p className="text-xs font-semibold text-secondary">{dayIndex === 0 ? 'Hoy' : formatDay(date)}</p>
               <p className="flex items-center gap-2 text-content">
-                <span className="grid h-5 w-5 place-items-center rounded-sm text-[11px] font-bold text-slate-900" style={{ backgroundColor: riskMapColor(selectedDay.helada_nivel) }} aria-hidden="true">{riskSymbol(selectedDay.helada_nivel)}</span>
+                <span className="grid h-5 w-5 place-items-center rounded-sm text-xs font-bold text-slate-900" style={{ backgroundColor: riskMapColor(selectedDay.helada_nivel) }} aria-hidden="true">{riskSymbol(selectedDay.helada_nivel)}</span>
                 Helada {riskShortLabel(selectedDay.helada_nivel).toLowerCase()}: mínima esperada {selectedDay.tmin_p50} °C
               </p>
               <p className="flex items-center gap-2 text-content"><CloudRain aria-hidden="true" className="h-4 w-4 text-primary" />Lluvia {likelihood(selectedDay.lluvia_prob)}</p>
             </div>
           )}
           <div className="mt-3 rounded-control border border-border bg-app p-3 text-sm">
-            <p className="text-xs font-semibold uppercase text-secondary">Próximos 7 días</p>
+            <p className="text-xs font-semibold text-secondary">Próximos 7 días</p>
             <p className="mt-1 text-content">
               {worstWeek === 'BAJO'
                 ? 'Sin riesgo de helada.'

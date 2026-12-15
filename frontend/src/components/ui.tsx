@@ -20,14 +20,14 @@ export function PageHeader({ title, description, icon: Icon, action, updatedAt, 
           </span>
         )}
         <div className="min-w-0">
-          <h1 className="font-display text-page font-semibold text-content">{title}</h1>
-          {description && <p className="mt-1.5 max-w-3xl text-xs leading-5 text-muted">{description}</p>}
+          <h1 className="font-display text-page font-normal text-content">{title}</h1>
+          {description && <p className="mt-1 max-w-3xl text-sm leading-5 text-secondary">{description}</p>}
         </div>
       </div>
       {(action || updatedAt || source) && (
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           {(updatedAt || source) && (
-            <span className="text-[10px] leading-4 text-muted">
+            <span className="text-xs leading-4 text-muted">
               {updatedAt && <span className="inline-flex items-center gap-1.5"><Clock3 aria-hidden="true" className="h-3 w-3" />{updatedAt}</span>}
               {updatedAt && source && <span className="px-1">·</span>}
               {source && <span>Fuente: {source}</span>}
@@ -50,11 +50,11 @@ type PanelProps = {
 
 export function SurfacePanel({ title, subtitle, action, children, className = '' }: PanelProps) {
   return (
-    <section className={`surface-panel min-w-0 rounded-panel border border-border bg-surface p-4 shadow-glass sm:p-5 ${className}`}>
+    <section className={`surface-panel min-w-0 rounded-panel border border-border bg-surface p-4 sm:p-5 ${className}`}>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="font-display text-sm font-semibold text-content">{title}</h2>
-          {subtitle && <p className="mt-1 text-xs text-muted">{subtitle}</p>}
+          <h2 className="font-display text-base font-medium text-content">{title}</h2>
+          {subtitle && <p className="mt-0.5 text-sm text-secondary">{subtitle}</p>}
         </div>
         {action}
       </div>
@@ -98,14 +98,9 @@ type MetricCardProps = {
   variable?: 'temperature' | 'precipitation' | 'humidity' | 'wind' | 'frost' | 'primary' | 'watch'
 }
 
+// Íconos neutros: el color queda reservado para el riesgo y los datos de los gráficos.
 const variableStyles = {
-  temperature: 'bg-temperature/10 text-temperature',
-  precipitation: 'bg-precipitation/10 text-precipitation',
-  humidity: 'bg-humidity/10 text-humidity',
-  wind: 'bg-wind/10 text-wind',
-  frost: 'bg-frost/10 text-frost',
-  primary: 'bg-primary-soft text-primary',
-  watch: 'bg-watch-soft text-watch',
+  temperature: '', precipitation: '', humidity: '', wind: '', frost: '', primary: '', watch: '',
 }
 
 export function MetricCard({
@@ -119,18 +114,18 @@ export function MetricCard({
   const [, numericValue, unit] = value.match(/^(-?[\d.,]+)\s*(.*)$/) ?? []
 
   return (
-    <article className={`metric-card metric-card-${variable} relative min-w-0 overflow-hidden rounded-panel border border-white/40 bg-surface/70 p-3.5 shadow-glass backdrop-blur-xl`}>
+    <article className={`metric-card metric-card-${variable} relative min-w-0 overflow-hidden rounded-panel border border-border bg-surface p-3.5`}>
       <div className="flex min-w-0 items-center justify-between gap-2">
-        <p className={`truncate text-[11px] uppercase tracking-wider ${labelClassName} text-muted`}>{label}</p>
-        <span className={`metric-card-icon shrink-0 rounded-xl border p-2 ${variableStyles[variable]}`}>
-          <Icon aria-hidden="true" className="h-6 w-6" strokeWidth={1.8} />
+        <p className={`truncate text-xs  ${labelClassName} text-muted`}>{label}</p>
+        <span className={`metric-card-icon shrink-0 ${variableStyles[variable]}`}>
+          <Icon aria-hidden="true" className="h-5 w-5" strokeWidth={1.8} />
         </span>
       </div>
-      <p className="mt-1.5 flex items-baseline gap-1.5 truncate font-mono text-[28px] font-semibold leading-9 tabular-nums text-content" title={value}>
+      <p className="mt-1.5 flex items-baseline gap-1.5 truncate font-mono text-[28px] font-normal leading-9 tabular-nums text-content" title={value}>
         {numericValue ?? value}
         {unit && <span className="font-sans text-xs font-medium text-muted">{unit}</span>}
       </p>
-      <p className="mt-1 truncate text-[11px] leading-4 text-secondary" title={detail}>{detail}</p>
+      <p className="mt-1 truncate text-xs leading-4 text-secondary" title={detail}>{detail}</p>
     </article>
   )
 }
@@ -169,8 +164,8 @@ const statusStyles = {
 
 export function StatusPill({ children, status }: StatusBadgeProps) {
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] px-2 py-1 text-[10px] font-semibold tracking-wide ${statusStyles[status]}`}>
-      <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full shadow-[0_0_8px_currentColor] ${status === 'success' ? 'bg-success' : status === 'watch' ? 'bg-watch' : status === 'alert' ? 'bg-alert' : status === 'danger' ? 'bg-danger' : 'bg-muted'}`} />
+    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${statusStyles[status]}`}>
+      <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${status === 'success' ? 'bg-success' : status === 'watch' ? 'bg-watch' : status === 'alert' ? 'bg-alert' : status === 'danger' ? 'bg-danger' : 'bg-muted'}`} />
       {children}
     </span>
   )
@@ -195,7 +190,7 @@ export function Button({ variant = 'primary', className = '', type = 'button', .
   return (
     <button
       type={type}
-      className={`inline-flex min-h-9 items-center justify-center gap-2 rounded-control px-3.5 text-sm font-semibold transition duration-150 disabled:pointer-events-none disabled:opacity-50 ${variants[variant]} ${className}`}
+      className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-full px-5 text-sm font-medium transition duration-150 disabled:pointer-events-none disabled:opacity-50 ${variants[variant]} ${className}`}
       {...props}
     />
   )

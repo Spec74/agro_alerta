@@ -52,6 +52,7 @@ const navigation = [
 const routeTitles: Record<string, string> = Object.fromEntries([
   ...navigation.flatMap(({ links }) => links.map(({ to, label }) => [to, label])),
   ...SECTION_GROUPS.flatMap(({ tabs }) => tabs.map(({ to, label }) => [to, label])),
+  ['/cuenta', 'Cuenta'], ['/privacidad', 'Privacidad'], ['/verificar', 'Cuenta'], ['/restablecer', 'Cuenta'], ['/baja', 'Cuenta'],
 ])
 
 export default function AppLayout() {

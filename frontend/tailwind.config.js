@@ -39,6 +39,7 @@ export default {
         'elevated-2': 'var(--bg-elevated-2)',
         'on-primary-soft': 'var(--color-on-primary-soft)',
         border: 'var(--border-color)',
+        'border-strong': 'var(--border-strong)',
         content: 'var(--text-content)',
         secondary: 'var(--text-secondary)',
         muted: 'var(--text-muted)',

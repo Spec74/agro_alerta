@@ -1,14 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { CircleMarker, GeoJSON, MapContainer, Polygon, TileLayer, Tooltip, useMap } from 'react-leaflet'
 import type { Feature, FeatureCollection, Geometry } from 'geojson'
-import type { Layer, PathOptions } from 'leaflet'
+import { geoJSON, type Layer, type PathOptions } from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { CloudRain, Loader2, MapPin, Snowflake, X } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 import { riskMapColor, riskShortLabel, riskSymbol, RISK_SCALE, type RiskLevel } from '../lib/riskScale'
 import { accountsApi, type Parcel } from '../services/accountsApi'
 import { intelligenceApi, type RegionalForecast, type RegionalLocation } from '../services/intelligenceApi'
+import { MapDistrictSearch } from '../components/MapDistrictSearch'
+import type { SearchableDistrict } from '../lib/districtSearch'
 
 type Hazard = 'helada' | 'lluvia'
 
@@ -48,6 +50,28 @@ function FitToRegion({ bounds }: { bounds: [[number, number], [number, number]] 
   return null
 }
 
+/** Acerca el mapa al distrito pedido desde el buscador (o la URL), con animación salvo movimiento reducido. */
+function FocusDistrict({ request, feature, point }: {
+  request: number
+  feature?: Feature
+  point?: [number, number]
+}) {
+  const map = useMap()
+  const handled = useRef(0)
+  useEffect(() => {
+    // Si se pidió antes de cargar los límites (p. ej. desde la URL), se atiende cuando llegan.
+    if (!request || handled.current === request || (!feature && !point)) return
+    handled.current = request
+    const animate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    // En pantallas anchas se deja libre la zona del buscador (izquierda) y del panel del distrito (derecha).
+    const wide = map.getContainer().clientWidth >= 900
+    const pad = wide ? { paddingTopLeft: [450, 60] as [number, number], paddingBottomRight: [360, 40] as [number, number] } : { padding: [40, 40] as [number, number] }
+    if (feature) map.flyToBounds(geoJSON(feature).getBounds(), { ...pad, maxZoom: 10, animate, duration: 0.8 })
+    else if (point) map.flyTo(point, 10, { animate, duration: 0.8 })
+  }, [request, feature, point, map])
+  return null
+}
+
 const AYACUCHO_BOUNDS: [[number, number], [number, number]] = [[-15.9, -75.4], [-12.0, -72.6]]
 const LEVELS_DESC: RiskLevel[] = ['CRITICO', 'ALTO', 'MODERADO', 'BAJO']
 /** Probabilidad de lluvia: palabra (OMM/TD-N.º 1422) y escala azul; el rojo/naranja queda solo para riesgo. */
@@ -77,7 +101,9 @@ export default function RiskMap() {
   const [geo, setGeo] = useState<FeatureCollection | null>(null)
   const [hazard, setHazard] = useState<Hazard>('helada')
   const [dayIndex, setDayIndex] = useState(0)
-  const [selected, setSelected] = useState<string | null>(null)
+  const [params] = useSearchParams()
+  const [selected, setSelected] = useState<string | null>(params.get('id'))
+  const [focusRequest, setFocusRequest] = useState(params.get('id') ? 1 : 0)
   const [parcels, setParcels] = useState<Parcel[]>([])
 
   useEffect(() => {
@@ -126,11 +152,36 @@ export default function RiskMap() {
     return result
   }, [byId, date, hazard])
 
+  type DistrictProps = { ubigeo: string; nombre_fuente?: string; distrito_norm?: string; provincia_fuente?: string; provincia_norm?: string; centroide_lat?: number; centroide_lon?: number }
+  const polygons = useMemo(() => (geo?.features ?? []).filter((f) => f.geometry?.type !== 'Point') as Feature<Geometry, DistrictProps>[], [geo])
+  const searchable = useMemo<SearchableDistrict[]>(() => {
+    const list = new Map<string, SearchableDistrict>()
+    for (const f of polygons) {
+      const p = f.properties
+      list.set(p.ubigeo, { id: p.ubigeo, nombre: p.nombre_fuente ?? p.distrito_norm ?? p.ubigeo, provincia: p.provincia_fuente ?? p.provincia_norm ?? '', lat: p.centroide_lat, lon: p.centroide_lon })
+    }
+    for (const loc of Object.values(byId)) {
+      if (loc.tipo === 'DISTRITO' && !list.has(loc.id)) list.set(loc.id, { id: loc.id, nombre: loc.nombre, provincia: loc.provincia ?? '', lat: loc.lat, lon: loc.lon })
+    }
+    return [...list.values()]
+  }, [polygons, byId])
+  const selectedFeature = selected ? polygons.find((f) => f.properties.ubigeo === selected) : undefined
+  const selectedPoint: [number, number] | undefined = (() => {
+    const d = searchable.find((item) => item.id === selected)
+    return d?.lat != null && d?.lon != null ? [d.lat, d.lon] : undefined
+  })()
+  const describeDistrict = (id: string) => {
+    const day = districtDay(byId[id], date)
+    if (!day) return null
+    return hazard === 'helada' ? `Helada ${riskShortLabel(day.helada_nivel).toLowerCase()}` : `Lluvia ${rainClass(day.lluvia_prob).word.toLowerCase()}`
+  }
+  const focusOn = (id: string) => { setSelected(id); setFocusRequest((n) => n + 1) }
+  const highlight = theme === 'dark' ? '#a8c7fa' : '#0b57d0'
+
   const style = (feature?: Feature<Geometry, { ubigeo: string }>): PathOptions => {
     const day = feature ? districtDay(byId[feature.properties.ubigeo], date) : undefined
     const fill = !day ? NO_DATA : hazard === 'helada' ? riskMapColor(day.helada_nivel) : rainClass(day.lluvia_prob).color
-    const isSelected = feature?.properties.ubigeo === selected
-    return { fillColor: fill, fillOpacity: day ? 0.72 : 0.25, color: isSelected ? '#ffffff' : '#0f172a', weight: isSelected ? 3 : 0.6 }
+    return { fillColor: fill, fillOpacity: day ? 0.72 : 0.25, color: theme === 'dark' ? '#131314' : '#ffffff', weight: 0.7 }
   }
 
   const onEachFeature = (feature: Feature<Geometry, { ubigeo: string; nombre_fuente?: string; distrito_norm?: string }>, layer: Layer) => {
@@ -164,9 +215,21 @@ export default function RiskMap() {
             style={() => ({ color: '#94a3b8', weight: 0.8, fillColor: '#334155', fillOpacity: 0.35 })} interactive={false} />
         )}
         {geo && data && (
-          <GeoJSON key={`${hazard}-${date}-${selected}`} data={geo} filter={(feature) => feature.geometry?.type !== "Point"} style={style as never} onEachFeature={onEachFeature as never} />
+          <GeoJSON key={`${hazard}-${date}-${theme}`} data={geo} filter={(feature) => feature.geometry?.type !== "Point"} style={style as never} onEachFeature={onEachFeature as never} />
         )}
-        <TileLayer key={`${theme}-base`} url={`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${theme === 'dark' ? 'Dark' : 'Light'}_Gray_Reference/MapServer/tile/{z}/{y}/{x}`} maxZoom={16} />
+        {selectedFeature && (
+          <>
+            <GeoJSON key={`halo-${selected}-${theme}`} data={selectedFeature} interactive={false}
+              style={() => ({ color: theme === 'dark' ? '#131314' : '#ffffff', weight: 9, opacity: 0.9, fill: false })} />
+            <GeoJSON key={`sel-${selected}-${theme}`} data={selectedFeature} interactive={false}
+              style={() => ({ color: highlight, weight: 4, opacity: 1, fillColor: highlight, fillOpacity: 0.12 })} />
+          </>
+        )}
+        {!selectedFeature && selectedPoint && (
+          <CircleMarker center={selectedPoint} radius={14} interactive={false} pathOptions={{ color: highlight, weight: 4, fillColor: highlight, fillOpacity: 0.15 }} />
+        )}
+        <FocusDistrict request={focusRequest} feature={selectedFeature} point={selectedPoint} />
+        <TileLayer key={`${theme}-ref`} url={`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${theme === 'dark' ? 'Dark' : 'Light'}_Gray_Reference/MapServer/tile/{z}/{y}/{x}`} maxZoom={16} />
         {stations.map((station) => {
           const ref = byId[station.id]
           return ref ? (
@@ -181,12 +244,13 @@ export default function RiskMap() {
       </MapContainer>
 
       {/* Controles: peligro y día */}
-      <section aria-label="Qué mostrar en el mapa" className="absolute left-3 right-3 top-3 z-[500] rounded-panel border border-border bg-surface p-3 shadow-panel sm:right-auto sm:w-[26rem]">
-        <h1 className="text-base font-bold text-content">Mapa de riesgo por distrito</h1>
-        <div role="radiogroup" aria-label="Peligro" className="mt-2 flex gap-1 rounded-control border border-border bg-app p-1">
+      <section aria-label="Buscar y elegir qué mostrar" className="absolute left-3 right-3 top-3 z-[650] rounded-2xl border border-border bg-surface p-3 shadow-elevated sm:right-auto sm:w-[26rem]">
+        <h1 className="sr-only">Mapa de riesgo por distrito</h1>
+        <MapDistrictSearch districts={searchable} onSelect={(d) => focusOn(d.id)} describe={data ? describeDistrict : undefined} />
+        <div role="radiogroup" aria-label="Peligro" className="mt-3 flex gap-1 rounded-full bg-elevated p-1">
           {([['helada', 'Helada', Snowflake], ['lluvia', 'Lluvia', CloudRain]] as const).map(([value, label, Icon]) => (
             <button key={value} type="button" role="radio" aria-checked={hazard === value} onClick={() => setHazard(value)}
-              className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold ${hazard === value ? 'bg-primary text-on-primary' : 'text-secondary hover:text-content'}`}>
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium ${hazard === value ? 'bg-surface text-content shadow-elevated' : 'text-secondary hover:text-content'}`}>
               <Icon aria-hidden="true" className="h-4 w-4" />{label}
             </button>
           ))}

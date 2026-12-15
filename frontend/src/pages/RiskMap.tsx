@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { CircleMarker, GeoJSON, MapContainer, Polygon, TileLayer, Tooltip, useMap } from 'react-leaflet'
+import { CircleMarker, GeoJSON, MapContainer, Pane, Polygon, TileLayer, Tooltip, useMap } from 'react-leaflet'
 import type { Feature, FeatureCollection, Geometry } from 'geojson'
 import { geoJSON, type Layer, type PathOptions } from 'leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -219,6 +219,8 @@ export default function RiskMap() {
         {geo && data && (
           <GeoJSON key={`${hazard}-${date}-${theme}`} data={geo} filter={(feature) => feature.geometry?.type !== "Point"} style={style as never} onEachFeature={onEachFeature as never} />
         )}
+        {/* Panel propio por encima de la capa de distritos: el resaltado nunca queda tapado. */}
+        <Pane name="seleccion" style={{ zIndex: 450, pointerEvents: 'none' }}>
         {selectedFeature && (
           <>
             <GeoJSON key={`halo-${selected}-${theme}`} data={selectedFeature} interactive={false}
@@ -230,6 +232,7 @@ export default function RiskMap() {
         {!selectedFeature && selectedPoint && (
           <CircleMarker center={selectedPoint} radius={14} interactive={false} pathOptions={{ color: highlight, weight: 4, fillColor: highlight, fillOpacity: 0.15 }} />
         )}
+        </Pane>
         <FocusDistrict request={focusRequest} feature={selectedFeature} point={selectedPoint} />
         <TileLayer key={`${theme}-ref`} url={`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${theme === 'dark' ? 'Dark' : 'Light'}_Gray_Reference/MapServer/tile/{z}/{y}/{x}`} maxZoom={16} />
         {stations.map((station) => {

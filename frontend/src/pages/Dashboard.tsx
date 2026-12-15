@@ -83,7 +83,7 @@ type DashboardData = {
   }>
 }
 
-const axisTick = { fontSize: 12, fill: 'var(--text-muted)', fontWeight: 500, fontFamily: 'Manrope' }
+const axisTick = { fontSize: 12, fill: 'var(--text-muted)' }
 const numberFormat = new Intl.NumberFormat('es-PE')
 const percentFormat = new Intl.NumberFormat('en-US', {
   minimumFractionDigits: 2,

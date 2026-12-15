@@ -312,14 +312,14 @@ export default function Planting() {
                 const row = history.mensual.find((item) => item.mes === month)
                 if (!row) return null
                 return (
-                  <li key={month} className="grid grid-cols-[2.5rem_minmax(0,1fr)_8.5rem] items-center gap-2 text-xs">
+                  <li key={month} className="grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-2 text-xs">
                     <span className="font-semibold text-content">{MONTHS[month - 1]}</span>
                     <span className="flex h-4 gap-[2px] overflow-hidden rounded-sm" aria-hidden="true">
                       <span style={{ width: `${row.seco_pct}%`, backgroundColor: 'var(--chart-dry)' }} />
                       <span style={{ width: `${row.normal_pct}%`, backgroundColor: "var(--border-strong)" }} />
                       <span style={{ width: `${row.lluvioso_pct}%`, backgroundColor: 'var(--chart-precipitation)' }} />
                     </span>
-                    <span className="text-secondary tabular-nums">
+                    <span className="whitespace-nowrap text-secondary tabular-nums">
                       <span className={row.seco_pct >= 45 ? 'font-bold text-content' : ''}>seco {row.seco_pct} %</span> · lluvioso {row.lluvioso_pct} %
                     </span>
                   </li>
